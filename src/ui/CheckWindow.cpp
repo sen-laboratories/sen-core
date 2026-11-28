@@ -86,7 +86,8 @@ CheckWindow::MessageReceived(BMessage* message)
 			if (status == B_OK)
 				fRepairNote << stats::Plural(message->GetInt32(sen::key::kIndicesRepaired, 0), "index", "indices") << " made again ("
 					<< stats::Plural(message->GetInt32(sen::key::kAttributesRewritten, 0), "attribute", "attributes") << " written again), "
-					<< stats::Plural(message->GetInt32(sen::key::kDanglingRemoved, 0), "reference", "references") << " to deleted files removed. ";
+					<< stats::Plural(message->GetInt32(sen::key::kDanglingRemoved, 0), "reference", "references") << " to deleted files removed, "
+					<< stats::Plural(message->GetInt32(sen::key::kDuplicatesResolved, 0), "copy", "copies") << " made new objects. ";
 			else
 				fRepairNote << "The repair did not succeed: " << message->GetString(sen::key::kDetail, strerror(status)) << " ";
 			fRepairing = false;
@@ -132,6 +133,7 @@ Repair()
 	done->AddInt32(sen::key::kIndicesRepaired, reply.GetInt32(sen::key::kIndicesRepaired, 0));
 	done->AddInt32(sen::key::kAttributesRewritten, reply.GetInt32(sen::key::kAttributesRewritten, 0));
 	done->AddInt32(sen::key::kDanglingRemoved, reply.GetInt32(sen::key::kDanglingRemoved, 0));
+	done->AddInt32(sen::key::kDuplicatesResolved, reply.GetInt32(sen::key::kDuplicatesResolved, 0));
 	return done;
 }
 
@@ -214,7 +216,7 @@ CheckWindow::_Fill(BMessage* message)
 		status << stats::Plural((int32)result->findings.size(), "problem", "problems") << " found";
 	fStatus->SetText(status.String());
 
-	fRepair->SetEnabled(result->damagedIndices > 0 || result->danglingReferences > 0);
+	fRepair->SetEnabled(result->damagedIndices > 0 || result->danglingReferences > 0 || !result->duplicateIds.empty());
 	delete result;
 	fChecking = false;
 	fCheck->SetEnabled(true);

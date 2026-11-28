@@ -24,6 +24,7 @@
 #include "RelationHandler.h"
 #include "QueryUtil.h"
 #include "RelationSets.h"
+#include "SenDuplicates.h"
 #include "../server/Reply.h"
 #include "../plugins/PluginChannels.h"
 #include <sen/Sen.h>
@@ -1600,7 +1601,16 @@ status_t RelationHandler::QueryForUniqueSenId(const char* sourceId, entry_ref* r
     }
 
     if (refs.size() > 1) {
-        // this should never happen as the SEN:ID MUST be unique!
+        // The SEN:ID must be unique: files that share it are copies (made while the server did not run, or before it looked at them). The oldest is the object,
+        // the others lose their identity, and the question is asked again.
+        spdlog::warn("SEN:ID {} is carried by {} files: the copies are made new objects", sourceId, refs.size());
+        if (sen::duplicates::Resolve(sourceId) > 0) {
+            refs.clear();
+            if (sen::QueryAllVolumes(predicate.String(), &refs, NULL, includeTrash) == B_OK && refs.size() == 1) {
+                *refFound = refs.front();
+                return B_OK;
+            }
+        }
         spdlog::error("Critical error SEN:ID {} is NOT unique, found {} files!", sourceId, refs.size());
         return B_DUPLICATE_REPLY;
     }

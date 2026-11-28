@@ -547,7 +547,8 @@ RunCheck()
 		if (entry.second.size() < 2)
 			continue;
 		Finding finding;
-		finding.summary << "SEN:ID " << entry.first.c_str() << " carried by " << (int)entry.second.size() << " files";
+		result.duplicateIds.push_back(entry.first);
+		finding.summary << "SEN:ID " << entry.first.c_str() << " carried by " << (int)entry.second.size() << " files (copies: Check & Repair makes the younger ones new objects)";
 		finding.details = entry.second;
 		result.findings.push_back(finding);
 	}

@@ -124,6 +124,7 @@ struct CheckResult {
 	int32					volumes;
 	int32					damagedIndices;		///< indices of SEN that do not agree with the files (see SenIndices.h): what Check & Repair repairs
 	int32					danglingReferences;	///< references in SEN:TO and SEN:META to files that do not exist any more (not even in the Trash): Check & Repair removes them
+	std::vector<std::string> duplicateIds;		///< SEN:IDs that more than one file carries (copies): Check & Repair makes the younger files new objects
 	std::vector<std::string> danglingIds;		///< the SEN:IDs that they refer to (empty if the check could not be complete: an index is damaged or a volume could not be queried)
 	std::vector<Finding>	findings;
 };

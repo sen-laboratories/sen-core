@@ -996,6 +996,41 @@ TEST(TheMenusDoNotListAFileInTheTrashButStillListOneThatIsMissing)
 	CHECK(relations.HasMessage(b.c_str()));
 }
 
+// ---- copies
+
+TEST(ACopyIsMadeANewObjectEvenWhenItsAttributesComeAfterTheFile)
+{
+	// Tracker and cp make the file first and copy its attributes after it: the server sees a new file without an id, and has to look again. On every volume that it watches.
+	Fixture f("copies", 2);
+	Send(sen::cmd::kRelationAdd, &f.refs[0], kReference, &f.refs[1]);
+	const std::string a = IdOf(f.refs[0]);
+	CHECK(!a.empty());
+
+	BString boot("/boot/home/_senrel-copy");
+	for (BString where : {f.dir, boot}) {
+		BString command("mkdir -p '");
+		command << where << "' && cp -a '" << BPath(&f.refs[0]).Path() << "' '" << where << "/copy'";
+		system(command.String());
+		BPath copyPath(where.String());
+		copyPath.Append("copy");
+		BEntry entry(copyPath.Path());
+		entry_ref copy;
+		CHECK_EQ(entry.GetRef(&copy), B_OK);
+
+		// (it is looked at after 2 seconds, and again after 20)
+		bool fixed = false;
+		for (int i = 0; i < 40 && !fixed; i++) {
+			snooze(250000);
+			fixed = IdOf(copy) != a;
+		}
+		CHECK(fixed);
+		CHECK(!HasAttr(copy, sen::attr::kTo));
+		CHECK_EQ(IdOf(f.refs[0]), a);										// the original keeps its identity
+		CHECK_EQ(Sets(f.refs[0], kReference, IdOf(f.refs[1])), 1);			// and its relations
+	}
+	system((BString("rm -rf '") << boot << "'").String());
+}
+
 TEST(RemovingTheReferencesToADeletedFileTakesThemAwayFromEveryFile)
 {
 	// what Akita says when the Trash is emptied (or a file is deleted on the spot): the id of the file that is gone
@@ -1079,9 +1114,24 @@ DanglingSetup()
 	return Sets(f.refs[0], kReference, b) == 1 ? 0 : 1;
 }
 
+/** Made by relations.sh for the check of copies ("duplicate-setup"): a file that has an id and a relation; prints its path. */
+static int
+DuplicateSetup()
+{
+	Fixture f("duplicate-check", 2);
+	Send(sen::cmd::kRelationAdd, &f.refs[0], kReference, &f.refs[1]);
+	printf("%s\n", BPath(&f.refs[0]).Path());
+	f.dir = "";
+	return IdOf(f.refs[0]).empty() ? 1 : 0;
+}
+
 int
 main(int argc, char** argv)
 {
+	if (argc > 1 && strcmp(argv[1], "duplicate-setup") == 0) {
+		system((BString("mkdir -p '") << TestDir() << "'").String());
+		return DuplicateSetup();
+	}
 	if (argc > 1 && strcmp(argv[1], "dangling-setup") == 0) {
 		system((BString("mkdir -p '") << TestDir() << "'").String());
 		return DanglingSetup();
