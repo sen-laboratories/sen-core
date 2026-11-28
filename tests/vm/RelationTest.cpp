@@ -952,6 +952,50 @@ TEST(AFileInTheTrashKeepsItsRelationsAndTheyComeBackWithIt)
 	CHECK(sen::idlist::Contains(List(f.refs[0], sen::attr::kMeta), l));
 }
 
+/** what the menus are built from: the relations of a type with the files that they lead to */
+static BMessage
+RelationsOfType(const entry_ref& source, const char* type, BMessage* reply)
+{
+	BMessage ask(sen::cmd::kRelationsGet);
+	ask.AddRef(sen::key::kSourceRef, &source);
+	ask.AddString(sen::key::kRelationType, type);
+	ask.AddBool(sen::key::kIdToRefMap, true);
+	BMessenger(sen::kServerSignature).SendMessage(&ask, reply, 10000000, 10000000);
+	BMessage relations;
+	reply->FindMessage(sen::key::kRelations, &relations);
+	return relations;
+}
+
+TEST(TheMenusDoNotListAFileInTheTrashButStillListOneThatIsMissing)
+{
+	Fixture f("trash-menus", 3);
+	Send(sen::cmd::kRelationAdd, &f.refs[0], kReference, &f.refs[1]);
+	Send(sen::cmd::kRelationAdd, &f.refs[0], kReference, &f.refs[2]);
+	std::string b = IdOf(f.refs[1]), c = IdOf(f.refs[2]);
+
+	BMessage reply;
+	BMessage relations = RelationsOfType(f.refs[0], kReference, &reply);
+	CHECK(relations.HasMessage(b.c_str()));
+	CHECK(relations.HasMessage(c.c_str()));
+
+	// B in the Trash: not in the answer (the relation is kept in the file: see the other test)
+	entry_ref thrown = f.refs[1];
+	CHECK_EQ(MoveToTrash(&thrown), B_OK);
+	// C removed without telling SEN: still in the answer, without a file (the menu shows it as a broken link)
+	BEntry(&f.refs[2]).Remove();
+	BMessage reply2;
+	relations = RelationsOfType(f.refs[0], kReference, &reply2);
+	CHECK(!relations.HasMessage(b.c_str()));
+	CHECK(relations.HasMessage(c.c_str()));
+	CHECK_EQ(Sets(f.refs[0], kReference, b), 1);
+
+	// restored: listed again
+	CHECK_EQ(Restore(&thrown, f.dir), B_OK);
+	BMessage reply3;
+	relations = RelationsOfType(f.refs[0], kReference, &reply3);
+	CHECK(relations.HasMessage(b.c_str()));
+}
+
 TEST(RemovingTheReferencesToADeletedFileTakesThemAwayFromEveryFile)
 {
 	// what Akita says when the Trash is emptied (or a file is deleted on the spot): the id of the file that is gone

@@ -1041,6 +1041,28 @@ status_t RelationHandler::ReadRelationsOfType(
         }
     }
 
+    // A target in the Trash is not resolved (it is as good as gone), but it is not "missing" either: the relation is kept with it, and the answer leaves it out until it is
+    // restored, or the menus would list it as a file that is not there. Only a target that is not found at all stays (a broken link, which the user can see and delete).
+    if (idToRefMap != NULL) {
+        std::vector<std::string> trashed;
+        char* name;
+        type_code type;
+        for (int32 i = 0; relationProperties.GetInfo(B_MESSAGE_TYPE, i, &name, &type) == B_OK; i++) {
+            entry_ref found;
+            if (!idToRefMap->HasRef(name) && QueryForUniqueSenId(name, &found, true) == B_OK && sen::trash::IsInTrash(found))
+                trashed.push_back(name);
+        }
+        for (const std::string& id : trashed) {
+            relationProperties.RemoveName(id.c_str());
+            if (targetIds != NULL) {
+                for (int32 i = targetIds->CountStrings() - 1; i >= 0; i--) {
+                    if (targetIds->StringAt(i) == id.c_str())
+                        targetIds->Remove(i);
+                }
+            }
+        }
+    }
+
     // add properties associated with a given targetId (nested messages for each relation to the same target)
     relations->Append(relationProperties);
 
