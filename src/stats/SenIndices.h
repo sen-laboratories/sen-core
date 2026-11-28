@@ -82,6 +82,9 @@ struct RepairResult {
  * @param progress called with a line of text now and then (from the thread that repairs; may be empty)
  * @return B_OK if every index that was damaged is in order now (also when none was), B_BUSY if a repair runs already, else B_ERROR
  */
+/** Whether a repair of the indices runs (it writes attributes of many files: what watches attributes leaves them alone). */
+bool RepairRunning();
+
 status_t RepairIndices(RepairResult* result, bool force = false, bool deep = false, const std::function<void(const BString&)>& progress = nullptr);
 
 }	// namespace stats

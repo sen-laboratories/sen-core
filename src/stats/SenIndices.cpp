@@ -268,6 +268,13 @@ private:
 }	// namespace
 
 
+bool
+RepairRunning()
+{
+	return sRepairing.load();
+}
+
+
 status_t
 RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::function<void(const BString&)>& progress)
 {

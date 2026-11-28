@@ -31,6 +31,8 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <dirent.h>
+#include <map>
 #include <chrono>
 #include <future>
 #include <memory>
@@ -61,7 +63,7 @@
 
 /** sent by the timer that waits for the Deskbar */
 static const uint32 kRetryDeskbar = 'SDbr';
-static const uint32 kRecheckCreated = 'SDrc';
+static const uint32 kIdsWritten = 'SDid';
 /** sent when the ontologies should be brought up to date (by the timer), and by the thread that did it */
 static const uint32 kUpdateOntologies = 'SOnu';
 static const uint32 kOntologiesUpdated = 'SOnd';
@@ -214,7 +216,7 @@ SenServer::SenServer() : BApplication(sen::kServerSignature)
     fUi = new sen::ui::SenUi(senConfigHandler, relationHandler);
     fDeskbarRetry = NULL;
     fDeskbarTries = 0;
-    fPendingRunner = NULL;
+    fIdsWrittenRunner = NULL;
     fWorker = new sen::ui::Worker("sen server work", B_NORMAL_PRIORITY);
     fOntologyTimer = NULL;
     fOntologyUpdating = false;
@@ -257,7 +259,7 @@ void SenServer::WatchVolume(dev_t device)
 
 	EnsureIndices(device);
 
-	status_t result = watch_volume(device, B_WATCH_NAME, this);
+	status_t result = watch_volume(device, B_WATCH_NAME | B_WATCH_ATTR, this);
 	if (result != B_OK) {
 		spdlog::error("failed to watch volume {}: {}", (int)device, strerror(result));
 	}
@@ -283,7 +285,7 @@ SenServer::~SenServer()
 {
     fWorker->Finish();
     delete fDeskbarRetry;
-    delete fPendingRunner;
+    delete fIdsWrittenRunner;
     delete fOntologyTimer;
     delete fUi;
     spdlog::info("Goodbye:)");
@@ -380,49 +382,75 @@ void SenServer::StartOntologyUpdate()
     fOntologyForce = false;
 }
 
-void SenServer::RememberCreated(const entry_ref& ref)
+void SenServer::NoteIdWritten(dev_t device, ino_t directory, ino_t node)
 {
-    // (a build or an unpacked archive makes thousands of files: a limit, the rest is not looked at)
-    static const size_t kMaxPending = 20000;
-    if (fPendingCreated.size() >= kMaxPending)
+    // (what the repair of the indices writes again is the same ids: not looked at)
+    if (sen::stats::RepairRunning())
         return;
-    fPendingCreated.push_back({ref, system_time() + 2000000, 0});
-    if (fPendingRunner == NULL) {
-        BMessage tick(kRecheckCreated);
-        fPendingRunner = new BMessageRunner(BMessenger(this), &tick, 1000000);
+    static const size_t kMaxPending = 50000;
+    if (fIdsWritten.size() >= kMaxPending)
+        return;
+    fIdsWritten.insert(std::make_tuple(device, directory, node));
+    if (fIdsWrittenRunner == NULL) {
+        BMessage tick(kIdsWritten);
+        fIdsWrittenRunner = new BMessageRunner(BMessenger(this), &tick, 300000, 1);
     }
 }
 
-void SenServer::RecheckCreated()
+void SenServer::HandleIdsWritten()
 {
-    const bigtime_t now = system_time();
-    std::vector<PendingFile> keep;
-    for (PendingFile& pending : fPendingCreated) {
-        if (pending.due > now) {
-            keep.push_back(pending);
-            continue;
+    delete fIdsWrittenRunner;
+    fIdsWrittenRunner = NULL;
+    std::set<std::tuple<dev_t, ino_t, ino_t> > written;
+    written.swap(fIdsWritten);
+    if (written.empty())
+        return;
+
+    // The worker: finding a file by its node in its directory reads the directory, and every id is looked up on all volumes. One pass over a directory for all its files.
+    fWorker->Post([written]() -> BMessage* {
+        dev_t device = -1;
+        ino_t directory = 0;
+        std::map<ino_t, bool> wanted;
+        std::vector<entry_ref> found;
+        auto scan = [&]() {
+            if (wanted.empty())
+                return;
+            node_ref dirRef;
+            dirRef.device = device;
+            dirRef.node = directory;
+            BDirectory dir(&dirRef);
+            if (dir.InitCheck() == B_OK) {
+                char buffer[4096];
+                int32 count;
+                while ((count = dir.GetNextDirents((dirent*)buffer, sizeof(buffer), 100)) > 0 && !wanted.empty()) {
+                    dirent* entry = (dirent*)buffer;
+                    while (count-- > 0) {
+                        if (wanted.erase(entry->d_ino) > 0)
+                            found.push_back(entry_ref(device, directory, entry->d_name));
+                        entry = (dirent*)((char*)entry + entry->d_reclen);
+                    }
+                }
+            }
+            wanted.clear();
+        };
+        for (const auto& item : written) {
+            if (std::get<0>(item) != device || std::get<1>(item) != directory) {
+                scan();
+                device = std::get<0>(item);
+                directory = std::get<1>(item);
+            }
+            wanted[std::get<2>(item)] = true;
         }
-        // (read without making an id: a file that has none is no copy)
-        BNode node(&pending.ref);
-        BString id;
-        if (node.InitCheck() != B_OK)
-            continue;       // gone
-        if (node.ReadAttrString(sen::attr::kId, &id) == B_OK && !id.IsEmpty()) {
-            sen::duplicates::Resolve(id.String());
-            continue;
+        scan();
+
+        for (const entry_ref& ref : found) {
+            BNode node(&ref);
+            BString id;
+            if (node.InitCheck() == B_OK && node.ReadAttrString(sen::attr::kId, &id) == B_OK && !id.IsEmpty())
+                sen::duplicates::Resolve(id.String());
         }
-        if (pending.round == 0) {
-            // a big file takes a while to copy: once more, later
-            pending.round = 1;
-            pending.due = now + 18000000;
-            keep.push_back(pending);
-        }
-    }
-    fPendingCreated.swap(keep);
-    if (fPendingCreated.empty()) {
-        delete fPendingRunner;
-        fPendingRunner = NULL;
-    }
+        return NULL;
+    }, BMessenger(this));
 }
 
 void SenServer::RemoveDeskbarItem()
@@ -500,8 +528,8 @@ void SenServer::MessageReceived(BMessage* message)
 		return;
 	}
 
-	if (message->what == kRecheckCreated) {
-		RecheckCreated();
+	if (message->what == kIdsWritten) {
+		HandleIdsWritten();
 		return;
 	}
 
@@ -690,6 +718,14 @@ void SenServer::MessageReceived(BMessage* message)
                         }
                         break;
                     }
+                    case B_ATTR_CHANGED: {
+                        // the id of a file is written (a copy gets the attributes of its original: Tracker, cp, a restored backup): is it shared?
+                        if (strcmp(message->GetString("attr", ""), sen::attr::kId) == 0
+                                && message->GetInt32("cause", B_ATTR_CHANGED) != B_ATTR_REMOVED) {
+                            NoteIdWritten(message->GetInt32("device", -1), message->GetInt64("directory", 0), message->GetInt64("node", 0));
+                        }
+                        break;
+                    }
                     case B_ENTRY_REMOVED: {
                         // a package that left can have brought an ontology
                         BString name = message->GetString("name", "");
@@ -728,14 +764,12 @@ void SenServer::MessageReceived(BMessage* message)
                         BNode node(&ref);
                         BPath path(&ref);
 
-                        // Only files that already have an ID can be copies. A copy is made first and its attributes come after it (Tracker and cp do it so), so
-                        // the new file usually has none yet: it is looked at again in a moment (kRecheckCreated).
+                        // Only files that already have an ID can be copies. A copy is made first and its attributes come after it (Tracker and cp do it so): then the
+                        // id arrives with an attribute event (B_ATTR_CHANGED, below). A file that is made with its attributes (a move across volumes) has it now.
                         char id[sen::id::kLength];
                         result = relationHandler->GetOrCreateId(&ref, id);
-                        if (result != B_OK) {
-                            RememberCreated(ref);
+                        if (result != B_OK)
                             break;
-                        }
 
                         // The ID is queried on all volumes: files that share it are copies of each other. The oldest keeps the ID, the others are new objects.
                         // It is decided by the files, not by the entry of this event: an event can arrive late, when the copy exists already.

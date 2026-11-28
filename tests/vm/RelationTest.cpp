@@ -1017,9 +1017,9 @@ TEST(ACopyIsMadeANewObjectEvenWhenItsAttributesComeAfterTheFile)
 		entry_ref copy;
 		CHECK_EQ(entry.GetRef(&copy), B_OK);
 
-		// (it is looked at after 2 seconds, and again after 20)
+		// (the server is told that the id was written: a moment, not a poll)
 		bool fixed = false;
-		for (int i = 0; i < 40 && !fixed; i++) {
+		for (int i = 0; i < 16 && !fixed; i++) {
 			snooze(250000);
 			fixed = IdOf(copy) != a;
 		}

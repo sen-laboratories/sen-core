@@ -14,6 +14,8 @@
 #include <File.h>
 #include <Node.h>
 
+#include <set>
+#include <tuple>
 #include <vector>
 
 class SenServer : public BApplication {
@@ -27,11 +29,13 @@ virtual	bool QuitRequested();
 
 private:
     /**
-     * @brief A file that was made just now has no `SEN:ID` yet when a copy is made (the file comes first, its attributes after it, in Tracker and in cp):
-     * it is looked at again after 2 and after 20 seconds, and if it carries an id by then that is shared with an older file, it is a copy (sen::duplicates::Resolve).
+     * @brief A `SEN:ID` was written to a file (B_ATTR_CHANGED of the volume). A copy is made first and its attributes come after it (Tracker and cp do it so), so the id of a copy
+     * is not there when the new file is seen: it arrives with this event, which names the directory and the node, not the name. The events are collected for a moment (a copy
+     * writes all its attributes, and the server writes ids itself), then a thread of the worker finds the files in their directories and has the duplicates resolved
+     * (sen::duplicates::Resolve: the oldest file keeps the id).
      */
-    void                RememberCreated(const entry_ref& ref);
-    void                RecheckCreated();
+    void                NoteIdWritten(dev_t device, ino_t directory, ino_t node);
+    void                HandleIdsWritten();
     /** @brief Watch a volume for new entries (copies must not share a `SEN:ID`) and make sure it has the SEN indices. */
     void                WatchVolume(dev_t device);
     /** @brief Create the BFS indices that SEN queries need on a volume; existing ones are left alone. */
@@ -56,10 +60,9 @@ private:
     /** @brief While the Deskbar is not there yet (at the start of a session): tries again now and then, to add the item of SEN. */
     BMessageRunner*     fDeskbarRetry;
     int32               fDeskbarTries;
-    /** @brief New files that had no id when they were made: the entry, and when to look at them (bigtime_t, system time), twice. */
-    struct PendingFile { entry_ref ref; bigtime_t due; int32 round; };
-    std::vector<PendingFile> fPendingCreated;
-    BMessageRunner*     fPendingRunner;
+    /** @brief The files whose `SEN:ID` was written lately (device, directory, node): collected for a moment, then looked at together. Only the thread of the application uses it. */
+    std::set<std::tuple<dev_t, ino_t, ino_t> > fIdsWritten;
+    BMessageRunner*     fIdsWrittenRunner;
 
     /** @brief The folders of the packages (system and user): new and removed packages can bring or take ontologies. */
     std::vector<node_ref> fPackagesDirs;
