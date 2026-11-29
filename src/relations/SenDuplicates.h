@@ -8,10 +8,14 @@
  * @file SenDuplicates.h
  * @brief Copies of a SEN object: files that carry the same `SEN:ID`.
  *
- * A copy (Tracker, `cp -a`, a backup that is restored) carries all attributes of the original, among them its `SEN:ID` and its relations, and is a new object: of all files that
- * carry an id the oldest one is the object and keeps it; the others lose what makes a file an object (the id, the lists of targets and the relations themselves) and get their
- * own id when SEN needs one. Done when the server sees a new file (after its attributes have arrived: the copy is made first and its attributes after it, see SenServer.cpp),
- * when it finds an id on more than one file while looking it up, and by Check & Repair for the copies that were missed.
+ * A copy (Tracker, `cp -a`, a backup that is restored) is a new file that gets all attributes of its original, among them its `SEN:ID` and its relations, and is a new object: it
+ * loses what makes a file an object (the id, the lists of targets and the relations themselves) and gets its own id when SEN needs one.
+ *
+ * Which of two files is the copy is never guessed from times or inode numbers (Tracker gives a copy the creation time of its original in whole seconds, so it looks older; inode numbers
+ * follow no order). It is known from what the server SEES: the volume is watched, and a copy is a file that is CREATED (B_ENTRY_CREATED, which names its node) and then gets a `SEN:ID`
+ * that the server did not write itself (B_ATTR_CHANGED of the same node, cause B_ATTR_CREATED: the attribute is new on this node, so it came from outside and the other holder had it
+ * before). A node is made new only then, and only if another file has the id. Two files that share an id without such events (they were copied while the server did not run) are
+ * only reported by Check & Repair: nobody can tell which is the original, the user decides.
  */
 
 #include <Node.h>
@@ -29,17 +33,11 @@ namespace duplicates {
 int32 RemoveIdentity(BNode* node);
 
 /**
- * The files with the id are looked for on all volumes (also in the Trash). If there are several, one is the object and keeps the id, the others are copies and lose their
- * identity (RemoveIdentity). Which one is the original is not told by the times alone: Tracker gives a copy the creation time of its original **in whole seconds** (the original
- * has fractions of a second), so the copy looks older, and the inode numbers do not follow the order in which files were made. So:
- *  - the creation time counts in whole seconds: an older one is the original;
- *  - at the same second the file that was just written is the copy (@p written: the file whose `SEN:ID` the attribute event is about; a copy gets the id of its original when its
- *    attributes are copied, which is the one moment that tells the two apart);
- *  - then the one with fractions of a second is the original (a copy that came through Tracker has none), then the lower inode.
- * @param written the file whose id was just written, or NULL (the check of a volume: copies that were missed)
- * @return the number of copies that were made new objects (0: the id is unique)
+ * @p copy is a file that was just made and now carries a `SEN:ID` (see above). If any other file on any volume (also in the Trash) has the same id, @p copy is a copy of it and loses
+ * its identity (RemoveIdentity); the other files are left alone. Nothing happens if the id is unique.
+ * @return 1 if @p copy was made a new object, else 0
  */
-int32 Resolve(const char* id, const entry_ref* written = NULL);
+int32 MakeCopyNew(const entry_ref& copy);
 
 /**
  * The server writes an id itself when it makes a file an object (RelationHandler::GetOrCreateId). The attribute event of that write is not the id of a copy arriving: the file is

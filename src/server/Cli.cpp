@@ -4,7 +4,6 @@
  */
 
 #include "Cli.h"
-#include "../relations/SenDuplicates.h"
 
 #include "../migrations/Migrations.h"
 #include "../stats/SenStats.h"
@@ -324,9 +323,6 @@ Repair(int argc, char* argv[])
 			return 1;
 		}
 		printf("%s", reply.GetString(sen::key::kDetail, ""));
-		const int32 copies = reply.GetInt32(sen::key::kDuplicatesResolved, 0);
-		if (copies > 0)
-			printf("%d cop%s made new objects (they shared a SEN:ID with an older file)\n", (int)copies, copies == 1 ? "y" : "ies");
 		const int32 dangling = reply.GetInt32(sen::key::kDanglingRemoved, 0);
 		if (dangling > 0)
 			printf("%d reference%s to deleted files removed\n", (int)dangling, dangling == 1 ? "" : "s");
@@ -336,14 +332,6 @@ Repair(int argc, char* argv[])
 	printf("(the SEN server is not running: repairing here)\n");
 	RepairResult result;
 	status_t status = RepairIndices(&result, force, deep, [](const BString& line) { printf("%s\n", line.String()); fflush(stdout); });
-	if (status == B_OK) {
-		// (the copies that share an id: the oldest file is the object; the references to deleted files need the server, which does it)
-		int32 copies = 0;
-		for (const std::string& id : RunCheck().duplicateIds)
-			copies += sen::duplicates::Resolve(id.c_str());
-		if (copies > 0)
-			printf("%d cop%s made new objects (they shared a SEN:ID with an older file)\n", (int)copies, copies == 1 ? "y" : "ies");
-	}
 	return status == B_OK ? 0 : 1;
 }
 

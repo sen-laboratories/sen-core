@@ -1606,16 +1606,8 @@ status_t RelationHandler::QueryForUniqueSenId(const char* sourceId, entry_ref* r
     }
 
     if (refs.size() > 1) {
-        // The SEN:ID must be unique: files that share it are copies (made while the server did not run, or before it looked at them). The oldest is the object,
-        // the others lose their identity, and the question is asked again.
-        spdlog::warn("SEN:ID {} is carried by {} files: the copies are made new objects", sourceId, refs.size());
-        if (sen::duplicates::Resolve(sourceId) > 0) {
-            refs.clear();
-            if (sen::QueryAllVolumes(predicate.String(), &refs, NULL, includeTrash) == B_OK && refs.size() == 1) {
-                *refFound = refs.front();
-                return B_OK;
-            }
-        }
+        // The SEN:ID must be unique. Files that share it are copies that were made while the server did not run: which of them is the original cannot be told (Check & Repair
+        // of the SEN menu lists them), so none is taken.
         spdlog::error("Critical error SEN:ID {} is NOT unique, found {} files!", sourceId, refs.size());
         return B_DUPLICATE_REPLY;
     }

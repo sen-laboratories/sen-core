@@ -8,15 +8,11 @@
 #include <Path.h>
 #include <String.h>
 
-#include <sys/stat.h>
-
 #include <Autolock.h>
 #include <Locker.h>
 
 #include <algorithm>
 #include <map>
-#include <tuple>
-#include <utility>
 #include <vector>
 
 #include <sen/Sen.h>
@@ -91,46 +87,33 @@ RemoveIdentity(BNode* node)
 
 
 int32
-Resolve(const char* id, const entry_ref* written)
+MakeCopyNew(const entry_ref& copy)
 {
-	if (id == NULL || id[0] == '\0')
+	BNode node(&copy);
+	BString id;
+	if (node.InitCheck() != B_OK || node.ReadAttrString(sen::attr::kId, &id) != B_OK || id.IsEmpty())
 		return 0;
 
 	BString predicate(BString(sen::attr::kId) << "==" << id);
 	std::vector<entry_ref> holders;
-	if (sen::QueryAllVolumes(predicate.String(), &holders, NULL, true) != B_OK || holders.size() < 2)
+	if (sen::QueryAllVolumes(predicate.String(), &holders, NULL, true) != B_OK)
 		return 0;
 
-	// (the key: whole seconds of the creation time; the file that was just written is later than the others of its second; one that has fractions of a second is earlier; the inode)
-	typedef std::tuple<int64, int, int, int64> Key;
-	std::vector<std::pair<Key, entry_ref> > byAge;
 	for (const entry_ref& holder : holders) {
-		struct stat st;
-		BNode holderNode(&holder);
-		if (holderNode.GetStat(&st) != B_OK)
+		if (holder == copy)
 			continue;
-		const bool isWritten = written != NULL && holder == *written;
-		spdlog::debug("SEN:ID {}: candidate {} created {}.{:09}{}", id, BPath(&holder).Path(), (long) st.st_crtim.tv_sec, (long) st.st_crtim.tv_nsec, isWritten ? " (just written)" : "");
-		byAge.push_back({Key((int64) st.st_crtim.tv_sec, isWritten ? 1 : 0, st.st_crtim.tv_nsec != 0 ? 0 : 1, (int64) st.st_ino), holder});
-	}
-	if (byAge.size() < 2)
-		return 0;
-	std::sort(byAge.begin(), byAge.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-
-	int32 copies = 0;
-	for (size_t i = 1; i < byAge.size(); i++) {
-		BNode copyNode(&byAge[i].second);
-		BPath copyPath(&byAge[i].second);
-		spdlog::info("SEN:ID {} is shared with {}: {} is a copy, removing its identity.", id, BPath(&byAge[0].second).Path(), copyPath.Path());
-		const int32 attrCount = RemoveIdentity(&copyNode);
+		BPath copyPath(&copy);
+		spdlog::info("SEN:ID {} of {} is also the id of {}: {} was made after it, with the attributes of the other: a copy, removing its identity.", id.String(),
+			copyPath.Path(), BPath(&holder).Path(), copy.name);
+		const int32 attrCount = RemoveIdentity(&node);
 		if (attrCount >= 0) {
 			spdlog::info("removed {} attribute(s) from file {}", attrCount, copyPath.Path());
-			copies++;
-		} else {
-			spdlog::error("failed to remove attributes from node {}: {}", copyPath.Path(), strerror(attrCount));
+			return 1;
 		}
+		spdlog::error("failed to remove attributes from node {}: {}", copyPath.Path(), strerror(attrCount));
+		return 0;
 	}
-	return copies;
+	return 0;
 }
 
 }	// namespace duplicates

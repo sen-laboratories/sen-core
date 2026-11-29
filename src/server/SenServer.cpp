@@ -382,16 +382,38 @@ void SenServer::StartOntologyUpdate()
     fOntologyForce = false;
 }
 
+void SenServer::NoteCreated(dev_t device, ino_t node)
+{
+    // (a build or an unpacked archive makes thousands of files: the list is kept short, and a copy of a big file can take many minutes to get its attributes)
+    static const size_t kMaxCreated = 50000;
+    static const bigtime_t kKeep = 30 * 60 * 1000000LL;
+    const bigtime_t now = system_time();
+    if (fCreatedNodes.size() >= kMaxCreated) {
+        for (auto it = fCreatedNodes.begin(); it != fCreatedNodes.end();) {
+            if (now - it->second > kKeep)
+                it = fCreatedNodes.erase(it);
+            else
+                ++it;
+        }
+        if (fCreatedNodes.size() >= kMaxCreated)
+            return;
+    }
+    fCreatedNodes[std::make_pair(device, node)] = now;
+}
+
 void SenServer::NoteIdWritten(dev_t device, ino_t directory, ino_t node)
 {
-    // (what the repair of the indices writes again is the same ids: not looked at; nor the ids that the server gives to files itself)
+    // (an id that the server gave a file itself, and what the repair of the indices writes again, is nobody's copy)
     if (sen::duplicates::TakeOwnIdWrite(device, node))
         return;
     if (sen::stats::RepairRunning())
         return;
-    static const size_t kMaxPending = 50000;
-    if (fIdsWritten.size() >= kMaxPending)
+    // Only a file that was made while we watched can be a copy that gets its attributes: this is the second half of that pair. (An id that is written to a file that was there
+    // before could be the original being written again; nobody can tell, and Check & Repair names such duplicates.)
+    auto created = fCreatedNodes.find(std::make_pair(device, node));
+    if (created == fCreatedNodes.end())
         return;
+    fCreatedNodes.erase(created);
     fIdsWritten.insert(std::make_tuple(device, directory, node));
     if (fIdsWrittenRunner == NULL) {
         BMessage tick(kIdsWritten);
@@ -445,12 +467,8 @@ void SenServer::HandleIdsWritten()
         }
         scan();
 
-        for (const entry_ref& ref : found) {
-            BNode node(&ref);
-            BString id;
-            if (node.InitCheck() == B_OK && node.ReadAttrString(sen::attr::kId, &id) == B_OK && !id.IsEmpty())
-                sen::duplicates::Resolve(id.String(), &ref);
-        }
+        for (const entry_ref& ref : found)
+            sen::duplicates::MakeCopyNew(ref);
         return NULL;
     }, BMessenger(this));
 }
@@ -766,17 +784,19 @@ void SenServer::MessageReceived(BMessage* message)
                         BNode node(&ref);
                         BPath path(&ref);
 
-                        // Only files that already have an ID can be copies. A copy is made first and its attributes come after it (Tracker and cp do it so): then the
-                        // id arrives with an attribute event (B_ATTR_CHANGED, below). A file that is made with its attributes (a move across volumes) has it now.
-                        char id[sen::id::kLength];
-                        result = relationHandler->GetOrCreateId(&ref, id);
-                        if (result != B_OK)
-                            break;
+                        // The node of the new file is remembered: if a SEN:ID is written to it next, it is a copy (B_ATTR_CHANGED below; Tracker and cp make the file first and
+                        // copy its attributes after it).
+                        {
+                            int64 createdNode = 0;
+                            if (message->FindInt64("node", &createdNode) == B_OK)
+                                NoteCreated(ref.device, (ino_t) createdNode);
+                        }
 
-                        // The ID is queried on all volumes: files that share it are copies of each other. The oldest keeps the ID, the others are new objects.
-                        // It is decided by the files, not by the entry of this event: an event can arrive late, when the copy exists already. (A file that
-                        // has an id when it appears is the one that was just made: the copy, if there is another.)
-                        sen::duplicates::Resolve(id, &ref);
+                        // A file that has an id the moment it appears was made with its attributes (a move from another volume, a restore): the same pair in one step.
+                        char id[sen::id::kLength];
+                        if (relationHandler->GetOrCreateId(&ref, id) != B_OK)
+                            break;
+                        sen::duplicates::MakeCopyNew(ref);
                         break;
                     }
                 }
@@ -902,7 +922,6 @@ void SenServer::MessageReceived(BMessage* message)
 				// (the references to files that are gone: found by the check, removed by the server like when Akita deletes a file; the indices are in order now, so the
 				// check can be trusted)
 				int32 dangling = 0;
-				int32 copies = 0;
 				if (status == B_OK) {
 					sen::stats::CheckResult check = sen::stats::RunCheck();
 					BMessenger self(be_app);
@@ -913,12 +932,8 @@ void SenServer::MessageReceived(BMessage* message)
 						if (self.SendMessage(&remove, &removed, 10000000, 10000000) == B_OK)
 							dangling += removed.GetInt32(sen::key::kCount, 0);
 					}
-					// (copies that share an id: the oldest file is the object)
-					for (const std::string& id : check.duplicateIds)
-						copies += sen::duplicates::Resolve(id.c_str());
 				}
 				answer.AddInt32(sen::key::kDanglingRemoved, dangling);
-				answer.AddInt32(sen::key::kDuplicatesResolved, copies);
 				sen::reply::Finish(&answer, status);
 				request->SendReply(&answer);
 				delete request;

@@ -52,7 +52,7 @@ $SERVER --check > /tmp/rel-check.txt 2>&1
 grep -q "deleted file" /tmp/rel-check.txt && echo "FAIL the check is clean after the repair" || echo "ok   the check is clean after the repair"
 rm -rf "$TEST_DIR/_senrel"
 
-echo "== copies that share a SEN:ID (made while the server does not run): found by the check, made new objects by the repair"
+echo "== copies that share a SEN:ID (made while the server does not run): found by the check, NOT guessed by the repair"
 ORIGINAL=$(/tmp/relation-test duplicate-setup)
 for p in $(ps | grep "[s]en_server" | awk '{print $(NF-3)}'); do kill -9 $p; done
 sleep 2
@@ -64,13 +64,7 @@ $SERVER --check > /tmp/rel-check.txt 2>&1
 cat /tmp/rel-check.txt
 grep -q "carried by 2 files" /tmp/rel-check.txt && echo "ok   the check finds the copy" || echo "FAIL the check finds the copy"
 $SERVER --repair > /tmp/rel-repair.txt 2>&1
-cat /tmp/rel-repair.txt
-grep -q "made new objects" /tmp/rel-repair.txt && echo "ok   the repair makes the copy a new object" || echo "FAIL the repair makes the copy a new object"
-[ -n "$(catattr -d SEN:ID "$ORIGINAL" 2>/dev/null)" ] && echo "ok   the original keeps its id" || echo "FAIL the original keeps its id"
-[ -z "$(catattr -d SEN:ID "$COPY" 2>/dev/null)" ] && echo "ok   the copy has no id any more" || echo "FAIL the copy has no id any more"
-listattr "$COPY" | grep -q "SEN:TO" && echo "FAIL the copy has no relations any more" || echo "ok   the copy has no relations any more"
-$SERVER --check > /tmp/rel-check.txt 2>&1
-grep -q "carried by" /tmp/rel-check.txt && echo "FAIL the check is clean after the repair" || echo "ok   the check is clean after the repair"
+[ -n "$(catattr -d SEN:ID "$ORIGINAL" 2>/dev/null)" ] && [ -n "$(catattr -d SEN:ID "$COPY" 2>/dev/null)" ] && echo "ok   the repair does not guess which one is the original" || echo "FAIL the repair does not guess which one is the original"
 rm -rf "$TEST_DIR/_senrel"
 
 for p in $(ps | grep "[s]en_server" | awk '{print $(NF-3)}'); do kill -9 $p; done
