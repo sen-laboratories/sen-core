@@ -1544,7 +1544,12 @@ status_t RelationHandler::GetOrCreateId(const entry_ref *ref, char* id, bool cre
 
         if (*id != '\0') {
             spdlog::info("generated new ID {} for path {}", id, ref->name);
-            if ((result = node.WriteAttrString(sen::attr::kId, new BString(id))) != B_OK) {
+            // (the attribute event of this write is the server's own: the watcher must not take it for a copy that gets the id of its original)
+            node_ref written;
+            if (node.GetNodeRef(&written) == B_OK)
+                sen::duplicates::NoteOwnIdWrite(written.device, written.node);
+            BString idValue(id);
+            if ((result = node.WriteAttrString(sen::attr::kId, &idValue)) != B_OK) {
                 spdlog::error("failed to create ID for path {}: {}", ref->name, strerror(result));
                 return result;
             }

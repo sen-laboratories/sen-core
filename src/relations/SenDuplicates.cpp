@@ -10,7 +10,12 @@
 
 #include <sys/stat.h>
 
+#include <Autolock.h>
+#include <Locker.h>
+
 #include <algorithm>
+#include <map>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -21,6 +26,38 @@
 
 namespace sen {
 namespace duplicates {
+
+namespace {
+
+BLocker sOwnLock("sen own id writes");
+std::map<std::pair<dev_t, ino_t>, bigtime_t> sOwnWrites;
+
+}	// namespace
+
+
+void
+NoteOwnIdWrite(dev_t device, ino_t node)
+{
+	BAutolock lock(sOwnLock);
+	const bigtime_t now = system_time();
+	// (an event that never comes, e.g. on a volume that is not watched, must not stay for good)
+	for (auto it = sOwnWrites.begin(); it != sOwnWrites.end();) {
+		if (now - it->second > 60000000)
+			it = sOwnWrites.erase(it);
+		else
+			++it;
+	}
+	sOwnWrites[std::make_pair(device, node)] = now;
+}
+
+
+bool
+TakeOwnIdWrite(dev_t device, ino_t node)
+{
+	BAutolock lock(sOwnLock);
+	return sOwnWrites.erase(std::make_pair(device, node)) > 0;
+}
+
 
 int32
 RemoveIdentity(BNode* node)
@@ -54,7 +91,7 @@ RemoveIdentity(BNode* node)
 
 
 int32
-Resolve(const char* id)
+Resolve(const char* id, const entry_ref* written)
 {
 	if (id == NULL || id[0] == '\0')
 		return 0;
@@ -64,15 +101,20 @@ Resolve(const char* id)
 	if (sen::QueryAllVolumes(predicate.String(), &holders, NULL, true) != B_OK || holders.size() < 2)
 		return 0;
 
-	std::vector<std::pair<std::pair<int64, int64>, entry_ref> > byAge;
+	// (the key: whole seconds of the creation time; the file that was just written is later than the others of its second; one that has fractions of a second is earlier; the inode)
+	typedef std::tuple<int64, int, int, int64> Key;
+	std::vector<std::pair<Key, entry_ref> > byAge;
 	for (const entry_ref& holder : holders) {
 		struct stat st;
 		BNode holderNode(&holder);
 		if (holderNode.GetStat(&st) != B_OK)
 			continue;
-		const int64 created = (int64) st.st_crtim.tv_sec * 1000000000LL + st.st_crtim.tv_nsec;
-		byAge.push_back({{created, (int64) st.st_ino}, holder});
+		const bool isWritten = written != NULL && holder == *written;
+		spdlog::debug("SEN:ID {}: candidate {} created {}.{:09}{}", id, BPath(&holder).Path(), (long) st.st_crtim.tv_sec, (long) st.st_crtim.tv_nsec, isWritten ? " (just written)" : "");
+		byAge.push_back({Key((int64) st.st_crtim.tv_sec, isWritten ? 1 : 0, st.st_crtim.tv_nsec != 0 ? 0 : 1, (int64) st.st_ino), holder});
 	}
+	if (byAge.size() < 2)
+		return 0;
 	std::sort(byAge.begin(), byAge.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 
 	int32 copies = 0;

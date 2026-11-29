@@ -384,7 +384,9 @@ void SenServer::StartOntologyUpdate()
 
 void SenServer::NoteIdWritten(dev_t device, ino_t directory, ino_t node)
 {
-    // (what the repair of the indices writes again is the same ids: not looked at)
+    // (what the repair of the indices writes again is the same ids: not looked at; nor the ids that the server gives to files itself)
+    if (sen::duplicates::TakeOwnIdWrite(device, node))
+        return;
     if (sen::stats::RepairRunning())
         return;
     static const size_t kMaxPending = 50000;
@@ -447,7 +449,7 @@ void SenServer::HandleIdsWritten()
             BNode node(&ref);
             BString id;
             if (node.InitCheck() == B_OK && node.ReadAttrString(sen::attr::kId, &id) == B_OK && !id.IsEmpty())
-                sen::duplicates::Resolve(id.String());
+                sen::duplicates::Resolve(id.String(), &ref);
         }
         return NULL;
     }, BMessenger(this));
@@ -772,8 +774,9 @@ void SenServer::MessageReceived(BMessage* message)
                             break;
 
                         // The ID is queried on all volumes: files that share it are copies of each other. The oldest keeps the ID, the others are new objects.
-                        // It is decided by the files, not by the entry of this event: an event can arrive late, when the copy exists already.
-                        sen::duplicates::Resolve(id);
+                        // It is decided by the files, not by the entry of this event: an event can arrive late, when the copy exists already. (A file that
+                        // has an id when it appears is the one that was just made: the copy, if there is another.)
+                        sen::duplicates::Resolve(id, &ref);
                         break;
                     }
                 }

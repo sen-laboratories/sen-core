@@ -13,6 +13,7 @@
 #include <MimeType.h>
 #include <Volume.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <sen/SenOntoCore.h>
 
@@ -1029,6 +1030,37 @@ TEST(ACopyIsMadeANewObjectEvenWhenItsAttributesComeAfterTheFile)
 		CHECK_EQ(Sets(f.refs[0], kReference, IdOf(f.refs[1])), 1);			// and its relations
 	}
 	system((BString("rm -rf '") << boot << "'").String());
+}
+
+TEST(ACopyThatKeepsTheCreationTimeInWholeSecondsIsStillTheCopy)
+{
+	// Tracker gives the copy the creation time of its original in whole seconds: it looks OLDER than the original (which has fractions of a second). The original keeps the id.
+	Fixture f("copies-time", 2);
+	Send(sen::cmd::kRelationAdd, &f.refs[0], kReference, &f.refs[1]);
+	const std::string a = IdOf(f.refs[0]);
+	CHECK(!a.empty());
+
+	struct stat st;
+	BNode(&f.refs[0]).GetStat(&st);
+	BString copyPath(f.dir);
+	copyPath << "/copy";
+	BFile copy(copyPath.String(), B_CREATE_FILE | B_READ_WRITE);
+	copy.SetCreationTime(st.st_crtim.tv_sec);		// (the file first, with the time of the original in seconds...)
+	snooze(300000);
+	BString same(a.c_str());
+	copy.WriteAttrString(sen::attr::kId, &same);	// (...and then its attributes)
+	BEntry entry(copyPath.String());
+	entry_ref copyRef;
+	entry.GetRef(&copyRef);
+
+	bool fixed = false;
+	for (int i = 0; i < 16 && !fixed; i++) {
+		snooze(250000);
+		fixed = IdOf(copyRef) != a;
+	}
+	CHECK(fixed);
+	CHECK_EQ(IdOf(f.refs[0]), a);										// the original keeps its identity...
+	CHECK_EQ(Sets(f.refs[0], kReference, IdOf(f.refs[1])), 1);			// ...and its relations
 }
 
 TEST(RemovingTheReferencesToADeletedFileTakesThemAwayFromEveryFile)

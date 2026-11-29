@@ -15,6 +15,7 @@
  */
 
 #include <Node.h>
+#include <OS.h>
 #include <SupportDefs.h>
 
 namespace sen {
@@ -28,11 +29,25 @@ namespace duplicates {
 int32 RemoveIdentity(BNode* node);
 
 /**
- * The files with the id are looked for on all volumes (also in the Trash). If there are several, the oldest keeps it (creation time, then the inode as the tie breaker: a
- * copy has a younger creation time or a higher inode), the others are copies and lose their identity (RemoveIdentity).
+ * The files with the id are looked for on all volumes (also in the Trash). If there are several, one is the object and keeps the id, the others are copies and lose their
+ * identity (RemoveIdentity). Which one is the original is not told by the times alone: Tracker gives a copy the creation time of its original **in whole seconds** (the original
+ * has fractions of a second), so the copy looks older, and the inode numbers do not follow the order in which files were made. So:
+ *  - the creation time counts in whole seconds: an older one is the original;
+ *  - at the same second the file that was just written is the copy (@p written: the file whose `SEN:ID` the attribute event is about; a copy gets the id of its original when its
+ *    attributes are copied, which is the one moment that tells the two apart);
+ *  - then the one with fractions of a second is the original (a copy that came through Tracker has none), then the lower inode.
+ * @param written the file whose id was just written, or NULL (the check of a volume: copies that were missed)
  * @return the number of copies that were made new objects (0: the id is unique)
  */
-int32 Resolve(const char* id);
+int32 Resolve(const char* id, const entry_ref* written = NULL);
+
+/**
+ * The server writes an id itself when it makes a file an object (RelationHandler::GetOrCreateId). The attribute event of that write is not the id of a copy arriving: the file is
+ * noted before it is written, and the watcher leaves the event alone (TakeOwnIdWrite).
+ */
+void NoteOwnIdWrite(dev_t device, ino_t node);
+/** @return true if the write of an id to this node was noted (and forgets it), so the event is the server's own */
+bool TakeOwnIdWrite(dev_t device, ino_t node);
 
 }	// namespace duplicates
 }	// namespace sen

@@ -234,7 +234,7 @@ TEST(RelationsToAMissingFileAreMarked)
 	CHECK(dir.GetNextEntry(&entry) == B_OK);
 	entry_ref file;
 	entry.GetRef(&file);
-	CHECK(BString(file.name).FindFirst("(missing)") >= 0);
+	CHECK(BString(file.name).FindFirst("issing") >= 0);		// ("Missing file", or the label and "(missing)")
 	BNode node(&file);
 	bool missing = false;
 	CHECK_EQ(node.ReadAttr(sen::key::kTargetMissing, B_BOOL_TYPE, 0, &missing, sizeof(missing)), (ssize_t) sizeof(missing));
@@ -281,21 +281,21 @@ TEST(DeletingAFileRemovesTheRelation)
 	CHECK(!RelationFolders::Instance().IsRelationFile(node));
 }
 
-TEST(DeletingAFileWithRelationsToFilesThatAreGoneRemovesTheRelationsWithoutAsking)
+TEST(DeletingAFileWithRelationsToFilesThatAreGoneDoesNotAskAndRemovesNothingYet)
 {
+	// The question is only about relations to files that are there. Nothing is removed by the question: the relations go when the file is really deleted (FSRemoveEntry,
+	// which tells the server: tested with the messages in RelationTest.cpp), so a user who cancels later loses nothing.
 	Fixture f("deletestale", 3);
 	Relate(f.refs[0], f.refs[1]);
-	std::string a = IdOf(f.refs[0]), b = IdOf(f.refs[1]);
-	CHECK(HasAttr(f.refs[0], sen::attr::kTo));
+	std::string b = IdOf(f.refs[1]);
 	BEntry(&f.refs[1]).Remove();           // the target is gone: nothing to tell the user
 
-	// (a file that has relations to files that are there asks the user, which needs a window: not tested here)
 	BObjectList<entry_ref, true> files;
 	files.AddItem(new entry_ref(f.refs[0]));
 	files.AddItem(new entry_ref(f.refs[2]));        // no relations: nothing happens
 	CHECK(TrackerSenRelations::ConfirmDeletion(files));
-	CHECK(WaitFor([&]() { return !HasAttr(f.refs[0], sen::attr::kTo); }));
-	CHECK_EQ(Sets(f.refs[0], kReference, b), 0);
+	snooze(500000);
+	CHECK_EQ(Sets(f.refs[0], kReference, b), 1);
 }
 
 TEST(MovingAFileToTheTrashRemovesTheRelation)
