@@ -13,6 +13,9 @@
 #include <FindDirectory.h>
 #include <OS.h>
 
+#include <sen/SenLookup.h>
+#include <sen/SenRelationViews.h>
+
 #include "TestHarness.h"
 #include "TestSupport.h"
 
@@ -91,7 +94,7 @@ TEST(StoredRelationsAreShownAsFilesNamedAfterTheirTargets)
 	RelationFolders::Instance().Clear();
 
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir), (status_t) B_OK);
 
@@ -127,7 +130,7 @@ TEST(AClassificationShowsTheFilesThatHaveItAsAQuery)
 	Relate(f.refs[1], label, NULL, kAssociation);
 
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(label, kAssociation, &view);
 	entry_ref queryFile;
 	CHECK_EQ(TrackerSenRelations::MaterializeType(label, view.String(), kAssociation, &queryFile), (status_t) B_OK);
 
@@ -150,7 +153,7 @@ TEST(AllOutgoingRelationsAreShownInOneFolder)
 	RelationFolders::Instance().Clear();
 
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref folder;
 	CHECK_EQ(TrackerSenRelations::MaterializeAll(f.refs[0], view.String(), &folder), (status_t) B_OK);
 
@@ -178,7 +181,7 @@ TEST(DroppingOnTheFolderOfAllRelationsShowsAGenericRelationThere)
 	RelationFolders::Instance().Clear();
 
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref folder;
 	CHECK_EQ(TrackerSenRelations::MaterializeAll(f.refs[0], view.String(), &folder), (status_t) B_OK);
 
@@ -205,10 +208,9 @@ TEST(EveryViewHasItsOwnFolder)
 	Fixture f("views", 2);
 	Relate(f.refs[0], f.refs[1]);
 	BString first, second;
-	TrackerSenRelations::NewViewId(&first);
-	TrackerSenRelations::NewViewId(&second);
+	TrackerSenRelations::ViewId(f.refs[0], kReference, &first);
+	TrackerSenRelations::ViewId(f.refs[0], "all", &second);
 	CHECK(first != second);
-	CHECK(sen::id::IsValid(first.String()));
 
 	entry_ref one, two;
 	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], first.String(), kReference, &one), (status_t) B_OK);
@@ -218,6 +220,122 @@ TEST(EveryViewHasItsOwnFolder)
 	CHECK(Exists(RefOf(BString(BPath(&two).Path()), "file1")));
 }
 
+TEST(AViewIsNamedAfterTheIdOfItsSourceAndTheMenuPath)
+{
+	Fixture f("viewname", 2);
+	Relate(f.refs[0], f.refs[1]);		// (the server gives the source an ID)
+	BString view;
+	TrackerSenRelations::ViewId(f.refs[0], "all/Places", &view);
+	// <SEN:ID>/<menu path with _ for />
+	BString expected(IdOf(f.refs[0]).c_str());
+	expected << "/all_Places";
+	CHECK_STR(view.String(), expected.String());
+
+	// a file without an ID is anchored by its inode, on its volume
+	entry_ref bare = f.Create("no id", "text/plain");
+	TrackerSenRelations::ViewId(bare, "x", &view);
+	CHECK(view.StartsWith("i"));
+	CHECK(view.EndsWith("/x"));
+}
+
+TEST(TheSameViewIsTheSameFolderAndIsMadeAgain)
+{
+	Fixture f("sameview", 3);
+	Relate(f.refs[0], f.refs[1]);
+	RelationFolders::Instance().Clear();
+
+	BString first;
+	TrackerSenRelations::ViewId(f.refs[0], kReference, &first);
+	entry_ref typeDir;
+	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], first.String(), kReference, &typeDir), (status_t) B_OK);
+	CHECK(Exists(RefOf(BPath(&typeDir).Path(), "file1")));
+	BString root(BPath(&typeDir).Path());
+
+	// a relation that is new, and the same view again: the same folder (no second one), with what the relations are now
+	Relate(f.refs[0], f.refs[2]);
+	BString second;
+	TrackerSenRelations::ViewId(f.refs[0], kReference, &second);
+	CHECK_STR(second.String(), first.String());
+	entry_ref again;
+	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], second.String(), kReference, &again), (status_t) B_OK);
+	CHECK_STR(BPath(&again).Path(), root.String());
+	CHECK(Exists(RefOf(BPath(&again).Path(), "file1")));
+	CHECK(Exists(RefOf(BPath(&again).Path(), "file2")));
+
+	// (one folder of the view, not a pile of them)
+	BPath relationFolder, viewFolder, anchorFolder;		// (<anchor>/<menu path>/relation/<type>)
+	BPath(&typeDir).GetParent(&relationFolder);
+	relationFolder.GetParent(&viewFolder);
+	viewFolder.GetParent(&anchorFolder);
+	BDirectory anchor(anchorFolder.Path());
+	BEntry entry;
+	int32 folders = 0;
+	while (anchor.GetNextEntry(&entry) == B_OK)
+		folders++;
+	CHECK_EQ(folders, 1);
+}
+
+TEST(MakingAViewAgainDoesNotRemoveTheRelationsOfItsPlaceholders)
+{
+	Fixture f("keeprel", 3);
+	Relate(f.refs[0], f.refs[1]);
+	Relate(f.refs[0], f.refs[2]);
+	RelationFolders::Instance().Clear();
+
+	BString view;
+	TrackerSenRelations::ViewId(f.refs[0], kReference, &view);
+	entry_ref typeDir;
+	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir), (status_t) B_OK);
+	entry_ref file = RefOf(BPath(&typeDir).Path(), "file1");
+	node_ref node = NodeOf(file);
+	CHECK(RelationFolders::Instance().IsRelationFile(node));
+
+	// the view is made again: its placeholders are deleted, which is no edit of the relations
+	TrackerSenRelations::ViewId(f.refs[0], kReference, &view);
+	CHECK(!Exists(file));
+	CHECK(!RelationFolders::Instance().IsRelationFile(node));
+	LetTheFilesSettle();
+	std::string b = IdOf(f.refs[1]), c = IdOf(f.refs[2]);
+	CHECK_EQ(Sets(f.refs[0], kReference, b), 1);
+	CHECK_EQ(Sets(f.refs[0], kReference, c), 1);
+	CHECK_EQ(Sets(f.refs[1], kReference, IdOf(f.refs[0])), 1);
+}
+
+TEST(AViewOfSeveralFilesIsAnchoredByAllOfThem)
+{
+	Fixture f("selview", 3);
+	Relate(f.refs[0], f.refs[1]);
+	Relate(f.refs[1], f.refs[2]);
+	BString a, b, c;
+	TrackerSenRelations::ViewIdOfSelection({ f.refs[0], f.refs[1] }, "types", &a);
+	TrackerSenRelations::ViewIdOfSelection({ f.refs[1], f.refs[0] }, "types", &b);		// (the order does not matter)
+	TrackerSenRelations::ViewIdOfSelection({ f.refs[0], f.refs[2] }, "types", &c);
+	CHECK_STR(a.String(), b.String());
+	CHECK(a != c);
+	CHECK(a.StartsWith("common_"));
+	CHECK(a.EndsWith("/types"));
+}
+
+TEST(WhatIsInARelationViewIsNotFoundByItsId)
+{
+	// (a placeholder has the attributes of the file that it stands for: queries must not take it for that file)
+	Fixture f("hidden", 2);
+	Relate(f.refs[0], f.refs[1]);
+	BString view;
+	TrackerSenRelations::ViewId(f.refs[0], kReference, &view);
+	entry_ref typeDir;
+	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir), (status_t) B_OK);
+	entry_ref placeholder = RefOf(BPath(&typeDir).Path(), "file1");
+
+	BString fakeId("0ZZZZZZZZZZZZ");
+	BNode(&placeholder).WriteAttrString(sen::attr::kId, &fakeId);
+	LetTheFilesSettle();
+	entry_ref found;
+	CHECK_EQ(sen::lookup::EntryForId(fakeId.String(), &found), (status_t) B_ENTRY_NOT_FOUND);
+	CHECK(sen::views::IsInRelationViews(placeholder));
+	CHECK(!sen::views::IsInRelationViews(f.refs[0]));
+}
+
 TEST(RelationsToAMissingFileAreMarked)
 {
 	Fixture f("missing", 2);
@@ -225,7 +343,7 @@ TEST(RelationsToAMissingFileAreMarked)
 	BEntry(&f.refs[1]).Remove();
 
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir), (status_t) B_OK);
 
@@ -245,7 +363,7 @@ TEST(RelationsOfPluginsAreNotEditable)
 {
 	Fixture f("dynamic", 1);
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kContains, &typeDir), (status_t) B_NOT_SUPPORTED);
 	// unknown files and folders are none of our business
@@ -265,7 +383,7 @@ TEST(DeletingAFileRemovesTheRelation)
 	Relate(f.refs[0], f.refs[2]);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir);
 
@@ -304,7 +422,7 @@ TEST(MovingAFileToTheTrashRemovesTheRelation)
 	Relate(f.refs[0], f.refs[1]);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir);
 
@@ -319,7 +437,7 @@ TEST(MovingAFileToAnotherFolderKeepsTheRelationAndMakesTheFileALink)
 	Relate(f.refs[0], f.refs[1]);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir);
 
@@ -338,7 +456,7 @@ TEST(RenamingAFileIsNotAnEditOfTheRelation)
 	Relate(f.refs[0], f.refs[1]);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir);
 
@@ -371,7 +489,7 @@ TEST(EditingAnAttributeChangesTheProperties)
 	Relate(f.refs[0], f.refs[1], &page);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir);
 	entry_ref file = RefOf(BPath(&typeDir).Path(), "file1");
@@ -410,7 +528,7 @@ TEST(AFileThatIsAddedLaterIsWatchedToo)
 	Relate(f.refs[0], f.refs[1]);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir);
 
@@ -442,7 +560,7 @@ TEST(DroppingAFileCreatesARelationAndItsFile)
 	Relate(f.refs[0], f.refs[1]);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref typeDir;
 	TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &typeDir);
 
@@ -468,7 +586,7 @@ TEST(DroppingOnTheTopLevelCreatesAGenericRelation)
 	Fixture f("toplevel", 2);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 
 	// the folder of all types, as the Tracker makes it
 	BPath root;
@@ -509,7 +627,7 @@ TEST(MovingARelationFileToAnotherTypeChangesTheType)
 	Relate(f.refs[0], f.refs[1], &page);
 	RelationFolders::Instance().Clear();
 	BString view;
-	TrackerSenRelations::NewViewId(&view);
+	TrackerSenRelations::ViewId(f.refs[0], "view", &view);
 	entry_ref referenceDir, authorshipDir;
 	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kReference, &referenceDir), (status_t) B_OK);
 	CHECK_EQ(TrackerSenRelations::MaterializeType(f.refs[0], view.String(), kAuthorship, &authorshipDir), (status_t) B_OK);

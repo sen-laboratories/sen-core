@@ -10,6 +10,7 @@
 #include <String.h>
 
 #include <sen/Sen.h>
+#include <sen/SenRelationViews.h>
 #include <sen/SenTrash.h>
 #include <Query.h>
 #include <Volume.h>
@@ -79,7 +80,7 @@ ReadQuery(BQuery& query, const std::function<void(const entry_ref&)>& each, int3
  *
  * Files in the Trash are left out (a file that is thrown away is not part of what SEN shows until it is restored, see sen::trash::IsInTrash): menus, the graph and
  * the lookups of the relations do not see them. What has to reach them all the same (taking the relations to a file away when it is deleted for good, a check of the
- * indices) asks with @p includeTrash.
+ * indices) asks with @p includeTrash. The placeholders of the relation views of Akita (sen::views::IsInRelationViews) are never part of the answer.
  *
  * @param predicate  the query predicate, see BQuery::SetPredicate
  * @param refs       receives the entries found, in the order of the volumes
@@ -120,6 +121,8 @@ QueryAllVolumes(const char* predicate, std::vector<entry_ref>* refs, int32* unre
         anyVolume = true;
         int32 failed = 0;
         ReadQuery(query, [refs, includeTrash](const entry_ref& ref) {
+            if (sen::views::IsInRelationViews(ref))
+                return;
             if (includeTrash || !sen::trash::IsInTrash(ref))
                 refs->push_back(ref);
         }, &failed);

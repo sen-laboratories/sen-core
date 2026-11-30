@@ -719,7 +719,7 @@ DeskbarView::_AddClassificationMenus(BMenu* menu)
 				continue;
 			entry_ref ref;
 			while (query.GetNextRef(&ref) == B_OK) {
-				if (!sen::trash::IsInTrash(ref))	// (what is thrown away is not offered)
+				if (!sen::trash::IsInTrash(ref) && !sen::views::IsInRelationViews(ref))	// (what is thrown away, or only shown in a relation view, is not offered)
 					entities.push_back(ref);
 			}
 		}
