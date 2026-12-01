@@ -279,7 +279,7 @@ static void
 TestPeopleAttributes()
 {
 	namespace people = sen::onto::people::attr;
-	BString ada = MakeContact("Contact Ada", {{people::kBeName, "Ada Lovelace"}, {people::kBeNickname, "Countess"}, {people::kBeEmail, "ada@example.org"},
+	BString ada = MakeContact("Contact Ada", {{people::kBeName, "Ada Lovelace"}, {people::kNickname, "Countess"}, {people::kBeEmail, "ada@example.org"},
 		{people::kBeHphone, "111"}, {people::kBeWphone, "333"}, {people::kBeUrl, "https://example.org/ada"}, {people::kBeGroup, "Family, Friends"}});
 	BString bob = MakeContact("Contact Bob", {{people::kBeName, "Bob Old"}, {people::kBeMphone, "222"}, {people::kBeWphone, "333"},
 		{people::kName, "Bob Edited"}});		// (a name that was edited since)
@@ -306,8 +306,9 @@ TestPeopleAttributes()
 
 	counts = sen::migration::UpsertPeopleAttributes(contacts, false);
 	CHECK(counts.failed == 0 && counts.changed == 2, "the run changes the two contacts");
-	CHECK(Text(ada, people::kName) == "Ada Lovelace" && Text(ada, people::kNickname) == "Countess" && Text(ada, people::kMbox) == "ada@example.org",
-		"the name, the nickname and the e-mail are there");
+	CHECK(Text(ada, people::kName) == "Ada Lovelace" && Text(ada, people::kMbox) == "ada@example.org",
+		"the name and the e-mail are there");
+	CHECK(Text(ada, people::kNickname) == "Countess" && !Has(ada, "foaf:nick"), "the nickname is the one attribute of both types: it stays, and no handle (foaf:nick) is made from it");
 	CHECK(Text(ada, people::kHomepage) == "https://example.org/ada", "and the homepage");
 	CHECK(Text(ada, people::kPhone) == "111", "the phone is the home phone if there is no mobile phone");
 	CHECK(Text(ada, people::kGroups) == "Family,Friends", "the groups are a list");

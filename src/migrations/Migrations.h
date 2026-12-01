@@ -72,7 +72,7 @@ struct Step {
 const std::vector<Step>& Steps();
 
 /**
- * The standard attributes of the contacts of the People application of Haiku (application/x-person) are added to them: the name (foaf:name), the nickname, the
+ * The standard attributes of the contacts of the People application of Haiku (application/x-person) are added to them: the name (foaf:name), the
  * e-mail (foaf:mbox), the phone (mobile, else home, else work), the homepage and the groups, from the attributes that People keeps (META:name, ...). What the
  * contact has already of the new ones stays (a name that was edited since is not made the old one again), and nothing of People's is changed or removed: People,
  * Mail and the other programs that read the contacts find their data as before.
