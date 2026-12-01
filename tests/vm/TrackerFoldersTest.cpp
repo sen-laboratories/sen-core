@@ -263,10 +263,10 @@ TEST(TheSameViewIsTheSameFolderAndIsMadeAgain)
 	CHECK(Exists(RefOf(BPath(&again).Path(), "file2")));
 
 	// (one folder of the view, not a pile of them)
-	BPath relationFolder, viewFolder, anchorFolder;		// (<anchor>/<menu path>/relation/<type>)
-	BPath(&typeDir).GetParent(&relationFolder);
-	relationFolder.GetParent(&viewFolder);
-	viewFolder.GetParent(&anchorFolder);
+	// (the folder of the relation type is the folder of the view, with the targets in it: <anchor>/<menu path>)
+	CHECK(!Exists(RefOf(BPath(&typeDir).Path(), "relation")));
+	BPath anchorFolder;
+	BPath(&typeDir).GetParent(&anchorFolder);
 	BDirectory anchor(anchorFolder.Path());
 	BEntry entry;
 	int32 folders = 0;
@@ -593,7 +593,6 @@ TEST(DroppingOnTheTopLevelCreatesAGenericRelation)
 	find_directory(B_SYSTEM_TEMP_DIRECTORY, &root);
 	root.Append("sen");
 	root.Append(view.String());
-	root.Append("relation");
 	create_directory(root.Path(), 0777);
 	RelationFolders::FolderInfo folder;
 	BEntry rootEntry(root.Path());
