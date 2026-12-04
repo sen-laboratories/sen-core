@@ -11,6 +11,7 @@ APP_MIME_SIG = application/x-vnd.sen-labs.sen-server
 SRCS := src/relations/RelationHandler.cpp \
     	src/relations/RelationWrite.cpp \
 	src/relations/RelationSticky.cpp \
+	src/relations/SenDuplicates.cpp \
     	src/relations/RelationSets.cpp \
     	src/relations/SelfRelationHandler.cpp \
 	src/config/SenConfigHandler.cpp \
@@ -32,6 +33,7 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/ui/SenUi.cpp \
 	src/ui/StatItem.cpp \
 	src/stats/SenStats.cpp \
+	src/stats/SenIndices.cpp \
 	src/server/SenServer.cpp
 
 RDEFS = src/resources/sen_server.rdef

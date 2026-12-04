@@ -91,7 +91,7 @@ public:
 			SetLowColor(ViewColor());
 		else
 			SetLowUIColor(ViewUIColor());
-		SetHighUIColor(B_LINK_TEXT_COLOR);
+		SetHighColor(ui_color(B_LINK_TEXT_COLOR));	// (looked up here: the app_server has no default for it, see sento docs/haiku-issues.md 9)
 	}
 
 	virtual void GetPreferredSize(float* width, float* height)

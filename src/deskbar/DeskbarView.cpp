@@ -754,8 +754,10 @@ DeskbarView::_AddClassificationMenus(BMenu* menu)
 			if (query.SetVolume(&volume) != B_OK || query.SetPredicate(predicate.String()) != B_OK || query.Fetch() != B_OK)
 				continue;
 			entry_ref ref;
-			while (query.GetNextRef(&ref) == B_OK)
-				entities.push_back(ref);
+			while (query.GetNextRef(&ref) == B_OK) {
+				if (!sen::trash::IsInTrash(ref) && !sen::views::IsInRelationViews(ref))	// (what is thrown away, or only shown in a relation view, is not offered)
+					entities.push_back(ref);
+			}
 		}
 		std::sort(entities.begin(), entities.end(), [](const entry_ref& a, const entry_ref& b) { return strcasecmp(a.name, b.name) < 0; });
 
@@ -820,7 +822,7 @@ DeskbarView::_BuildMenu()
 	menu->AddSeparatorItem();
 
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));
-	menu->AddItem(new BMenuItem((BString("Check") << ellipsis).String(), new BMessage(sen::cmd::kUiShowCheck)));
+	menu->AddItem(new BMenuItem((BString("Check & Repair") << ellipsis).String(), new BMessage(sen::cmd::kUiShowCheck)));
 	menu->AddItem(new BMenuItem((BString("Settings") << ellipsis).String(), new BMessage(sen::cmd::kUiShowSettings)));
 	menu->AddSeparatorItem();
 	menu->AddItem(new BMenuItem("Restart SEN Server", new BMessage(sen::cmd::kUiRequestRestart)));

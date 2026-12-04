@@ -192,7 +192,6 @@ UpsertPeopleAttributes(const std::vector<entry_ref>& contacts, bool dryRun)
 	// (the phone: the first that the contact has of these)
 	static const Mapping kSimple[] = {
 		{people::kBeName, people::kName},
-		{people::kBeNickname, people::kNickname},
 		{people::kBeEmail, people::kMbox},
 		{people::kBeUrl, people::kHomepage},
 	};

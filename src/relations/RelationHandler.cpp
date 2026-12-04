@@ -24,6 +24,7 @@
 #include "RelationHandler.h"
 #include "QueryUtil.h"
 #include "RelationSets.h"
+#include "SenDuplicates.h"
 #include "../server/Reply.h"
 #include "../plugins/PluginChannels.h"
 #include <sen/Sen.h>
@@ -205,6 +206,11 @@ void RelationHandler::HandleRequest(BMessage* message)
             result = RemoveAllRelations(message, reply);
             break;
         }
+        case sen::cmd::kRelationsRemoveReferences:
+        {
+            result = RemoveReferences(message, reply);
+            break;
+        }
         case sen::cmd::kClassificationApplySticky:
         {
             result = ApplySticky(message, reply);
@@ -231,6 +237,44 @@ void RelationHandler::HandleRequest(BMessage* message)
 
 static bool IsResolvedByPlugin(const BMessage& relationConfig);
 static bool IsResolvedByPluginAt(const BMessage& relationConfig, const std::vector<BString>& sourceTypes, const entry_ref& source);
+
+/**
+ * A relation that is `SEN:inverseOnly` is offered from the side of its target only: the relations of a file that say its forward direction (the label of the relation: "contains") are left out,
+ * the ones of the opposite direction ("contained in") are kept. The forward direction is what the self relation of the file shows ("Open contained").
+ * @param relations target ID -> the properties of its relations (sets), as ReadRelationsOfType() gives them; the hidden ones are taken out of it
+ * @return the number of sets that are left
+ */
+static int32
+DropHiddenDirection(const BMessage& relationConfig, BMessage* relations)
+{
+    char* name;
+    type_code type;
+    int32 count = 0;
+    if (!relationConfig.GetBool(sen::conf::kInverseOnly, false))
+        return relations->CountNames(B_MESSAGE_TYPE);
+    BMessage forward;
+    BString forwardLabel;
+    if (relationConfig.FindMessage(sen::conf::kRelation, &forward) == B_OK)
+        forwardLabel = forward.GetString(sen::attr::kRelationLabel, "");
+    if (forwardLabel.IsEmpty())
+        return relations->CountNames(B_MESSAGE_TYPE);
+
+    BMessage kept;
+    int32 sets = 0;
+    for (int32 i = 0; relations->GetInfo(B_MESSAGE_TYPE, i, &name, &type, &count) == B_OK; i++) {
+        for (int32 set = 0; set < count; set++) {
+            BMessage properties;
+            if (relations->FindMessage(name, set, &properties) != B_OK)
+                continue;
+            if (forwardLabel == properties.GetString(sen::attr::kRelationKind, ""))
+                continue;
+            kept.AddMessage(name, &properties);
+            sets++;
+        }
+    }
+    *relations = kept;
+    return sets;
+}
 
 status_t RelationHandler::GetAllRelations(const BMessage* message, BMessage* reply)
 {
@@ -281,6 +325,14 @@ status_t RelationHandler::GetAllRelations(const BMessage* message, BMessage* rep
             }
         }
     }
+    // a relation that is offered from the side of its target only is not there for a file that has only the forward direction of it (the file contains the parts: Open contained shows them)
+    for (int32 i = relationNames.CountStrings() - 1; i >= 0; i--) {
+        BMessage config, relations;
+        if (GetRelationConfig(relationNames.StringAt(i).String(), &config) != B_OK || !config.GetBool(sen::conf::kInverseOnly, false))
+            continue;
+        if (ReadRelationsOfType(&sourceRef, relationNames.StringAt(i).String(), &relations) == B_OK && DropHiddenDirection(config, &relations) == 0)
+            relationNames.Remove(i);
+    }
     if (relationNames.IsEmpty()) {
         return status;
     }
@@ -301,6 +353,7 @@ status_t RelationHandler::GetAllRelations(const BMessage* message, BMessage* rep
             if (status != B_OK) {
                 return status;
             }
+            DropHiddenDirection(dynamicConfig, &relations);
             reply->AddMessage(relation.String(), new BMessage(relations));
         }
     }
@@ -817,6 +870,16 @@ status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* 
         status = ResolveDynamicRelationsWithPlugin(&sourceRef, relationType, &relations, &resolved);    // (a dynamic relation is stored nowhere: its navigator works it out now)
     else
         status = ReadRelationsOfType(&sourceRef, relationType, &relations, &resolved, NULL);
+    if (status == B_OK && !IsResolvedByPlugin(relationConfig)) {
+        // (what is offered from the side of the target only: the part that the file contains is left out, with the files that it resolved)
+        DropHiddenDirection(relationConfig, &relations);
+        char* resolvedName;
+        type_code resolvedType;
+        for (int32 i = resolved.CountNames(B_REF_TYPE) - 1; i >= 0; i--) {
+            if (resolved.GetInfo(B_REF_TYPE, i, &resolvedName, &resolvedType) == B_OK && !relations.HasMessage(resolvedName))
+                resolved.RemoveName(resolvedName);
+        }
+    }
     if (status == B_OK) {
         char* targetName;
         type_code targetType;
@@ -976,6 +1039,28 @@ status_t RelationHandler::ReadRelationsOfType(
         } else {
             spdlog::error("failed to resolve relation target refs for relation {} of file {}.", relationType, sourceRef->name);
             return status;
+        }
+    }
+
+    // A target in the Trash is not resolved (it is as good as gone), but it is not "missing" either: the relation is kept with it, and the answer leaves it out until it is
+    // restored, or the menus would list it as a file that is not there. Only a target that is not found at all stays (a broken link, which the user can see and delete).
+    if (idToRefMap != NULL) {
+        std::vector<std::string> trashed;
+        char* name;
+        type_code type;
+        for (int32 i = 0; relationProperties.GetInfo(B_MESSAGE_TYPE, i, &name, &type) == B_OK; i++) {
+            entry_ref found;
+            if (!idToRefMap->HasRef(name) && QueryForUniqueSenId(name, &found, true) == B_OK && sen::trash::IsInTrash(found))
+                trashed.push_back(name);
+        }
+        for (const std::string& id : trashed) {
+            relationProperties.RemoveName(id.c_str());
+            if (targetIds != NULL) {
+                for (int32 i = targetIds->CountStrings() - 1; i >= 0; i--) {
+                    if (targetIds->StringAt(i) == id.c_str())
+                        targetIds->Remove(i);
+                }
+            }
         }
     }
 
@@ -1151,29 +1236,39 @@ status_t RelationHandler::GetMessageParameter(
 }
 
 status_t RelationHandler::GetRelationConfigs(const BStringList* relations, BMessage* relationConfigs) {
-    status_t status = B_OK;
-
     for (int i = 0; i < relations->CountStrings(); i++) {
         BString relation = relations->StringAt(i);
         BMessage relationConf;
 
-        status = GetRelationConfig(relation.String(), &relationConf);
+        status_t status = GetRelationConfig(relation.String(), &relationConf);
 
         spdlog::debug("got relation config for type {}:", relation.String());
         sen::DumpMessage(relationConf);
 
-        if (status == B_OK) {
-            status = relationConfigs->AddMessage(relation.String(), &relationConf);
-        } else {
-            spdlog::error("failed to get relation config for type {}: {}", relation.String(), strerror(status));
-            continue;
+        if (status != B_OK) {
+            // A config that cannot be read now (the MIME database is being written by the installer of the ontologies, say) must not take the others with it, nor leave the type without
+            // a name: the menus show what the name says. The type is named by its description, else by the last part of its name; the rest is what the config says when it can be read.
+            spdlog::error("failed to get relation config for type {}: {}, naming it only", relation.String(), strerror(status));
+            relationConf = BMessage();
+            char shortName[B_MIME_TYPE_LENGTH];
+            shortName[0] = '\0';
+            BMimeType(relation.String()).GetShortDescription(shortName);
+            if (shortName[0] == '\0') {
+                const char* dot = strrchr(relation.String(), '.');
+                strlcpy(shortName, dot != NULL ? dot + 1 : relation.String(), sizeof(shortName));
+                if (shortName[0] >= 'a' && shortName[0] <= 'z')
+                    shortName[0] = (char)(shortName[0] - 'a' + 'A');
+            }
+            relationConf.AddString(sen::key::kRelationName, shortName);
         }
+        relationConfigs->AddMessage(relation.String(), &relationConf);
     }
 
     spdlog::debug("collected relation configs in msg:");
     sen::DumpMessage(relationConfigs);
 
-    return status;
+    // (a type that could not be read has its name; the answer has the configs that there are)
+    return B_OK;
 }
 
 status_t RelationHandler::GetRelationConfig(const char* mimeType, BMessage* relationConfig)
@@ -1449,7 +1544,12 @@ status_t RelationHandler::GetOrCreateId(const entry_ref *ref, char* id, bool cre
 
         if (*id != '\0') {
             spdlog::info("generated new ID {} for path {}", id, ref->name);
-            if ((result = node.WriteAttrString(sen::attr::kId, new BString(id))) != B_OK) {
+            // (the attribute event of this write is the server's own: the watcher must not take it for a copy that gets the id of its original)
+            node_ref written;
+            if (node.GetNodeRef(&written) == B_OK)
+                sen::duplicates::NoteOwnIdWrite(written.device, written.node);
+            BString idValue(id);
+            if ((result = node.WriteAttrString(sen::attr::kId, &idValue)) != B_OK) {
                 spdlog::error("failed to create ID for path {}: {}", ref->name, strerror(result));
                 return result;
             }
@@ -1476,15 +1576,25 @@ status_t RelationHandler::GetOrCreateId(const entry_ref *ref, char* id, bool cre
 status_t RelationHandler::QueryAllForSenId(const char* senId, std::vector<entry_ref>* refs)
 {
     BString predicate(BString(sen::attr::kId) << "==" << senId);
-    return sen::QueryAllVolumes(predicate.String(), refs);
+    return sen::QueryAllVolumes(predicate.String(), refs, NULL, true);
 }
 
-status_t RelationHandler::QueryForUniqueSenId(const char* sourceId, entry_ref* refFound)
+status_t RelationHandler::QueryForUniqueSenId(const char* sourceId, entry_ref* refFound, bool includeTrash)
 {
     BString predicate(BString(sen::attr::kId) << "==" << sourceId);
 
     std::vector<entry_ref> refs;
-    status_t result = sen::QueryAllVolumes(predicate.String(), &refs);
+    status_t result = sen::QueryAllVolumes(predicate.String(), &refs, NULL, includeTrash);
+    if (includeTrash && refs.size() > 1) {
+        // (a file in the Trash and one that is not: the one that is not is the file, the other is a copy that was thrown away)
+        std::vector<entry_ref> live;
+        for (const entry_ref& ref : refs) {
+            if (!sen::trash::IsInTrash(ref))
+                live.push_back(ref);
+        }
+        if (!live.empty())
+            refs.swap(live);
+    }
     if (result != B_OK) {
         spdlog::error("could not execute query for {} == {}: {}", sen::attr::kId, sourceId, strerror(result));
         return result;
@@ -1496,7 +1606,8 @@ status_t RelationHandler::QueryForUniqueSenId(const char* sourceId, entry_ref* r
     }
 
     if (refs.size() > 1) {
-        // this should never happen as the SEN:ID MUST be unique!
+        // The SEN:ID must be unique. Files that share it are copies that were made while the server did not run: which of them is the original cannot be told (Check & Repair
+        // of the SEN menu lists them), so none is taken.
         spdlog::error("Critical error SEN:ID {} is NOT unique, found {} files!", sourceId, refs.size());
         return B_DUPLICATE_REPLY;
     }

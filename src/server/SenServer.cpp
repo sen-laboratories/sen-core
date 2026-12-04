@@ -17,17 +17,26 @@
 #include "Reply.h"
 #include "../plugins/PluginChannels.h"
 #include "../relations/RelationHandler.h"
+#include "../relations/SenDuplicates.h"
+#include "../stats/SenIndices.h"
 #include "../ui/FileTypesLink.h"
 
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include <fs_index.h>
 
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <dirent.h>
+#include <map>
+#include <chrono>
+#include <future>
+#include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -54,6 +63,7 @@
 
 /** sent by the timer that waits for the Deskbar */
 static const uint32 kRetryDeskbar = 'SDbr';
+static const uint32 kIdsWritten = 'SDid';
 /** sent when the ontologies should be brought up to date (by the timer), and by the thread that did it */
 static const uint32 kUpdateOntologies = 'SOnu';
 static const uint32 kOntologiesUpdated = 'SOnd';
@@ -206,6 +216,7 @@ SenServer::SenServer() : BApplication(sen::kServerSignature)
     fUi = new sen::ui::SenUi(senConfigHandler, relationHandler);
     fDeskbarRetry = NULL;
     fDeskbarTries = 0;
+    fIdsWrittenRunner = NULL;
     fWorker = new sen::ui::Worker("sen server work", B_NORMAL_PRIORITY);
     fOntologyTimer = NULL;
     fOntologyUpdating = false;
@@ -248,7 +259,7 @@ void SenServer::WatchVolume(dev_t device)
 
 	EnsureIndices(device);
 
-	status_t result = watch_volume(device, B_WATCH_NAME, this);
+	status_t result = watch_volume(device, B_WATCH_NAME | B_WATCH_ATTR, this);
 	if (result != B_OK) {
 		spdlog::error("failed to watch volume {}: {}", (int)device, strerror(result));
 	}
@@ -274,6 +285,7 @@ SenServer::~SenServer()
 {
     fWorker->Finish();
     delete fDeskbarRetry;
+    delete fIdsWrittenRunner;
     delete fOntologyTimer;
     delete fUi;
     spdlog::info("Goodbye:)");
@@ -370,25 +382,133 @@ void SenServer::StartOntologyUpdate()
     fOntologyForce = false;
 }
 
+void SenServer::NoteCreated(dev_t device, ino_t node)
+{
+    // (a build or an unpacked archive makes thousands of files: the list is kept short, and a copy of a big file can take many minutes to get its attributes)
+    static const size_t kMaxCreated = 50000;
+    static const bigtime_t kKeep = 30 * 60 * 1000000LL;
+    const bigtime_t now = system_time();
+    if (fCreatedNodes.size() >= kMaxCreated) {
+        for (auto it = fCreatedNodes.begin(); it != fCreatedNodes.end();) {
+            if (now - it->second > kKeep)
+                it = fCreatedNodes.erase(it);
+            else
+                ++it;
+        }
+        if (fCreatedNodes.size() >= kMaxCreated)
+            return;
+    }
+    fCreatedNodes[std::make_pair(device, node)] = now;
+}
+
+void SenServer::NoteIdWritten(dev_t device, ino_t directory, ino_t node)
+{
+    // (an id that the server gave a file itself, and what the repair of the indices writes again, is nobody's copy)
+    if (sen::duplicates::TakeOwnIdWrite(device, node))
+        return;
+    if (sen::stats::RepairRunning())
+        return;
+    // Only a file that was made while we watched can be a copy that gets its attributes: this is the second half of that pair. (An id that is written to a file that was there
+    // before could be the original being written again; nobody can tell, and Check & Repair names such duplicates.)
+    auto created = fCreatedNodes.find(std::make_pair(device, node));
+    if (created == fCreatedNodes.end())
+        return;
+    fCreatedNodes.erase(created);
+    fIdsWritten.insert(std::make_tuple(device, directory, node));
+    if (fIdsWrittenRunner == NULL) {
+        BMessage tick(kIdsWritten);
+        fIdsWrittenRunner = new BMessageRunner(BMessenger(this), &tick, 300000, 1);
+    }
+}
+
+void SenServer::HandleIdsWritten()
+{
+    delete fIdsWrittenRunner;
+    fIdsWrittenRunner = NULL;
+    std::set<std::tuple<dev_t, ino_t, ino_t> > written;
+    written.swap(fIdsWritten);
+    if (written.empty())
+        return;
+
+    // The worker: finding a file by its node in its directory reads the directory, and every id is looked up on all volumes. One pass over a directory for all its files.
+    fWorker->Post([written]() -> BMessage* {
+        dev_t device = -1;
+        ino_t directory = 0;
+        std::map<ino_t, bool> wanted;
+        std::vector<entry_ref> found;
+        auto scan = [&]() {
+            if (wanted.empty())
+                return;
+            node_ref dirRef;
+            dirRef.device = device;
+            dirRef.node = directory;
+            BDirectory dir(&dirRef);
+            if (dir.InitCheck() == B_OK) {
+                char buffer[4096];
+                int32 count;
+                while ((count = dir.GetNextDirents((dirent*)buffer, sizeof(buffer), 100)) > 0 && !wanted.empty()) {
+                    dirent* entry = (dirent*)buffer;
+                    while (count-- > 0) {
+                        if (wanted.erase(entry->d_ino) > 0)
+                            found.push_back(entry_ref(device, directory, entry->d_name));
+                        entry = (dirent*)((char*)entry + entry->d_reclen);
+                    }
+                }
+            }
+            wanted.clear();
+        };
+        for (const auto& item : written) {
+            if (std::get<0>(item) != device || std::get<1>(item) != directory) {
+                scan();
+                device = std::get<0>(item);
+                directory = std::get<1>(item);
+            }
+            wanted[std::get<2>(item)] = true;
+        }
+        scan();
+
+        for (const entry_ref& ref : found)
+            sen::duplicates::MakeCopyNew(ref);
+        return NULL;
+    }, BMessenger(this));
+}
+
 void SenServer::RemoveDeskbarItem()
 {
     if (getenv("SEN_NO_DESKBAR") != NULL)
         return;
 
-    BDeskbar deskbar;
-    if (deskbar.IsRunning() && deskbar.HasItem(sen::deskbar::kItemName))
-        deskbar.RemoveItem(sen::deskbar::kItemName);
+    // The Deskbar answers synchronously and there is no time limit in BDeskbar: a Deskbar that is busy or stuck in a menu kept the server here for good (and the
+    // launch daemon waits for the server when it stops the service). A thread asks, the server waits for it a few seconds at most.
+    auto done = std::make_shared<std::promise<void> >();
+    std::future<void> finished = done->get_future();
+    std::thread([done]() {
+        BDeskbar deskbar;
+        if (deskbar.IsRunning() && deskbar.HasItem(sen::deskbar::kItemName))
+            deskbar.RemoveItem(sen::deskbar::kItemName);
+        done->set_value();
+    }).detach();
+    if (finished.wait_for(std::chrono::seconds(3)) != std::future_status::ready)
+        spdlog::warn("the Deskbar did not answer: quitting with the item of SEN still in it (it goes away with the Deskbar or at the next start)");
 }
 
 bool SenServer::QuitRequested()
 {
     fUi->CloseWindows();
     const bool quit = BApplication::QuitRequested();
-    if (quit)
+    if (quit) {
+        // Nothing may keep the server alive from here on (a thread that is stuck in a query or a plugin, a lock that is never freed): after a time that is
+        // plenty for the orderly end it leaves anyway. A server that does not quit was seen: the launch daemon waited for it, and so did the shell command.
+        std::thread([]() {
+            std::this_thread::sleep_for(std::chrono::seconds(15));
+            spdlog::error("the server did not end 15 seconds after it was asked to quit: leaving");
+            spdlog::shutdown();
+            _exit(0);
+        }).detach();
         sen::plugin::Finish();
-    // (the knot stays when the server does not quit: nobody must find a server without its knot)
-    if (quit)
+        // (the knot stays when the server does not quit: nobody must find a server without its knot)
         RemoveDeskbarItem();
+    }
     return quit;
 }
 
@@ -425,6 +545,11 @@ void SenServer::MessageReceived(BMessage* message)
 	if (message->what == kMigrationRan) {
 		spdlog::info("migration {}: {} changed, {} failed", message->GetString("step", ""), (int) message->GetInt32("changed", 0),
 			(int) message->GetInt32("failed", 0));
+		return;
+	}
+
+	if (message->what == kIdsWritten) {
+		HandleIdsWritten();
 		return;
 	}
 
@@ -613,6 +738,14 @@ void SenServer::MessageReceived(BMessage* message)
                         }
                         break;
                     }
+                    case B_ATTR_CHANGED: {
+                        // the id of a file is written (a copy gets the attributes of its original: Tracker, cp, a restored backup): is it shared?
+                        if (strcmp(message->GetString("attr", ""), sen::attr::kId) == 0
+                                && message->GetInt32("cause", B_ATTR_CHANGED) != B_ATTR_REMOVED) {
+                            NoteIdWritten(message->GetInt32("device", -1), message->GetInt64("directory", 0), message->GetInt64("node", 0));
+                        }
+                        break;
+                    }
                     case B_ENTRY_REMOVED: {
                         // a package that left can have brought an ontology
                         BString name = message->GetString("name", "");
@@ -651,46 +784,19 @@ void SenServer::MessageReceived(BMessage* message)
                         BNode node(&ref);
                         BPath path(&ref);
 
-                        // only files that already have an ID can be copies
+                        // The node of the new file is remembered: if a SEN:ID is written to it next, it is a copy (B_ATTR_CHANGED below; Tracker and cp make the file first and
+                        // copy its attributes after it).
+                        {
+                            int64 createdNode = 0;
+                            if (message->FindInt64("node", &createdNode) == B_OK)
+                                NoteCreated(ref.device, (ino_t) createdNode);
+                        }
+
+                        // A file that has an id the moment it appears was made with its attributes (a move from another volume, a restore): the same pair in one step.
                         char id[sen::id::kLength];
-                        result = relationHandler->GetOrCreateId(&ref, id);
-                        if (result != B_OK) {
+                        if (relationHandler->GetOrCreateId(&ref, id) != B_OK)
                             break;
-                        }
-
-                        // The ID is queried on all volumes: files that share it are copies of each other. The oldest keeps
-                        // the ID (creation time, then inode as the tie breaker: a copy preserves the times of the original), the
-                        // others are new objects. It is decided by the files, not by the entry of this event: an event can
-                        // arrive late, when the copy exists already.
-                        std::vector<entry_ref> holders;
-                        relationHandler->QueryAllForSenId(id, &holders);
-                        if (holders.size() > 1) {
-                            std::vector<std::pair<std::pair<int64, int64>, entry_ref>> byAge;
-                            for (const entry_ref& holder : holders) {
-                                struct stat st;
-                                BNode holderNode(&holder);
-                                if (holderNode.GetStat(&st) != B_OK)
-                                    continue;
-                                int64 created = (int64) st.st_crtim.tv_sec * 1000000000LL + st.st_crtim.tv_nsec;
-                                byAge.push_back({{created, (int64) st.st_ino}, holder});
-                            }
-                            std::sort(byAge.begin(), byAge.end(),
-                                [](const auto& a, const auto& b) { return a.first < b.first; });
-
-                            for (size_t i = 1; i < byAge.size(); i++) {
-                                BNode copyNode(&byAge[i].second);
-                                BPath copyPath(&byAge[i].second);
-                                spdlog::info("SEN:ID {} is shared with {}: {} is a copy, removing its identity.",
-                                    id, BPath(&byAge[0].second).Path(), copyPath.Path());
-
-                                int32 attrCount = RemoveIdentityAttrs(&copyNode);
-                                if (attrCount >= 0) {
-                                    spdlog::info("removed {} attribute(s) from file {}", attrCount, copyPath.Path());
-                                } else {
-                                    spdlog::error("failed to remove attributes from node {}: {}", copyPath.Path(), strerror(attrCount));
-                                }
-                            }
-                        }
+                        sen::duplicates::MakeCopyNew(ref);
                         break;
                     }
                 }
@@ -781,6 +887,7 @@ void SenServer::MessageReceived(BMessage* message)
 		case sen::cmd::kRelationRemove:
 		case sen::cmd::kRelationUpdate:
 		case sen::cmd::kRelationsRemoveAll:
+		case sen::cmd::kRelationsRemoveReferences:
 		case sen::cmd::kClassificationApplySticky: // fallthrough
         {
             relationHandler->MessageReceived(message);
@@ -794,6 +901,46 @@ void SenServer::MessageReceived(BMessage* message)
 			reply->AddString(sen::key::kDetail, detail);
 			break;
 		}
+		// maintenance: make the damaged indices of SEN again (SenIndices.h). It takes seconds to minutes and writes attributes of many files, so it does not run in the
+		// thread that answers every other request: a thread of its own answers when it is done. The message is detached from the looper for that: the looper answers a
+		// message that was not answered when it is done with it ("no reply"), before the thread has anything to say; a detached one is deleted by whoever has it.
+		case sen::cmd::kRepairIndices:
+		{
+			BMessage* request = Looper()->DetachCurrentMessage();
+			if (request == NULL) {
+				result = B_ERROR;
+				break;
+			}
+			std::thread([request]() {
+				sen::stats::RepairResult report;
+				status_t status = sen::stats::RepairIndices(&report, request->GetBool(sen::key::kForce, false), request->GetBool(sen::key::kDeep, false));
+				BMessage answer;
+				answer.AddString(sen::key::kDetail, report.Report().String());
+				answer.AddInt32(sen::key::kIndicesDamaged, report.indicesDamaged);
+				answer.AddInt32(sen::key::kIndicesRepaired, report.indicesRepaired);
+				answer.AddInt32(sen::key::kAttributesRewritten, report.attributesRewritten);
+				// (the references to files that are gone: found by the check, removed by the server like when Akita deletes a file; the indices are in order now, so the
+				// check can be trusted)
+				int32 dangling = 0;
+				if (status == B_OK) {
+					sen::stats::CheckResult check = sen::stats::RunCheck();
+					BMessenger self(be_app);
+					for (const std::string& id : check.danglingIds) {
+						BMessage remove(sen::cmd::kRelationsRemoveReferences);
+						remove.AddString(sen::attr::kId, id.c_str());
+						BMessage removed;
+						if (self.SendMessage(&remove, &removed, 10000000, 10000000) == B_OK)
+							dangling += removed.GetInt32(sen::key::kCount, 0);
+					}
+				}
+				answer.AddInt32(sen::key::kDanglingRemoved, dangling);
+				sen::reply::Finish(&answer, status);
+				request->SendReply(&answer);
+				delete request;
+			}).detach();
+			delete reply;
+			return;	// answered by the thread
+		}
 		default:
 		{
             result = B_UNSUPPORTED;
@@ -806,30 +953,3 @@ void SenServer::MessageReceived(BMessage* message)
 	message->SendReply(reply);
 }
 
-int32 SenServer::RemoveIdentityAttrs(BNode* node) {
-    // collect first: removing while iterating would skip attributes
-    std::vector<BString> names;
-    char attrName[B_ATTR_NAME_LENGTH];
-    node->RewindAttrs();
-    while (node->GetNextAttrName(attrName) == B_OK) {
-        BString name(attrName);
-        if (name == sen::attr::kId
-                || name.StartsWith(sen::attr::kTo)
-                || name.StartsWith(sen::attr::kMeta)
-                || name.StartsWith(sen::attr::kRelationPrefix)) {
-            names.push_back(name);
-        }
-    }
-
-    int32 removed = 0;
-    for (const BString& name : names) {
-        status_t result = node->RemoveAttr(name.String());
-        if (result != B_OK) {
-            spdlog::error("failed to remove SEN attribute {}: {}", name.String(), strerror(result));
-            return result;
-        }
-        spdlog::info("removed SEN attribute {}", name.String());
-        removed++;
-    }
-    return removed;
-}
