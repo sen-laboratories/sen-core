@@ -12,6 +12,7 @@
 
 #include <Directory.h>
 #include <File.h>
+#include <Entry.h>
 #include <FindDirectory.h>
 #include <NodeInfo.h>
 #include <Path.h>
@@ -36,6 +37,8 @@
 namespace {
 
 const char* const kCitation = "relation/x-vnd.sen-labs.relation.citation";
+const char* const kTopicClass = "classification/x-vnd.sen-labs.entity.topic";
+const char* const kLabelClass = "classification/x-vnd.sen-labs.entity.label";
 const char* const kReferenceType = "entity/x-vnd.sen-labs.entity.reference";
 const char* const kVaswaniDoi = "10.5555/3295222.3295349";
 
@@ -83,6 +86,21 @@ Get(const entry_ref& source, bool materialise = false, const char* type = kCitat
 	return answer;
 }
 
+/** the classification entities of a type (in the default context), by their names */
+std::map<std::string, entry_ref>
+Classifications(const char* type)
+{
+	std::map<std::string, entry_ref> found;
+	BMessage find(sen::cmd::kClassificationFind), reply;
+	find.AddString(sen::key::kType, type);
+	if (BMessenger(sen::kServerSignature).SendMessage(&find, &reply, 20000000, 20000000) != B_OK)
+		return found;
+	entry_ref ref;
+	for (int32 index = 0; reply.FindRef("refs", index, &ref) == B_OK; index++)
+		found[ref.name] = ref;
+	return found;
+}
+
 /** the key of the pending item whose name has the text, "" if there is none */
 std::string
 KeyNamed(const Answer& answer, const char* text)
@@ -119,11 +137,61 @@ struct Paper {
 	}
 };
 
+/**
+ * The setting title_match of Paperboy for the length of a test (the plugin reads its settings at every request): with it a cited work that gives no id is a file on this computer if one has its title, which
+ * the Reference files that are in the Library of the VM do (they were made from the very PDF of these tests); the tests that need pending items switch it off. The file is brought back.
+ */
+struct TitleMatch {
+	BString path;
+	BString before;
+	bool existed;
+
+	explicit TitleMatch(bool on)
+		:
+		existed(false)
+	{
+		BPath settings;
+		if (find_directory(B_USER_SETTINGS_DIRECTORY, &settings, true) != B_OK)
+			return;
+		settings.Append("sen");
+		create_directory(settings.Path(), 0755);
+		settings.Append("paperboy.settings");
+		path = settings.Path();
+		BFile file(path.String(), B_READ_ONLY);
+		off_t size = 0;
+		if (file.InitCheck() == B_OK && file.GetSize(&size) == B_OK) {
+			existed = true;
+			char* buffer = new char[size + 1];
+			ssize_t read = file.Read(buffer, size);
+			buffer[read > 0 ? read : 0] = '\0';
+			before = buffer;
+			delete[] buffer;
+		}
+		BString text(before);
+		text << "\ntitle_match = " << (on ? "yes" : "no") << "\n";
+		BFile out(path.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+		out.Write(text.String(), text.Length());
+	}
+
+	~TitleMatch()
+	{
+		if (path.IsEmpty())
+			return;
+		if (!existed) {
+			BEntry(path.String()).Remove();
+			return;
+		}
+		BFile out(path.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+		out.Write(before.String(), before.Length());
+	}
+};
+
 }	// namespace
 
 
 TEST(PaperboyWorksOutTheCitationsOfAPdfAndTheServerStoresThem)
 {
+	TitleMatch noTitles(false);
 	Paper p("paperboy-citations");
 	Answer answer = Get(p.paper);
 
@@ -163,6 +231,7 @@ TEST(PaperboyWorksOutTheCitationsOfAPdfAndTheServerStoresThem)
 
 TEST(PendingCitationsBecomeReferencesWhenTheRelationIsOpenedAsAFolder)
 {
+	TitleMatch noTitles(false);
 	Paper p("paperboy-references");
 	Get(p.paper);
 	Answer answer = Get(p.paper, true);
@@ -305,6 +374,108 @@ TEST(EnrichingAPaperMakesItsReferenceAndTheCitationsAreAskedAtTheReference)
 	CHECK_EQ(ReferencesWithDoi(doi.String()).size(), (size_t) 1);
 
 	BEntry(&work).Remove();
+}
+
+/**
+ * Three papers of arXiv that cite each other (the Transformer, BERT, GPT-3; PDFs in /Develop/test/citations/arxiv, free to read: they are not in the source tree), enriched one after the other.
+ * Each makes its Reference once; the list of BERT names the Transformer by title and year only (no id), the one of GPT-3 names BERT by its arXiv id: both resolve to the Reference that is
+ * there already, with no second Reference made. Needs the network (OpenAlex, arXiv) and the PDFs: without them the test says so and passes.
+ */
+TEST(ArxivPapersThatCiteEachOtherAreRelatedThroughTheirReferences)
+{
+	const char* const names[] = {"1706.03762", "1810.04805", "2005.14165"};
+	const char* plugin = getenv("PAPERBOY");
+	bool present = plugin != NULL;
+	for (const char* name : names)
+		present = present && BEntry((BString("/Develop/test/citations/arxiv/") << name << ".pdf").String()).Exists();
+	if (!present) {
+		printf("     (skipped: no PDFs of the arXiv papers in /Develop/test/citations/arxiv)\n");
+		return;
+	}
+
+	TitleMatch titles(true);
+	const std::map<std::string, entry_ref> topicsBefore = Classifications(kTopicClass), labelsBefore = Classifications(kLabelClass);
+	Fixture folder("paperboy-arxiv", 0);
+	entry_ref papers[3];
+	std::vector<entry_ref> works(3);
+	for (int i = 0; i < 3; i++) {
+		BString command("cp '/Develop/test/citations/arxiv/");
+		command << names[i] << ".pdf' '" << folder.dir << "/" << names[i] << ".pdf'";
+		system(command.String());
+		get_ref_for_path((BString(folder.dir) << "/" << names[i] << ".pdf").String(), &papers[i]);
+		BNode node(&papers[i]);
+		BNodeInfo(&node).SetType("application/pdf");
+
+		command = BString("'");
+		command << plugin << "' --enrich --no-rename --auto '" << folder.dir << "/" << names[i] << ".pdf' > /tmp/paperboy-arxiv-" << names[i] << ".out 2>&1";
+		system(command.String());
+	}
+
+	std::vector<std::string> dois;
+	for (int i = 0; i < 3; i++) {
+		BNode node(&papers[i]);
+		BString doi;
+		if (node.ReadAttrString("dc:identifier", &doi) != B_OK || doi.IsEmpty()) {
+			printf("     (skipped: %s was not enriched, no network? see /tmp/paperboy-arxiv-%s.out)\n", names[i], names[i]);
+			return;
+		}
+		std::vector<entry_ref> found = ReferencesWithDoi(doi.String());
+		CHECK_EQ(found.size(), (size_t) 1);
+		if (found.size() != 1)
+			return;
+		works[i] = found.front();
+		dois.push_back(doi.String());
+		CHECK_EQ(Sets(papers[i], kPublication, IdOf(works[i])), 1);
+	}
+
+	// the classification and the keywords of each paper are Topic and Label entities, that the paper and its Reference are associated with
+	const std::map<std::string, entry_ref> topics = Classifications(kTopicClass), labels = Classifications(kLabelClass);
+	CHECK(!topics.empty());
+	for (int i = 0; i < 3; i++) {
+		BNode node(&papers[i]);
+		BString subject;
+		node.ReadAttrString("dc:subject", &subject);
+		CHECK(!subject.IsEmpty());
+		for (int which = 0; which < 2; which++) {
+			const entry_ref& holder = which == 0 ? papers[i] : works[i];
+			int32 topicCount = 0, labelCount = 0;
+			Answer classified = Get(holder, false, kAssociation);
+			for (const auto& each : classified.refs) {
+				topicCount += topics.count(each.first) != 0 && topics.at(each.first) == each.second;
+				labelCount += labels.count(each.first) != 0 && labels.at(each.first) == each.second;
+			}
+			printf("     (%s%s: %d topics, %d labels)\n", names[i], which == 0 ? "" : " work", (int) topicCount, (int) labelCount);
+			CHECK(topicCount > 0);
+		}
+	}
+
+	// BERT cites the Transformer, GPT-3 cites both: the relations lead to the Reference of the work (the Reference is taken before its file)
+	Answer bert = Get(papers[1]);
+	printf("     (BERT: %d works on this computer, %d pending)\n", (int) bert.refs.size(), (int) bert.pending.size());
+	CHECK(bert.refs.size() + bert.pending.size() >= 40);
+	CHECK(Sets(papers[1], kCitation, IdOf(works[0])) >= 1);
+	Answer gpt = Get(papers[2]);
+	printf("     (GPT-3: %d works on this computer, %d pending)\n", (int) gpt.refs.size(), (int) gpt.pending.size());
+	CHECK(Sets(papers[2], kCitation, IdOf(works[0])) >= 1);
+	CHECK(Sets(papers[2], kCitation, IdOf(works[1])) >= 1);
+
+	// the Transformer cites neither of them; and nothing made a second Reference of a work that is there
+	CHECK_EQ(Sets(papers[0], kCitation, IdOf(works[1])), 0);
+	Answer folderOfBert = Get(papers[1], true);
+	for (const std::string& doi : dois)
+		CHECK_EQ(ReferencesWithDoi(doi).size(), (size_t) 1);
+
+	for (const entry_ref& work : works)
+		BEntry(&work).Remove();
+	// (what the test made of the classification goes again; what was there stays)
+	for (const auto& each : Classifications(kTopicClass)) {
+		if (topicsBefore.count(each.first) == 0)
+			BEntry(&each.second).Remove();
+	}
+	for (const auto& each : Classifications(kLabelClass)) {
+		if (labelsBefore.count(each.first) == 0)
+			BEntry(&each.second).Remove();
+	}
 }
 
 int
