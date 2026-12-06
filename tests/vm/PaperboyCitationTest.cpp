@@ -15,6 +15,9 @@
 #include <FindDirectory.h>
 #include <NodeInfo.h>
 #include <Path.h>
+#include <Query.h>
+#include <Volume.h>
+#include <VolumeRoster.h>
 #include <string.h>
 
 #include <map>
@@ -44,12 +47,12 @@ struct Answer {
 };
 
 Answer
-Get(const entry_ref& source, bool materialise = false)
+Get(const entry_ref& source, bool materialise = false, const char* type = kCitation)
 {
 	Answer answer;
 	BMessage message(sen::cmd::kRelationsGet);
 	message.AddRef(sen::key::kSourceRef, &source);
-	message.AddString(sen::key::kRelationType, kCitation);
+	message.AddString(sen::key::kRelationType, type);
 	message.AddBool(sen::key::kIdToRefMap, true);
 	message.AddBool(sen::key::kResolvePending, true);
 	if (materialise)
@@ -189,6 +192,119 @@ TEST(PendingCitationsBecomeReferencesWhenTheRelationIsOpenedAsAFolder)
 	// nothing is made twice
 	Answer once_more = Get(p.paper, true);
 	CHECK_EQ(once_more.sets.size(), (size_t) 4);
+}
+
+namespace {
+
+const char* const kPublication = "relation/x-vnd.sen-labs.relation.example-of-work";
+
+/** the Reference files (the type is checked) that have the DOI, on every volume */
+std::vector<entry_ref>
+ReferencesWithDoi(const std::string& doi)
+{
+	std::vector<entry_ref> found;
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (!volume.KnowsQuery())
+			continue;
+		BQuery query;
+		BString predicate("dc:identifier==\"");
+		predicate << doi.c_str() << "\"";
+		if (query.SetVolume(&volume) != B_OK || query.SetPredicate(predicate.String()) != B_OK || query.Fetch() != B_OK)
+			continue;
+		entry_ref hit;
+		while (query.GetNextRef(&hit) == B_OK) {
+			BNode node(&hit);
+			char type[B_MIME_TYPE_LENGTH];
+			type[0] = '\0';
+			BNodeInfo(&node).GetType(type);
+			if (strcmp(type, kReferenceType) == 0)
+				found.push_back(hit);
+		}
+	}
+	return found;
+}
+
+}	// namespace
+
+
+/**
+ * Enriching a paper makes its Reference and relates the file to it (Publication); the citations of the Reference are read from the publication. Needs the network (OpenAlex) and a PDF of a paper that
+ * has a DOI (PAPER_PDF, default /Develop/test/citations/p3.pdf): without them the test says so and passes.
+ */
+TEST(EnrichingAPaperMakesItsReferenceAndTheCitationsAreAskedAtTheReference)
+{
+	const char* source = getenv("PAPER_PDF");
+	if (source == NULL)
+		source = "/Develop/test/citations/p3.pdf";
+	const char* plugin = getenv("PAPERBOY");
+	if (!BEntry(source).Exists() || plugin == NULL) {
+		printf("     (skipped: no PDF of a paper with a DOI)\n");
+		return;
+	}
+
+	Fixture folder("paperboy-enrich", 0);
+	BString command("cp '");
+	command << source << "' '" << folder.dir << "/paper.pdf'";
+	system(command.String());
+	entry_ref paper;
+	get_ref_for_path((BString(folder.dir) << "/paper.pdf").String(), &paper);
+	BNode paperNode(&paper);
+	BNodeInfo(&paperNode).SetType("application/pdf");
+
+	command = BString("'");
+	command << plugin << "' --enrich --no-rename --auto '" << folder.dir << "/paper.pdf' > /tmp/paperboy-enrich.out 2>&1";
+	system(command.String());
+
+	BString doi;
+	if (paperNode.ReadAttrString("dc:identifier", &doi) != B_OK || doi.IsEmpty()) {
+		printf("     (skipped: the paper was not enriched, no network? see /tmp/paperboy-enrich.out)\n");
+		return;
+	}
+	std::vector<entry_ref> works = ReferencesWithDoi(doi.String());
+	CHECK_EQ(works.size(), (size_t) 1);
+	if (works.size() != 1)
+		return;
+	const entry_ref work = works.front();
+
+	BNode workNode(&work);
+	BString value;
+	CHECK(workNode.ReadAttrString("dc:title", &value) == B_OK && !value.IsEmpty());
+	// the paper is a publication of the work; the inverse is at the work
+	BMessage reply;
+	BMessage get(sen::cmd::kRelationsGet);
+	get.AddRef(sen::key::kSourceRef, &paper);
+	get.AddString(sen::key::kRelationType, kPublication);
+	BMessenger server(sen::kServerSignature);
+	CHECK(server.SendMessage(&get, &reply, 30000000, 30000000) == B_OK);
+	CHECK_EQ(Sets(paper, kPublication, IdOf(work)), 1);
+	CHECK_EQ(Sets(work, kPublication, IdOf(paper)), 1);
+
+	// the citations are asked at the work: they are read from the file that publishes it
+	Answer answer = Get(work);
+	CHECK(answer.sets.size() + answer.pending.size() > 0);
+
+	// the institutions that the paper comes from are related to the work, not to the file (if it has any)
+	const char* const kSourceInstitution = "relation/x-vnd.sen-labs.relation.source-institution";
+	Answer ofWork = Get(work, false, kSourceInstitution);
+	Answer ofPaper = Get(paper, false, kSourceInstitution);
+	printf("     (source institutions: %d at the work, %d at the file)\n", (int) ofWork.refs.size(), (int) ofPaper.refs.size());
+	CHECK_EQ(ofPaper.refs.size(), (size_t) 0);
+
+	// the authors are the authors of the work, and of the file too (a publication of it): one step from the PDF to the people
+	const char* const kAuthorship = "relation/x-vnd.sen-labs.relation.authorship";
+	Answer authorsOfWork = Get(work, false, kAuthorship);
+	Answer authorsOfPaper = Get(paper, false, kAuthorship);
+	printf("     (authors: %d at the work, %d at the file)\n", (int) authorsOfWork.refs.size(), (int) authorsOfPaper.refs.size());
+	CHECK(authorsOfWork.refs.size() > 0);
+	CHECK_EQ(authorsOfWork.refs.size(), authorsOfPaper.refs.size());
+
+	// enriching again finds the work, it is not made twice
+	system(command.String());
+	CHECK_EQ(ReferencesWithDoi(doi.String()).size(), (size_t) 1);
+
+	BEntry(&work).Remove();
 }
 
 int

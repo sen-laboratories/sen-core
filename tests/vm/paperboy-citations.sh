@@ -4,6 +4,7 @@
 #
 # The citations of a PDF, worked out by Paperboy for the SEN server (PaperboyCitationTest.cpp). Needs the build of Paperboy ($PAPERBOY, default in the scratch tree), the papers ontology of the
 # source tree of sen-oni ($ONI, installed for the test: the type Citation names Paperboy as its application and is lazy) and the PDF ($PDF: tests/data/refs-acm-de.pdf of Paperboy, made by make-pdf.py).
+# The test of the Reference of an enriched paper needs the network and the PDF of a paper with a DOI ($PAPER_PDF, default $TEST_DIR/citations/p3.pdf), else it says so and passes.
 # The installed ontologies are brought back at the end (sen_oni --update --force). Started by run.sh.
 TEST_DIR=${TEST_DIR:-/Develop/test}
 SERVER=${SERVER:-/Develop/SEN/sen-core/bin/sen_server}
@@ -15,7 +16,7 @@ HEADERS=/boot/home/config/non-packaged/develop/headers
 OUT=${OUT:-/tmp/sen-pbcite.out}
 DONE=${DONE:-/tmp/sen-pbcite.done}
 rm -f "$DONE" "$OUT"
-export TEST_DIR
+export TEST_DIR PAPERBOY
 
 {
 launch_roster stop x-vnd.sen-labs.sen-server > /dev/null 2>&1
@@ -27,6 +28,7 @@ g++ -std=c++20 -Wall -Wno-multichar -I$HEADERS -I${SENTO_TESTS:-/Develop/SEN/sen
 [ -x /tmp/paperboy-citation-test ] || { echo "FAIL the test did not compile"; touch "$DONE"; exit 1; }
 
 echo "== the papers ontology of the source tree, Paperboy as the application of Citation"
+sen_oni install "$ONI/ontologies/books" 2>&1 | tail -1
 sen_oni install "$ONI/ontologies/papers" 2>&1 | tail -3
 mimeset -a -f "$PAPERBOY" > /dev/null 2>&1
 /boot/system/bin/catattr -d SEN:REL:CONFIG /boot/home/config/settings/mime_db/relation/x-vnd.sen-labs.relation.citation 2>&1 | head -3
