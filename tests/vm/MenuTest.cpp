@@ -11,12 +11,15 @@
 #include <Menu.h>
 #include <MenuItem.h>
 #include <PopUpMenu.h>
+#include <SeparatorItem.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <sen/SenMessages.h>
 
 #define private public
 #include "../../src/deskbar/DeskbarView.h"
@@ -107,17 +110,39 @@ main()
 	// the plugins: the menu itself opens the query with all of them, each plugin has an item (the result depends on what is installed)
 	BMenuItem* pluginItem = menu->ItemAt(plugins);
 	check("Plugins can be chosen itself", pluginItem != NULL && pluginItem->Message() != NULL && pluginItem->Submenu() != NULL);
-	// the contexts are listed, the global one first, each with a message that sets it
+	// ... a submenu for each feature, by name only (no version): every item of it shows the About window of a plugin
+	bool byFeature = pluginItem != NULL && pluginItem->Submenu() != NULL && pluginItem->Submenu()->CountItems() > 0, byName = true, showsAbout = true;
+	const char* const kFeatureLabels[] = {"Enrich", "Extract", "Identify", "Navigate", "Search", "Other"};
+	for (int32 i = 0; byFeature && i < pluginItem->Submenu()->CountItems(); i++) {
+		BMenu* feature = pluginItem->Submenu()->SubmenuAt(i);
+		bool known = false;
+		for (const char* label : kFeatureLabels)
+			known = known || strcmp(pluginItem->Submenu()->ItemAt(i)->Label(), label) == 0;
+		byFeature = byFeature && feature != NULL && feature->CountItems() > 0 && known;
+		for (int32 j = 0; feature != NULL && j < feature->CountItems(); j++) {
+			byName = byName && strstr(feature->ItemAt(j)->Label(), "  ") == NULL && strchr(feature->ItemAt(j)->Label(), '(') == NULL
+				&& strncmp(feature->ItemAt(j)->Label(), "SEN", 3) != 0;
+			showsAbout = showsAbout && feature->ItemAt(j)->Message() != NULL && feature->ItemAt(j)->Message()->what == sen::cmd::kUiShowPluginAbout;
+			printf("     %s: %s\n", pluginItem->Submenu()->ItemAt(i)->Label(), feature->ItemAt(j)->Label());
+		}
+	}
+	check("the plugins are in a submenu for each feature", byFeature);
+	check("a plugin is listed by its name only, and shows its About window", byName && showsAbout);
+	// the contexts are listed: a New item and a line first, then the global context, each with a message that sets it
 	BMenuItem* context = menu->ItemAt(Index(top, "Context"));
-	check("the Context menu lists the contexts, the default one first",
-		context != NULL && context->Submenu() != NULL && context->Submenu()->CountItems() >= 1
-		&& strcmp(context->Submenu()->ItemAt(0)->Label(), "default") == 0 && context->Submenu()->ItemAt(0)->Message() != NULL);
+	BMenu* contexts = context != NULL ? context->Submenu() : NULL;
+	bool newFirst = contexts != NULL && contexts->CountItems() >= 3 && contexts->ItemAt(0)->Message() != NULL
+		&& contexts->ItemAt(0)->Message()->what == sen::cmd::kUiNewContext && dynamic_cast<BSeparatorItem*>(contexts->ItemAt(1)) != NULL;
+	check("the Context menu starts with New, then lists the contexts, the default one first",
+		newFirst && strcmp(contexts->ItemAt(2)->Label(), "default") == 0 && contexts->ItemAt(2)->Message() != NULL
+		&& contexts->ItemAt(2)->Message()->what == sen::cmd::kUiSetContext);
 	// the view only passes messages on to the server (it has no other handler): every message of every item has to be one that it knows
 	std::vector<std::pair<std::string, uint32>> messages;
 	Messages(menu, &messages);
 	bool known = !messages.empty();
 	for (const auto& message : messages) {
-		if (!sen::deskbar::DeskbarView::IsServerCommand(message.second)) {
+		// (the items of the Library menu open a folder or a file themselves: the view handles B_REFS_RECEIVED, it is not for the server)
+		if (message.second != B_REFS_RECEIVED && !sen::deskbar::DeskbarView::IsServerCommand(message.second)) {
 			printf("     the view does not pass on the message of \"%s\"\n", message.first.c_str());
 			known = false;
 		}

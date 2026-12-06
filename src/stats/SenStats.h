@@ -80,6 +80,7 @@ struct PluginInfo {
 	BString		signature;
 	BString		version;		///< its attribute SEN:plugin:version, else the version of the application resource
 	BString		features;		///< "extract, identify"
+	std::vector<std::string> featureList;	///< the same as the names of the features (sensei::feature::k...), in the order extract, enrich, identify, navigate, search
 	entry_ref	ref;
 };
 

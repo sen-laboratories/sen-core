@@ -231,6 +231,7 @@ GatherPlugins()
 				if (!plugin.features.IsEmpty())
 					plugin.features << ", ";
 				plugin.features << feature;
+				plugin.featureList.push_back(feature);
 			}
 		}
 		plugins.push_back(plugin);

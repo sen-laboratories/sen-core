@@ -649,23 +649,63 @@ DeskbarView::_AddOntologyMenu(BMenu* menu)
 
 
 /**
- * The plugins that are installed: choosing the menu itself opens a query with all of them (with their attributes as columns: the version and what they
- * do), a plugin in it shows its About window. Plugins are not configuration of SEN but code, and the version tells what is installed.
+ * The name of a plugin as the menu shows it: the name only. The short info of the version resource says more ("SEN Akari (Movie Enricher)": the program that it belongs to, what it
+ * does), which the menu does not need: it is in the SEN menu already, and the feature is the menu that the plugin is in.
+ */
+static BString
+PluginMenuName(const BString& info)
+{
+	BString name(info);
+	name.Trim();
+	for (const char* prefix : {"SENSEI ", "SEN "}) {
+		if (name.StartsWith(prefix) && name.Length() > (int32) strlen(prefix)) {
+			name.RemoveFirst(prefix);
+			break;
+		}
+	}
+	const int32 open = name.FindLast(" (");
+	if (open > 0 && name.ByteAt(name.Length() - 1) == ')')
+		name.Truncate(open);
+	return name.IsEmpty() ? info : name;
+}
+
+
+/**
+ * The plugins that are installed, in a submenu for each feature that they offer (Enrich, Extract, Identify, Navigate, Search), by name only: a plugin with several features is in
+ * each of them, one without a feature in Other. Choosing the menu itself opens a query with all plugins (with their attributes as columns: the version and what they do), a plugin
+ * in a menu shows its About window. Plugins are not configuration of SEN but code, and the version (in the query and the Info window) tells what is installed.
  */
 void
 DeskbarView::_AddPluginMenu(BMenu* menu)
 {
+	const std::vector<stats::PluginInfo> installed = stats::GatherPlugins();
+	// (the order of the menu: by the name of the feature as it is read)
+	const struct { const char* feature; const char* label; } kFeatures[] = {
+		{sensei::feature::kEnrich, "Enrich"}, {sensei::feature::kExtract, "Extract"}, {sensei::feature::kIdentify, "Identify"},
+		{sensei::feature::kNavigate, "Navigate"}, {sensei::feature::kSearch, "Search"}, {NULL, "Other"},
+	};
+
 	BMenu* plugins = new BMenu("Plugins");
-	for (const stats::PluginInfo& plugin : stats::GatherPlugins()) {
-		// (choosing a plugin shows its About window)
-		BMessage* open = new BMessage(sen::cmd::kUiShowPluginAbout);
-		open->AddString(sen::key::kPluginSignature, plugin.signature.String());
-		BString label(plugin.name);
-		if (!plugin.version.IsEmpty())
-			label << "  " << plugin.version;
-		plugins->AddItem(new IconItem(label.String(), open, IconOfEntry(plugin.ref)));
+	for (const auto& group : kFeatures) {
+		BMenu* features = new BMenu(group.label);
+		for (const stats::PluginInfo& plugin : installed) {
+			const bool offers = group.feature != NULL
+				? std::find(plugin.featureList.begin(), plugin.featureList.end(), group.feature) != plugin.featureList.end()
+				: plugin.featureList.empty();
+			if (!offers)
+				continue;
+			// (choosing a plugin shows its About window)
+			BMessage* open = new BMessage(sen::cmd::kUiShowPluginAbout);
+			open->AddString(sen::key::kPluginSignature, plugin.signature.String());
+			features->AddItem(new IconItem(PluginMenuName(plugin.name).String(), open, IconOfEntry(plugin.ref)));
+		}
+		if (features->CountItems() == 0) {
+			delete features;
+			continue;
+		}
+		features->SetTargetForItems(this);
+		plugins->AddItem(new BMenuItem(features));
 	}
-	plugins->SetTargetForItems(this);
 	// (choosing the menu itself opens the query with all plugins)
 	menu->AddItem(new BMenuItem(plugins, new BMessage(sen::cmd::kUiOpenPlugins)));
 }
