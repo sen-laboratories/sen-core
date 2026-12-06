@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include <sen/SenContexts.h>
 #include <sen/SenOntoCore.h>
 #include <sen/Sensei.h>
 
@@ -86,13 +87,17 @@ Get(const entry_ref& source, bool materialise = false, const char* type = kCitat
 	return answer;
 }
 
-/** the classification entities of a type (in the default context), by their names */
+/** the classification entities of a type in the current context (where Paperboy makes them), by their names */
 std::map<std::string, entry_ref>
 Classifications(const char* type)
 {
 	std::map<std::string, entry_ref> found;
 	BMessage find(sen::cmd::kClassificationFind), reply;
 	find.AddString(sen::key::kType, type);
+	std::vector<std::string> contexts;
+	std::string current;
+	sen::contexts::List(&contexts, &current);
+	find.AddString(sen::key::kContext, current.c_str());
 	if (BMessenger(sen::kServerSignature).SendMessage(&find, &reply, 20000000, 20000000) != B_OK)
 		return found;
 	entry_ref ref;
