@@ -14,14 +14,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: sen-core
-      # the API headers, the ontology installer and the generated ontology headers
+      # the API headers, the ontology installer and the generated ontology headers: of the same branch or tag as this run (the repositories share their names; the headers of main
+      # lack what a branch adds)
       - uses: actions/checkout@v7
         with:
           repository: sen-laboratories/sento
+          ref: ${{ github.ref_name }}
           path: sento
       - uses: actions/checkout@v7
         with:
           repository: sen-laboratories/sen-oni
+          ref: ${{ github.ref_name }}
           path: sen-oni
 
       - name: Start Haiku VM
