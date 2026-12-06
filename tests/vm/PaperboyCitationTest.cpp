@@ -300,6 +300,30 @@ ReferencesWithDoi(const std::string& doi)
 	return found;
 }
 
+/** what a test makes of the classification (the topics and labels of the papers that it enriches) goes again when it ends; what was there stays */
+struct ClassificationGuard {
+	std::map<std::string, entry_ref> topics, labels;
+
+	ClassificationGuard()
+		:
+		topics(Classifications(kTopicClass)),
+		labels(Classifications(kLabelClass))
+	{
+	}
+
+	~ClassificationGuard()
+	{
+		for (const auto& each : Classifications(kTopicClass)) {
+			if (topics.count(each.first) == 0)
+				BEntry(&each.second).Remove();
+		}
+		for (const auto& each : Classifications(kLabelClass)) {
+			if (labels.count(each.first) == 0)
+				BEntry(&each.second).Remove();
+		}
+	}
+};
+
 }	// namespace
 
 
@@ -309,6 +333,7 @@ ReferencesWithDoi(const std::string& doi)
  */
 TEST(EnrichingAPaperMakesItsReferenceAndTheCitationsAreAskedAtTheReference)
 {
+	ClassificationGuard classification;
 	const char* source = getenv("PAPER_PDF");
 	if (source == NULL)
 		source = "/Develop/test/citations/p3.pdf";
@@ -399,7 +424,7 @@ TEST(ArxivPapersThatCiteEachOtherAreRelatedThroughTheirReferences)
 	}
 
 	TitleMatch titles(true);
-	const std::map<std::string, entry_ref> topicsBefore = Classifications(kTopicClass), labelsBefore = Classifications(kLabelClass);
+	ClassificationGuard classification;
 	Fixture folder("paperboy-arxiv", 0);
 	entry_ref papers[3];
 	std::vector<entry_ref> works(3);
@@ -472,15 +497,6 @@ TEST(ArxivPapersThatCiteEachOtherAreRelatedThroughTheirReferences)
 
 	for (const entry_ref& work : works)
 		BEntry(&work).Remove();
-	// (what the test made of the classification goes again; what was there stays)
-	for (const auto& each : Classifications(kTopicClass)) {
-		if (topicsBefore.count(each.first) == 0)
-			BEntry(&each.second).Remove();
-	}
-	for (const auto& each : Classifications(kLabelClass)) {
-		if (labelsBefore.count(each.first) == 0)
-			BEntry(&each.second).Remove();
-	}
 }
 
 int
