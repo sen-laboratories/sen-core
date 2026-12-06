@@ -4,6 +4,10 @@
  */
 #include "RelationSets.h"
 
+#include <string.h>
+
+#include <vector>
+
 #include <sen/Sen.h>
 #include <sen/SenConfidence.h>
 #include <sen/SenOntoCore.h>
@@ -60,13 +64,90 @@ CountSets(const BMessage& relations, const char* targetId)
 int32
 CountTargets(const BMessage& relations)
 {
-    return relations.CountNames(B_MESSAGE_TYPE);
+    return (int32)TargetIds(relations).size();
 }
 
 bool
 IsEmpty(const BMessage& relations)
 {
-    return CountTargets(relations) == 0;
+    return CountTargets(relations) == 0 && CountPending(relations) == 0 && !relations.HasData(key::kResolvedAt, B_TIME_TYPE);
+}
+
+bool
+IsPending(const BMessage& relations, const char* field)
+{
+    BMessage first;
+    return relations.FindMessage(field, 0, &first) == B_OK && first.GetBool(key::kPending, false);
+}
+
+int32
+CountPending(const BMessage& relations)
+{
+    int32 count = 0;
+    char* name;
+    type_code type;
+    for (int32 index = 0; relations.GetInfo(B_MESSAGE_TYPE, index, &name, &type) == B_OK; index++)
+        count += IsPending(relations, name);
+    return count;
+}
+
+std::vector<std::string>
+TargetIds(const BMessage& relations)
+{
+    std::vector<std::string> ids;
+    char* name;
+    type_code type;
+    for (int32 index = 0; relations.GetInfo(B_MESSAGE_TYPE, index, &name, &type) == B_OK; index++) {
+        if (!IsPending(relations, name))
+            ids.push_back(name);
+    }
+    return ids;
+}
+
+status_t
+AddPending(BMessage* relations, const char* field, const BMessage& properties)
+{
+    if (field[0] == '\0' || (relations->HasMessage(field) && !IsPending(*relations, field)))
+        return B_BAD_VALUE;
+    BMessage marked(properties);
+    marked.RemoveName(key::kPending);
+    marked.AddBool(key::kPending, true);
+    BString relationId;
+    return AddSet(relations, field, marked, &relationId);
+}
+
+bool
+RemovePending(BMessage* relations, const char* field)
+{
+    if (!IsPending(*relations, field))
+        return false;
+    relations->RemoveName(field);
+    return true;
+}
+
+void
+TakePending(BMessage* relations, BMessage* pending)
+{
+    if (pending != NULL)
+        pending->MakeEmpty();
+    std::vector<std::string> fields;
+    char* name;
+    type_code type;
+    for (int32 index = 0; relations->GetInfo(B_MESSAGE_TYPE, index, &name, &type) == B_OK; index++) {
+        if (IsPending(*relations, name))
+            fields.push_back(name);
+    }
+    for (const std::string& field : fields) {
+        BMessage set;
+        for (int32 each = 0; pending != NULL && relations->FindMessage(field.c_str(), each, &set) == B_OK; each++)
+            pending->AddMessage(field.c_str(), &set);
+        relations->RemoveName(field.c_str());
+    }
+    const void* data;
+    ssize_t size;
+    if (pending != NULL && relations->FindData(key::kResolvedAt, B_TIME_TYPE, &data, &size) == B_OK)
+        pending->AddData(key::kResolvedAt, B_TIME_TYPE, data, size);
+    relations->RemoveName(key::kResolvedAt);
 }
 
 bool

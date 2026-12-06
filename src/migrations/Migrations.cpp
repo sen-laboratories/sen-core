@@ -76,6 +76,11 @@ Merge(const BMessage& moving, BMessage* into)
 				into->AddMessage(target, &properties);
 		}
 	}
+	// (the pending items of a lazy relation are fields like the targets; when it was worked out goes with it)
+	const void* data;
+	ssize_t size;
+	if (!into->HasData(sen::key::kResolvedAt, B_TIME_TYPE) && moving.FindData(sen::key::kResolvedAt, B_TIME_TYPE, &data, &size) == B_OK)
+		into->AddData(sen::key::kResolvedAt, B_TIME_TYPE, data, size);
 }
 
 }	// namespace

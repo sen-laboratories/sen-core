@@ -92,6 +92,43 @@ public:
          * @return B_OK (also if nothing is found), B_NAME_NOT_FOUND if no navigator handles the type, or the error of the plugin
          */
         status_t    ResolveDynamicRelationsWithPlugin(const entry_ref* sourceRef, const char* relationType, BMessage* relations, BMessage* idToRefMap);
+        /** @return true if the preferred application of the relation type is a plugin that names the type in its file types (only such a navigator is asked to work relations out) */
+        bool        FindNamedNavigator(const char* relationType, BString* pluginSig);
+        /**
+         * @brief Asks the navigator of a relation type for the relations of a file (sensei::cmd::kResolve): @p pluginReply gets its answer (sensei::key::kTargets).
+         * @return B_OK (also if the plugin found nothing: then there are no targets), B_NAME_NOT_FOUND if no navigator names the type, or the error of the plugin
+         */
+        status_t    AskNavigator(const entry_ref* sourceRef, const char* relationType, BMessage* pluginReply, BString* pluginSig);
+        /**
+         * @brief Asks the plugin of a relation with `SEN:materialiseAs` to make the entities of @p items (sensei::key::kItems, sensei::cmd::kMaterialise); @p destination is the folder to make them in, NULL for the Library.
+         * @return B_OK, B_NAME_NOT_FOUND if the relation type has no plugin, B_BAD_VALUE without items, or the error of the plugin
+         */
+        status_t    AskPluginToMaterialise(const entry_ref& sourceRef, const char* relationType, const BMessage& config, const BMessage& items,
+                                           const entry_ref* destination, BMessage* pluginReply, BString* pluginSig);
+
+        // lazy relations (`SEN:lazy`, LazyRelations.cpp): worked out once by the plugin of the type and stored; items that are no files yet are kept as pending items
+        /**
+         * @brief Stores the items that a plugin found for a file (sen::cmd::kRelationsStoreItems, or the answer of the navigator): an item with key::kTargetRef becomes a relation to that
+         * file (with the inverse), one without is kept as a pending item; the items of a key replace the pending items of that key. With @p markResolved the attribute says that the relation
+         * was worked out (key::kResolvedAt), also when there are no items.
+         */
+        status_t    StoreItems(const entry_ref& sourceRef, const char* relationType, const BMessage& relationConfig, const BMessage& items, const char* provenance,
+                               bool markResolved, int32* stored);
+        /** the signature of the program that sent a request (its command if it is no application), empty for one of the server itself: the creator of a relation */
+        static BString SenderOf(const BMessage* message);
+        /** sen::cmd::kRelationsStoreItems */
+        status_t    StoreItemsRequest(const BMessage* message, BMessage* reply);
+        /** @return true if the lazy relation of the file was worked out already (the attribute has key::kResolvedAt) */
+        bool        IsResolvedLazily(const entry_ref& sourceRef, const char* relationType);
+        /** asks the navigator of the type for the relations of a file and stores them (StoreItems); not when no navigator names the type, or it fails (then it is asked again next time) */
+        status_t    ResolveLazily(const entry_ref& sourceRef, const char* relationType, const BMessage& relationConfig);
+        /**
+         * @brief Makes the entities of the pending items (of @p keys, or all with NULL) by the plugin of the type, and turns each item into a relation to its entity (with the inverse); the
+         * items whose entity was made are taken out of the pending ones. @p reply (optional) gets a sensei::key::kTargets message for each entity, with key::kTargetRef, key::kTargetId and key::kItemId.
+         */
+        status_t    MaterialisePending(const entry_ref& sourceRef, const char* relationType, const BMessage& relationConfig, const BStringList* keys, BMessage* reply);
+        /** the pending items that ReadRelationsOfType() gave, for a reply (key::kPendingItems): one message for each key, the first of its sets with key::kItemId */
+        static void PendingForReply(const BMessage& pending, BMessage* reply);
         /**
          * @brief The Library folders of the entity types that a relation is between or stands for (the source types, the target types, `SEN:materialiseAs`): a field for each type that
          * holds the folder as a ref. A plugin that makes entities is given them (sensei::key::kLibraries): it cannot ask the server, which waits for its answer.
@@ -150,8 +187,13 @@ protected:
 
 private:
         SenConfigHandler*   fConfig = NULL;
+        /**
+         * The relations of one type of a file (target ID -> sets), with the targets resolved if @p idToRefMap / @p targetIds are given. The pending items of a lazy relation (key::kPending: they
+         * have no target) are not resolved and not in @p relations: they are moved to @p pending (with the marker key::kResolvedAt) if it is given, else dropped. With @p keepPending they stay
+         * in @p relations: for what reads a relation to write it again (the attribute is one message, everything that is read to be stored has to keep them).
+         */
         status_t    ReadRelationsOfType(const entry_ref* ref, const char* relationType, BMessage* relations,
-                                                BMessage* idToRefMap = NULL, BStringList* targetIds = NULL);
+                                                BMessage* idToRefMap = NULL, BStringList* targetIds = NULL, BMessage* pending = NULL, bool keepPending = false);
         status_t    ReadRelationNames(const entry_ref* ref, BStringList* relations);
         status_t    ResolveRelationTargets(BStringList* ids, BMessage *idsToRefs);
         /** the name to show for a target: its title, the short description of a MIME type, else its file name */

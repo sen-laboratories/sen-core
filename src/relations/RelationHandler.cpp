@@ -62,9 +62,17 @@ BString RelationHandler::PluginSignatureFor(const BMessage* message)
             // a dynamic relation is worked out by the navigator of its type
             BString relationType;
             BMessage config;
-            if (message->FindString(sen::key::kRelationType, &relationType) != B_OK || GetRelationConfig(relationType.String(), &config) != B_OK
-                    || !IsResolvedByPlugin(config))
+            if (message->FindString(sen::key::kRelationType, &relationType) != B_OK || GetRelationConfig(relationType.String(), &config) != B_OK)
                 return BString();
+            // (a lazy relation is worked out by the plugin of its type the first time, and its pending items are made into entities by it: a folder of the relation)
+            if (config.GetBool(sen::conf::kLazy, false) && !IsResolvedByPlugin(config)) {
+                entry_ref sourceRef;
+                if (message->FindRef(sen::key::kSourceRef, &sourceRef) == B_OK && IsResolvedLazily(sourceRef, relationType.String())
+                        && !message->GetBool(sen::key::kMaterialisePending, false))
+                    return BString();
+            } else if (!IsResolvedByPlugin(config)) {
+                return BString();
+            }
             char signature[B_MIME_TYPE_LENGTH];
             if (BMimeType(relationType.String()).GetPreferredApp(signature) == B_OK)
                 return BString(signature);
@@ -154,6 +162,11 @@ void RelationHandler::HandleRequest(BMessage* message)
             result = MaterialiseItems(message, reply);
             break;
         }
+        case sen::cmd::kRelationsStoreItems:
+        {
+            result = StoreItemsRequest(message, reply);
+            break;
+        }
         case sen::cmd::kRelationsGetCompatible:
         {
             // special case for associations, here we go straight to target types
@@ -237,6 +250,7 @@ void RelationHandler::HandleRequest(BMessage* message)
 
 static bool IsResolvedByPlugin(const BMessage& relationConfig);
 static bool IsResolvedByPluginAt(const BMessage& relationConfig, const std::vector<BString>& sourceTypes, const entry_ref& source);
+static bool MatchesSourceTypes(const BMessage& relationConfig, const std::vector<BString>& sourceTypes);
 
 /**
  * A relation that is `SEN:inverseOnly` is offered from the side of its target only: the relations of a file that say its forward direction (the label of the relation: "contains") are left out,
@@ -323,7 +337,23 @@ status_t RelationHandler::GetAllRelations(const BMessage* message, BMessage* rep
                 relationNames.Add(type);
                 status = B_OK;
             }
+            // (a lazy relation that was not worked out yet for the file: there is a plugin that does it the first time it is opened)
+            BString navigator;
+            if (config.GetBool(sen::conf::kLazy, false) && !IsResolvedByPlugin(config) && MatchesSourceTypes(config, sourceTypes)
+                    && FindNamedNavigator(type.String(), &navigator)) {
+                relationNames.Add(type);
+                status = B_OK;
+            }
         }
+    }
+    // a lazy relation that was worked out and has nothing (no target, no pending item) is not offered
+    for (int32 i = relationNames.CountStrings() - 1; i >= 0; i--) {
+        BMessage config, relations;
+        if (GetRelationConfig(relationNames.StringAt(i).String(), &config) != B_OK || !config.GetBool(sen::conf::kLazy, false))
+            continue;
+        if (ReadRelationMessage(sourceRef, relationNames.StringAt(i).String(), &relations) == B_OK && relations.HasData(sen::key::kResolvedAt, B_TIME_TYPE)
+                && sen::relation::CountTargets(relations) == 0 && sen::relation::CountPending(relations) == 0)
+            relationNames.Remove(i);
     }
     // a relation that is offered from the side of its target only is not there for a file that has only the forward direction of it (the file contains the parts: Open contained shows them)
     for (int32 i = relationNames.CountStrings() - 1; i >= 0; i--) {
@@ -863,13 +893,27 @@ status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* 
         return B_OK;
     }
 
+    // A lazy relation is worked out by the plugin of its type when it is first asked for, and stored (what was found once is read later). Its pending items (works that are no
+    // entities yet) become entities when the relation is opened as a folder. Neither stops the answer: what is stored is shown.
+    if (status == B_OK && relationConfig.GetBool(sen::conf::kLazy, false) && !IsResolvedByPlugin(relationConfig)) {
+        status_t lazy = B_OK;
+        if (!IsResolvedLazily(sourceRef, relationType))
+            lazy = ResolveLazily(sourceRef, relationType, relationConfig);
+        if (lazy == B_OK && message->GetBool(sen::key::kMaterialisePending, false))
+            lazy = MaterialisePending(sourceRef, relationType, relationConfig, NULL, NULL);
+        if (lazy != B_OK)
+            spdlog::warn("the lazy relation {} of {} could not be worked out: {}", relationType, sourceRef.name, strerror(lazy));
+    }
+
     BMessage relations;
+    // the pending items of a lazy relation (what has no file yet): answered on their own, next to the targets, when they are asked for
+    BMessage pending;
     // the targets are resolved always: a target that cannot be resolved is marked as missing (dangling relation)
     BMessage resolved;
     if (IsResolvedByPlugin(relationConfig))
         status = ResolveDynamicRelationsWithPlugin(&sourceRef, relationType, &relations, &resolved);    // (a dynamic relation is stored nowhere: its navigator works it out now)
     else
-        status = ReadRelationsOfType(&sourceRef, relationType, &relations, &resolved, NULL);
+        status = ReadRelationsOfType(&sourceRef, relationType, &relations, &resolved, NULL, &pending);
     if (status == B_OK && !IsResolvedByPlugin(relationConfig)) {
         // (what is offered from the side of the target only: the part that the file contains is left out, with the files that it resolved)
         DropHiddenDirection(relationConfig, &relations);
@@ -920,6 +964,8 @@ status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* 
 
     reply->what = sen::cmd::kReplyRelations;
     reply->AddMessage(sen::key::kRelations, &relations);
+    if (message->GetBool(sen::key::kResolvePending, false))
+        PendingForReply(pending, reply);
 
     // the ID of the source, so clients can name it without a second request
     char sourceId[sen::id::kLength];
@@ -959,8 +1005,12 @@ status_t RelationHandler::ReadRelationsOfType(
     const char* relationType,
     BMessage* relations,
     BMessage* idToRefMap,
-    BStringList* targetIds)
+    BStringList* targetIds,
+    BMessage* pending,
+    bool keepPending)
 {
+    if (pending != NULL)
+        pending->MakeEmpty();
     BNode node(sourceRef);
     status_t status;
 
@@ -1004,6 +1054,10 @@ status_t RelationHandler::ReadRelationsOfType(
 
     BMessage relationProperties;
     relationProperties.Unflatten(relation_attr_value);
+    delete[] relation_attr_value;
+    // (what has no target yet is not resolved: it is handed over only when it is asked for, see the lazy relations)
+    if (!keepPending)
+        sen::relation::TakePending(&relationProperties, pending);
 
     // optionally add targetIds list
     if (targetIds != NULL) {

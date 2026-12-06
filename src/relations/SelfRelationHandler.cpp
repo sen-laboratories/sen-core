@@ -813,44 +813,51 @@ std::vector<BString> RelationHandler::GetTypesForRef(const entry_ref *ref) {
 }
 
 
-status_t RelationHandler::ResolveDynamicRelationsWithPlugin(const entry_ref* sourceRef, const char* relationType, BMessage* relations, BMessage* idToRefMap)
+bool RelationHandler::FindNamedNavigator(const char* relationType, BString* pluginSig)
 {
     // the navigator of the relation type: its preferred application (set from the plugin that names the type in its file types, see AssignPreferredNavigator)
     BMimeType type(relationType);
-    char pluginSig[B_MIME_TYPE_LENGTH];
-    if (type.InitCheck() != B_OK || type.GetPreferredApp(pluginSig) != B_OK) {
-        if (type.InitCheck() != B_OK || AssignPreferredNavigator(&type) != B_OK || type.GetPreferredApp(pluginSig) != B_OK) {
-            spdlog::warn("no navigator plugin handles the dynamic relation type {}", relationType);
-            return B_OK;        // (nothing can be found: no relations, not an error that stops the menu)
-        }
+    char signature[B_MIME_TYPE_LENGTH];
+    if (type.InitCheck() != B_OK || type.GetPreferredApp(signature) != B_OK) {
+        if (type.InitCheck() != B_OK || AssignPreferredNavigator(&type) != B_OK || type.GetPreferredApp(signature) != B_OK)
+            return false;
     }
 
     // Only a plugin that names this relation type itself (among the types that it handles) is asked: one that handles the supertype "relation" (the navigators that open the target of a
     // relation) does not know the question and would never answer.
-    {
-        entry_ref pluginRef;
-        bool named = false;
-        if (be_roster->FindApp(pluginSig, &pluginRef) == B_OK) {
-            BFile pluginFile(&pluginRef, B_READ_ONLY);
-            BAppFileInfo appInfo(&pluginFile);
-            BMessage supported;
-            BString each;
-            if (appInfo.InitCheck() == B_OK && appInfo.GetSupportedTypes(&supported) == B_OK) {
-                for (int32 i = 0; supported.FindString("types", i, &each) == B_OK; i++)
-                    named = named || each == relationType;
-            }
+    entry_ref pluginRef;
+    bool named = false;
+    if (be_roster->FindApp(signature, &pluginRef) == B_OK) {
+        BFile pluginFile(&pluginRef, B_READ_ONLY);
+        BAppFileInfo appInfo(&pluginFile);
+        BMessage supported;
+        BString each;
+        if (appInfo.InitCheck() == B_OK && appInfo.GetSupportedTypes(&supported) == B_OK) {
+            for (int32 i = 0; supported.FindString("types", i, &each) == B_OK; i++)
+                named = named || each == relationType;
         }
-        if (!named) {
-            spdlog::warn("the navigator {} of the dynamic relation type {} does not name the type: not asked", pluginSig, relationType);
-            return B_OK;
-        }
+    }
+    if (!named) {
+        spdlog::debug("the navigator {} of the relation type {} does not name the type: not asked", signature, relationType);
+        return false;
+    }
+    *pluginSig = signature;
+    return true;
+}
+
+
+status_t RelationHandler::AskNavigator(const entry_ref* sourceRef, const char* relationType, BMessage* pluginReply, BString* pluginSig)
+{
+    if (!FindNamedNavigator(relationType, pluginSig)) {
+        spdlog::warn("no navigator plugin answers the relation type {}", relationType);
+        return B_NAME_NOT_FOUND;
     }
 
     // as for self relations: a plugin is a multiple launch application that quits right after it has replied: talk to the instance that is started here
     team_id pluginTeam = -1;
-    status_t result = be_roster->Launch(pluginSig, (BMessage*)NULL, &pluginTeam);
+    status_t result = be_roster->Launch(pluginSig->String(), (BMessage*)NULL, &pluginTeam);
     if (result != B_OK) {
-        spdlog::error("failed to launch plugin {}: {}", pluginSig, strerror(result));
+        spdlog::error("failed to launch plugin {}: {}", pluginSig->String(), strerror(result));
         return result;
     }
 
@@ -864,31 +871,42 @@ status_t RelationHandler::ResolveDynamicRelationsWithPlugin(const entry_ref* sou
     GetLibrariesFor(relationType, &libraries);
     request.AddMessage(sensei::key::kLibraries, &libraries);
 
-    BMessenger pluginMessenger(pluginSig, pluginTeam);
-    BMessage pluginReply;
+    BMessenger pluginMessenger(pluginSig->String(), pluginTeam);
     PluginReplyCollector* collector = new PluginReplyCollector();
     collector->Run();
     result = pluginMessenger.SendMessage(&request, BMessenger(collector));
     if (result == B_OK)
-        result = collector->WaitForReply(&pluginReply, pluginTeam, kResolveLimit);
+        result = collector->WaitForReply(pluginReply, pluginTeam, kResolveLimit);
     if (collector->Lock())
         collector->Quit();
     if (result != B_OK) {
-        spdlog::error("failed to communicate with plugin {}: {}", pluginSig, strerror(result));
+        spdlog::error("failed to communicate with plugin {}: {}", pluginSig->String(), strerror(result));
         if (result == B_TIMED_OUT)
             kill_team(pluginTeam);      // (it did not answer: it is not left running)
         return result;
     }
-    result = pluginReply.GetInt32(sensei::key::kResult, B_OK);
+    result = pluginReply->GetInt32(sensei::key::kResult, B_OK);
     // (a navigator that says that there is nothing to find has found no targets: an empty relation, which is no error)
     if (result == B_ENTRY_NOT_FOUND) {
-        spdlog::debug("plugin {} found nothing of {} for {}", pluginSig, relationType, sourceRef->name);
+        spdlog::debug("plugin {} found nothing of {} for {}", pluginSig->String(), relationType, sourceRef->name);
+        pluginReply->RemoveName(sensei::key::kTargets);
         return B_OK;
     }
-    if (result != B_OK) {
-        spdlog::error("plugin {} could not resolve {} of {}: {}", pluginSig, relationType, sourceRef->name, strerror(result));
+    if (result != B_OK)
+        spdlog::error("plugin {} could not resolve {} of {}: {}", pluginSig->String(), relationType, sourceRef->name, strerror(result));
+    return result;
+}
+
+
+status_t RelationHandler::ResolveDynamicRelationsWithPlugin(const entry_ref* sourceRef, const char* relationType, BMessage* relations, BMessage* idToRefMap)
+{
+    BMessage pluginReply;
+    BString pluginSig;
+    status_t result = AskNavigator(sourceRef, relationType, &pluginReply, &pluginSig);
+    if (result == B_NAME_NOT_FOUND)
+        return B_OK;            // (nothing can be found: no relations, not an error that stops the menu)
+    if (result != B_OK)
         return result;
-    }
 
     // a set of properties for each target, as the relations of a stored relation: the properties of the plugin, and that the relation cannot be changed (it is worked out)
     BMessage target;
@@ -912,7 +930,7 @@ status_t RelationHandler::ResolveDynamicRelationsWithPlugin(const entry_ref* sou
             idToRefMap->AddRef(targetId, &targetRef);
         found++;
     }
-    spdlog::debug("plugin {} found {} target(s) of {} for {}", pluginSig, found, relationType, sourceRef->name);
+    spdlog::debug("plugin {} found {} target(s) of {} for {}", pluginSig.String(), found, relationType, sourceRef->name);
     return B_OK;
 }
 
@@ -949,7 +967,7 @@ void RelationHandler::RemoveStaleSets(const entry_ref& source, const char* relat
     char* name;
     type_code type;
     for (int32 i = 0; forward.GetInfo(B_MESSAGE_TYPE, i, &name, &type) == B_OK; i++) {
-        if (strcmp(name, keepTargetId) == 0)
+        if (strcmp(name, keepTargetId) == 0 || sen::relation::IsPending(forward, name))
             continue;
         // gone: no file has the ID any more, or it is in the Trash (only that: a copy that is kept elsewhere is no stale relation)
         entry_ref ref;
@@ -997,6 +1015,63 @@ void RelationHandler::RemoveStaleSets(const entry_ref& source, const char* relat
 }
 
 
+status_t RelationHandler::AskPluginToMaterialise(const entry_ref& sourceRef, const char* relationType, const BMessage& config, const BMessage& items,
+                                                 const entry_ref* destination, BMessage* pluginReply, BString* pluginSig)
+{
+    // the plugin of the relation: the one that is its preferred application (the extractor of a contained relation)
+    BMimeType type(relationType);
+    char signature[B_MIME_TYPE_LENGTH];
+    if (type.InitCheck() != B_OK || type.GetPreferredApp(signature) != B_OK) {
+        spdlog::warn("no plugin makes the entities of the relation type {}", relationType);
+        return B_NAME_NOT_FOUND;
+    }
+    *pluginSig = signature;
+    if (!items.HasMessage(sensei::key::kItems))
+        return B_BAD_VALUE;
+
+    team_id pluginTeam = -1;
+    status_t result = be_roster->Launch(signature, (BMessage*)NULL, &pluginTeam);
+    if (result != B_OK) {
+        spdlog::error("failed to launch plugin {}: {}", signature, strerror(result));
+        return result;
+    }
+
+    BMessage request(items);
+    request.what = sensei::cmd::kMaterialise;
+    request.AddRef("refs", &sourceRef);
+    request.AddString(sen::key::kRelationType, relationType);
+    BMessage libraries;
+    GetLibrariesFor(relationType, &libraries);
+    // what is dropped in a folder is made there: the folder is the Library of the entity type for this request
+    if (destination != NULL) {
+        const char* entityType = config.GetString(sen::conf::kMaterialiseAs, "");
+        libraries.RemoveName(entityType);
+        libraries.AddRef(entityType, destination);
+        request.AddRef(sen::key::kDestinationRef, destination);
+    }
+    request.AddMessage(sensei::key::kLibraries, &libraries);
+
+    BMessenger pluginMessenger(signature, pluginTeam);
+    PluginReplyCollector* collector = new PluginReplyCollector();
+    collector->Run();
+    result = pluginMessenger.SendMessage(&request, BMessenger(collector));
+    if (result == B_OK)
+        result = collector->WaitForReply(pluginReply, pluginTeam, kResolveLimit);
+    if (collector->Lock())
+        collector->Quit();
+    if (result != B_OK) {
+        spdlog::error("failed to communicate with plugin {}: {}", signature, strerror(result));
+        if (result == B_TIMED_OUT)
+            kill_team(pluginTeam);
+        return result;
+    }
+    result = pluginReply->GetInt32(sensei::key::kResult, B_OK);
+    if (result != B_OK)
+        spdlog::error("plugin {} could not make the entities of {}: {}", signature, relationType, strerror(result));
+    return result;
+}
+
+
 status_t RelationHandler::MaterialiseItems(const BMessage* message, BMessage* reply)
 {
     entry_ref sourceRef;
@@ -1012,66 +1087,33 @@ status_t RelationHandler::MaterialiseItems(const BMessage* message, BMessage* re
     if (!config.HasString(sen::conf::kMaterialiseAs))
         return B_NOT_SUPPORTED;
 
-    // the plugin of the relation: the one that is its preferred application (the extractor of a contained relation)
-    BMimeType type(relationType.String());
-    char pluginSig[B_MIME_TYPE_LENGTH];
-    if (type.InitCheck() != B_OK || type.GetPreferredApp(pluginSig) != B_OK) {
-        spdlog::warn("no plugin makes the entities of the relation type {}", relationType.String());
-        return B_NAME_NOT_FOUND;
+    // the pending items of a lazy relation (a work that a paper cites): the entity is made and the item becomes a relation to it (MaterialisePending)
+    if (config.GetBool(sen::conf::kLazy, false)) {
+        BStringList keys;
+        BMessage item;
+        for (int32 index = 0; message->FindMessage(sen::key::kRelationProperties, index, &item) == B_OK; index++) {
+            const char* key = item.GetString(sen::key::kItemId, "");
+            if (key[0] != '\0' && !keys.HasString(key))
+                keys.Add(key);
+        }
+        if (keys.IsEmpty())
+            return B_BAD_VALUE;
+        return MaterialisePending(sourceRef, relationType.String(), config, &keys, reply);
     }
 
-    team_id pluginTeam = -1;
-    result = be_roster->Launch(pluginSig, (BMessage*)NULL, &pluginTeam);
-    if (result != B_OK) {
-        spdlog::error("failed to launch plugin {}: {}", pluginSig, strerror(result));
-        return result;
-    }
-
-    BMessage request(sensei::cmd::kMaterialise);
-    request.AddRef("refs", &sourceRef);
-    request.AddString(sen::key::kRelationType, relationType);
-    BMessage libraries;
-    GetLibrariesFor(relationType.String(), &libraries);
-    // what is dropped in a folder is made there: the folder is the Library of the entity type for this request
-    entry_ref destination;
-    if (message->FindRef(sen::key::kDestinationRef, &destination) == B_OK) {
-        const char* entityType = config.GetString(sen::conf::kMaterialiseAs, "");
-        libraries.RemoveName(entityType);
-        libraries.AddRef(entityType, &destination);
-        request.AddRef(sen::key::kDestinationRef, &destination);
-    }
-    request.AddMessage(sensei::key::kLibraries, &libraries);
+    BMessage items;
     BMessage item;
-    int32 items = 0;
-    for (int32 index = 0; message->FindMessage(sen::key::kRelationProperties, index, &item) == B_OK; index++) {
-        request.AddMessage(sensei::key::kItems, &item);
-        items++;
-    }
-    if (items == 0) {
-        kill_team(pluginTeam);
-        return B_BAD_VALUE;
-    }
+    for (int32 index = 0; message->FindMessage(sen::key::kRelationProperties, index, &item) == B_OK; index++)
+        items.AddMessage(sensei::key::kItems, &item);
+    entry_ref destination;
+    const bool hasDestination = message->FindRef(sen::key::kDestinationRef, &destination) == B_OK;
 
-    BMessenger pluginMessenger(pluginSig, pluginTeam);
     BMessage pluginReply;
-    PluginReplyCollector* collector = new PluginReplyCollector();
-    collector->Run();
-    result = pluginMessenger.SendMessage(&request, BMessenger(collector));
-    if (result == B_OK)
-        result = collector->WaitForReply(&pluginReply, pluginTeam, kResolveLimit);
-    if (collector->Lock())
-        collector->Quit();
-    if (result != B_OK) {
-        spdlog::error("failed to communicate with plugin {}: {}", pluginSig, strerror(result));
-        if (result == B_TIMED_OUT)
-            kill_team(pluginTeam);
+    BString pluginSigStr;
+    result = AskPluginToMaterialise(sourceRef, relationType.String(), config, items, hasDestination ? &destination : NULL, &pluginReply, &pluginSigStr);
+    if (result != B_OK)
         return result;
-    }
-    result = pluginReply.GetInt32(sensei::key::kResult, B_OK);
-    if (result != B_OK) {
-        spdlog::error("plugin {} could not make the entities of {}: {}", pluginSig, relationType.String(), strerror(result));
-        return result;
-    }
+    const char* pluginSig = pluginSigStr.String();
 
     // the entity is a part of the file that it was made from: the relation Contains of the core ontology says so (the file contains it, and it is contained in the file), stored like
     // any other. The item that it is of is kept with it

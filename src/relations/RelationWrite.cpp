@@ -84,7 +84,8 @@ IsClassification(const BString& mimeType)
 status_t RelationHandler::ReadRelationMessage(const entry_ref& ref, const char* relationType, BMessage* relations)
 {
     relations->MakeEmpty();
-    return ReadRelationsOfType(&ref, relationType, relations);
+    // (to be stored again: the pending items of a lazy relation stay in it)
+    return ReadRelationsOfType(&ref, relationType, relations, NULL, NULL, NULL, true);
 }
 
 status_t RelationHandler::StoreRelationMessage(const entry_ref& ref, const char* relationType,
@@ -176,13 +177,11 @@ BMessage RelationHandler::InverseProperties(const BMessage& relationConfig, cons
     return inverse;
 }
 
-namespace {
-
 /**
  * The signature of the program that sent a request: the creator of what the request makes (the provenance of a relation). A program that is not an
  * application (a shell command) has no signature, it is named by its command; a request that did not come from another team has none.
  */
-BString SenderOf(const BMessage* message)
+BString RelationHandler::SenderOf(const BMessage* message)
 {
     BString name;
     const BMessenger sender = message->ReturnAddress();
@@ -208,8 +207,6 @@ BString SenderOf(const BMessage* message)
     }
     return name;
 }
-
-}   // namespace
 
 status_t RelationHandler::AddRelationTx(const entry_ref& source, const entry_ref& target, const char* relationType,
                                         const BMessage& properties, const BMessage& relationConfig,
@@ -686,11 +683,8 @@ status_t RelationHandler::RemoveAllRelations(const BMessage* message, BMessage* 
             break;
 
         // collect first: removing changes the message
-        std::vector<std::string> targets;
-        char* name;
-        type_code typeCode;
-        for (int32 i = 0; relations.GetInfo(B_MESSAGE_TYPE, i, &name, &typeCode) == B_OK; i++)
-            targets.push_back(name);
+        // (the targets: a pending item has none, it is not a relation to a file that is gone)
+        std::vector<std::string> targets = sen::relation::TargetIds(relations);
 
         for (const std::string& targetId : targets) {
             // only what is stale, if asked: what is read-only (those of the ontologies) or points to a file that is gone, not the relations

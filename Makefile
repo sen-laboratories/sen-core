@@ -13,6 +13,7 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/relations/RelationSticky.cpp \
 	src/relations/SenDuplicates.cpp \
     	src/relations/RelationSets.cpp \
+    	src/relations/LazyRelations.cpp \
     	src/relations/SelfRelationHandler.cpp \
 	src/config/SenConfigHandler.cpp \
 	src/config/CoreSettings.cpp \

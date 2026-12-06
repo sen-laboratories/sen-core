@@ -7,6 +7,9 @@
 #include <Message.h>
 #include <String.h>
 
+#include <string>
+#include <vector>
+
 /**
  * @file RelationSets.h
  * @brief The relations of one type of a file: target ID -> one or more sets of properties.
@@ -27,10 +30,10 @@ namespace relation {
 /** @return how many property sets the relations have for the target. */
 int32 CountSets(const BMessage& relations, const char* targetId);
 
-/** @return true if there is no target in the relations. */
+/** @return true if there is no target in the relations, no pending item, and nothing says that a lazy relation was worked out (key::kResolvedAt): the attribute can go. */
 bool IsEmpty(const BMessage& relations);
 
-/** @return the number of targets in the relations. */
+/** @return the number of targets in the relations (not the pending items). */
 int32 CountTargets(const BMessage& relations);
 
 /**
@@ -96,6 +99,30 @@ status_t RemoveSet(BMessage* relations, const char* targetId, int32 index);
 
 /** @brief Give the set at an index the relation id (used to keep the opposite direction in step). */
 status_t SetRelationId(BMessage* relations, const char* targetId, int32 index, const char* relationId);
+
+/*
+ * Pending items (key::kPending): what a relation stands for before it is a file (a cited work before it is an entity). They are fields of the same message as the targets, with sets of
+ * properties like any relation, but the field is named by the key of the item (key::kItemId of the plugin) and not by a `SEN:ID`, and each set has key::kPending. They have no target,
+ * so nothing that resolves or iterates targets may take them for one: CountTargets() and TargetIds() leave them out, and the server reads them only on request.
+ */
+
+/** @return true if the field is a pending item (its sets have key::kPending). */
+bool IsPending(const BMessage& relations, const char* field);
+
+/** @return the number of pending items (keys). */
+int32 CountPending(const BMessage& relations);
+
+/** @return the targets, the names of the fields that are no pending items. */
+std::vector<std::string> TargetIds(const BMessage& relations);
+
+/** @brief Add a set of properties to the pending item of a key (the same properties are not added twice); the sets get key::kPending. */
+status_t AddPending(BMessage* relations, const char* key, const BMessage& properties);
+
+/** @brief Remove the pending item of a key. @return false if there was none (a target of that name is not touched). */
+bool RemovePending(BMessage* relations, const char* key);
+
+/** @brief Move the pending items and the marker of a lazy relation (key::kResolvedAt) out of the relations into @p pending (may be NULL: they are dropped); what is left are the targets. */
+void TakePending(BMessage* relations, BMessage* pending);
 
 }   // namespace relation
 }   // namespace sen

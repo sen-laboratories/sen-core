@@ -91,8 +91,8 @@ ReadRelations(BNode& node, std::map<std::string, RelationInfo>* relations)
 		int32 count;
 		for (int32 index = 0; targets.GetInfo(B_MESSAGE_TYPE, index, &target, &code, &count) == B_OK; index++) {
 			BMessage properties;
-			if (targets.FindMessage(target, 0, &properties) != B_OK)
-				continue;
+			if (targets.FindMessage(target, 0, &properties) != B_OK || properties.GetBool(sen::key::kPending, false))
+				continue;	// (a pending item of a lazy relation has no file: it is no node)
 			RelationInfo relation;
 			relation.type = type;
 			relation.label = properties.GetString(sen::attr::kRelationLabel, "");
