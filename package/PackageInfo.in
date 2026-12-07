@@ -30,7 +30,8 @@ provides		{
 	cmd:sen = @VERSION@
 }
 requires		{
-	haiku
+	# built against a Haiku with the menu shortcuts of hrev60402 (BMenuItem): an older one installs it and cannot start it
+	haiku >= r1~beta6_hrev60402
 	lib:libspdlog
 	lib:libfmt
 	cmd:sen_oni
