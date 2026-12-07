@@ -37,8 +37,8 @@ void DescribeSettings(SenConfigHandler* config, BMessage* settings, BMessage* sc
  */
 status_t ApplySettings(SenConfigHandler* config, const BMessage& changes, std::vector<std::string>* refused);
 
-/** The settings that all plugins share (see above), as DescribeSettings() describes the settings of the server. */
-void DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* schema, BMessage* defaults);
+/** The settings that all plugins share (see above), as DescribeSettings() describes the settings of the server. @p withChoices: with the people to choose *Myself* from (collected by a query). */
+void DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* schema, BMessage* defaults, bool withChoices = true);
 
 /** As ApplySettings(), for the settings that all plugins share. */
 status_t ApplyPluginSettings(SenConfigHandler* config, const BMessage& changes, std::vector<std::string>* refused);

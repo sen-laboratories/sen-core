@@ -18,8 +18,10 @@
 #include <vector>
 
 #include <Entry.h>
+#include <Node.h>
 #include <String.h>
 #include <StringList.h>
+#include <fs_attr.h>
 
 #include "RelationHandler.h"
 #include "AttrSnapshot.h"
@@ -45,6 +47,27 @@ PropertiesOfItem(const BMessage& item, const char* provenance)
     if (provenance != NULL && provenance[0] != '\0' && !properties.HasString(sen::onto::core::attr::kRelProvenance))
         properties.AddString(sen::onto::core::attr::kRelProvenance, provenance);
     return properties;
+}
+
+
+/**
+ * What the target says of itself (the title, authors and ids of a cited work, which the pending item carried so that its entity could be made) is no property of the relation to it:
+ * it would name the relation after one wording of the citation, and make two places that are alike look different.
+ */
+void
+DropWhatTheTargetSays(const entry_ref& target, BMessage* properties)
+{
+    BNode node(&target);
+    std::vector<BString> said;
+    char* name;
+    type_code type;
+    attr_info info;
+    for (int32 index = 0; properties->GetInfo(B_STRING_TYPE, index, &name, &type) == B_OK; index++) {
+        if (strncmp(name, "SEN:REL:", 8) != 0 && strncmp(name, "prov:", 5) != 0 && node.GetAttrInfo(name, &info) == B_OK)
+            said.push_back(name);
+    }
+    for (const BString& each : said)
+        properties->RemoveName(each.String());
 }
 
 }   // namespace
@@ -75,7 +98,10 @@ status_t RelationHandler::StoreItems(const entry_ref& sourceRef, const char* rel
             sen::AttrSnapshot tx;
             BString relationId;
             bool created = false;
-            if (AddRelationTx(sourceRef, targetRef, relationType, PropertiesOfItem(item, provenance), relationConfig, &tx, &relationId, &created) == B_OK) {
+            BMessage properties = PropertiesOfItem(item, provenance);
+            if (relationConfig.GetBool(sen::conf::kLazy, false))
+                DropWhatTheTargetSays(targetRef, &properties);
+            if (AddRelationTx(sourceRef, targetRef, relationType, properties, relationConfig, &tx, &relationId, &created) == B_OK) {
                 (*stored)++;
                 continue;
             }
@@ -208,7 +234,9 @@ status_t RelationHandler::MaterialisePending(const entry_ref& sourceRef, const c
             sen::AttrSnapshot tx;
             BString relationId;
             bool created = false;
-            if (AddRelationTx(sourceRef, targetRef, relationType, PropertiesOfItem(item, pluginSig.String()), relationConfig, &tx, &relationId, &created) != B_OK) {
+            BMessage properties = PropertiesOfItem(item, pluginSig.String());
+            DropWhatTheTargetSays(targetRef, &properties);
+            if (AddRelationTx(sourceRef, targetRef, relationType, properties, relationConfig, &tx, &relationId, &created) != B_OK) {
                 tx.Restore();
                 stored = false;
                 spdlog::warn("could not store the relation {} from {} to the entity {}", relationType, sourceRef.name, targetRef.name);

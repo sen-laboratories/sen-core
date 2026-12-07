@@ -10,15 +10,26 @@
 
 #include <sen/Sen.h>
 #include <sen/SenMessagePath.h>
+#include <sen/SenOntoPeople.h>
+#include <sen/SenRelationViews.h>
 #include <sen/SenSettingsForm.h>
+#include <sen/SenTrash.h>
 
 #include <Entry.h>
+#include <File.h>
 #include <FindDirectory.h>
+#include <Node.h>
 #include <InterfaceDefs.h>
 #include <Path.h>
+#include <Query.h>
 #include <String.h>
+#include <Volume.h>
+#include <VolumeRoster.h>
 
 #include <stdlib.h>
+
+#include <algorithm>
+#include <sstream>
 
 namespace form = sen::settings::form;
 
@@ -34,6 +45,7 @@ static const char kExtractIntoField[] = "SEN:extractEntitiesInto";
 static const char kEnrichOnDemandField[] = "SEN:enrichOnDemand";
 static const char kAskIfSeveralField[] = "SEN:askIfSeveral";
 static const char kMaxEntitiesField[] = "SEN:maxEntities";
+static const char kMyselfField[] = "SEN:myself";
 
 
 /** A file of Akita or its command: in the folder of the system or of the user. */
@@ -298,8 +310,71 @@ IsEntityCount(int32 count)
 }
 
 
+/** the value of *Myself* from the settings of the calendar extractor, which had the field before the node *Plugins* did: used as long as the user has not set it here */
+static BString
+MyselfOfCalendarExtractor()
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("sen/calendar-extractor.settings") != B_OK)
+		return "";
+	BFile file(path.Path(), B_READ_ONLY);
+	char buffer[16384];
+	const ssize_t size = file.InitCheck() == B_OK ? file.Read(buffer, sizeof(buffer) - 1) : -1;
+	if (size <= 0)
+		return "";
+	std::istringstream lines(std::string(buffer, size));
+	std::string line;
+	BString value;
+	while (std::getline(lines, line)) {
+		line = line.substr(0, line.find('#'));
+		const size_t equals = line.find('=');
+		if (equals == std::string::npos)
+			continue;
+		BString key(line.substr(0, equals).c_str());
+		if (key.Trim() == "myself")
+			value = BString(line.substr(equals + 1).c_str()).Trim();
+	}
+	return value;
+}
+
+
+/** the people that SEN knows, as `Name <address>` (or the name): the values of the list that follows the field *Myself* */
+static std::vector<std::string>
+PeopleValues()
+{
+	std::vector<std::string> values;
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK && values.size() < 2000) {
+		if (!volume.KnowsQuery())
+			continue;
+		BQuery query;
+		query.SetVolume(&volume);
+		query.PushAttr("BEOS:TYPE");
+		query.PushString(sen::onto::people::mime::kPerson);
+		query.PushOp(B_EQ);
+		if (query.Fetch() != B_OK)
+			continue;
+		entry_ref ref;
+		while (query.GetNextRef(&ref) == B_OK && values.size() < 2000) {
+			if (sen::trash::IsInTrash(ref) || sen::views::IsInRelationViews(ref))
+				continue;
+			BNode node(&ref);
+			BString mbox;
+			std::string text = ref.name;
+			if (node.ReadAttrString(sen::onto::people::attr::kMbox, &mbox) == B_OK && !mbox.IsEmpty())
+				text += std::string(" <") + mbox.String() + ">";
+			values.push_back(text);
+		}
+	}
+	std::sort(values.begin(), values.end());
+	values.erase(std::unique(values.begin(), values.end()), values.end());
+	return values;
+}
+
+
 void
-DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* schema, BMessage* defaults)
+DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* schema, BMessage* defaults, bool withChoices)
 {
 	BMessage stored;
 	config->GetConfig(&stored);
@@ -314,7 +389,10 @@ DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* s
 	settings->AddString(kExtractIntoField, into.String());
 	settings->AddBool(kAskIfSeveralField, stored.GetBool(sen::key::kAskIfSeveral, true));
 	settings->AddInt32(kMaxEntitiesField, most);
+	const char* myself = NULL;
+	settings->AddString(kMyselfField, stored.FindString(sen::key::kMyself, &myself) == B_OK ? BString(myself) : MyselfOfCalendarExtractor());
 	defaults->MakeEmpty();
+	defaults->AddString(kMyselfField, "");
 	defaults->AddString(kExtractIntoField, sen::key::kExtractIntoFiles);
 	defaults->AddBool(kAskIfSeveralField, true);
 	defaults->AddInt32(kMaxEntitiesField, sen::key::kMaxEntitiesDefault);
@@ -349,6 +427,20 @@ DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* s
 	maximum.AddString(form::kAttrMaxLabel, "All");
 	maximum.AddDouble(form::kAttrMax, sen::key::kMaxEntitiesLimit);
 	schema->AddMessage(kMaxEntitiesField, &maximum);
+
+	// who the user is: the people that SEN knows are listed, and what is typed filters the list; a name and an address that is none of them is fine (Name <address>)
+	BMessage who;
+	who.AddString(form::kAttrLabel, "Myself");
+	who.AddString(form::kAttrHelp, "Who you are: choose a person or type Name <address>. For the attendee that is you, and the address that a service asks for.");
+	who.AddString(form::kAttrKind, form::kKindPopup);
+	if (withChoices) {
+		for (const std::string& person : PeopleValues())
+			who.AddString(form::kAttrChoices, person.c_str());
+	}
+	who.AddBool(form::kAttrAllowCustom, true);
+	who.AddBool(form::kAttrAllowMultiple, false);
+	who.AddInt32(form::kAttrOrder, 3);
+	schema->AddMessage(kMyselfField, &who);
 }
 
 
@@ -356,7 +448,7 @@ status_t
 ApplyPluginSettings(SenConfigHandler* config, const BMessage& changes, std::vector<std::string>* refused)
 {
 	BMessage current, schema, defaults;
-	DescribePluginSettings(config, &current, &schema, &defaults);
+	DescribePluginSettings(config, &current, &schema, &defaults, false);
 
 	BMessage updated(current);
 	status_t first = sen::settings::ApplyChanges(&updated, changes, refused);
@@ -394,6 +486,13 @@ ApplyPluginSettings(SenConfigHandler* config, const BMessage& changes, std::vect
 			if (first == B_OK)
 				first = B_BAD_VALUE;
 		}
+	}
+
+	BString myself(updated.GetString(kMyselfField, ""));
+	if (myself != current.GetString(kMyselfField, "")) {
+		BMessage change;
+		change.AddString(sen::key::kMyself, myself.Trim().String());
+		config->UpdateSettings(&change);
 	}
 	return first;
 }

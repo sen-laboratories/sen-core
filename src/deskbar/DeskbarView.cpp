@@ -346,6 +346,19 @@ IconOfType(const char* type)
 }
 
 
+/** the icon of a file as the file manager shows it (its own, else the one of its type) */
+static BBitmap*
+IconOfFile(const entry_ref& ref, const char* type)
+{
+	BBitmap* icon = new BBitmap(BRect(0, 0, kIconSize - 1, kIconSize - 1), B_RGBA32);
+	BNode node(&ref);
+	if (BNodeInfo(&node).GetTrackerIcon(icon, B_MINI_ICON) == B_OK)
+		return icon;
+	delete icon;
+	return IconOfType(type);
+}
+
+
 /** The contexts that are set up: the folders in the contexts folder of the settings (the default one first), with their icon; the current one is marked. */
 void
 DeskbarView::_AddContextMenu(BMenu* menu)
@@ -779,7 +792,7 @@ DeskbarView::_AddClassificationMenus(BMenu* menu)
 			// choosing one shows the files that it classifies; with the Shift key it sticks (what is made new is put into it: shown in bold)
 			BMessage* classified = new BMessage(sen::cmd::kUiOpenClassified);
 			classified->AddRef("refs", &entity);
-			IconItem* item = new IconItem(entity.name, classified, NULL);
+			IconItem* item = new IconItem(entity.name, classified, IconOfFile(entity, classification.c_str()));
 			bool sticky = false;
 			BNode node(&entity);
 			if (node.ReadAttr(sen::attr::kSticky, B_BOOL_TYPE, 0, &sticky, sizeof(sticky)) == sizeof(sticky))

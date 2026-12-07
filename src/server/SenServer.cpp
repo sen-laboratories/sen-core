@@ -837,7 +837,8 @@ void SenServer::MessageReceived(BMessage* message)
             // (the answer has the settings as they are now, also after a change)
             BMessage settings, schema, defaults;
             if (plugins)
-                sen::core::DescribePluginSettings(senConfigHandler, &settings, &schema, &defaults);
+                sen::core::DescribePluginSettings(senConfigHandler, &settings, &schema, &defaults,
+                    !message->GetBool(sen::key::kValuesOnly, false));
             else if (enrich)
                 sen::core::DescribeEnrichSettings(senConfigHandler, &settings, &schema, &defaults);
             else
