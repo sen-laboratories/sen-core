@@ -27,6 +27,7 @@
 #include <Roster.h>
 #include <String.h>
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <Invoker.h>
@@ -90,7 +91,7 @@ SenUi::Handle(BMessage* message)
 			_OpenClassified(message);
 			return true;
 		case sen::cmd::kUiOpenPlugins:
-			_OpenPlugins();
+			_OpenPlugins(message);
 			return true;
 		case sen::cmd::kUiShowPluginAbout:
 			_ShowPluginAbout(message);
@@ -261,14 +262,29 @@ SenUi::_OpenClassification(const BMessage* message)
 
 
 void
-SenUi::_OpenPlugins()
+SenUi::_OpenPlugins(const BMessage* message)
 {
 	// (the signature is what is indexed on every volume, also on those of packages; the plugin type is not: see QueryUtil.h). The columns are
 	// those of the plugin type: the version and what the plugins do.
 	BString predicate("BEOS:APP_SIG==\"");
 	predicate << sensei::kSignaturePattern << "\"";
+	BString name("SEN Plugins");
+	// with a feature only the plugins that have its flag. Only the known ones: the value goes into the predicate.
+	const BString feature(message->GetString(sen::key::kFeature, ""));
+	for (const char* known : {sensei::feature::kEnrich, sensei::feature::kExtract, sensei::feature::kIdentify, sensei::feature::kNavigate,
+			sensei::feature::kSearch}) {
+		if (feature != known)
+			continue;
+		// (the signature stays first: it is the one that has an index)
+		predicate.Prepend("(");
+		predicate << ")&&(" << sensei::kFeatureAttrPrefix << ":" << known << "==1)";
+		BString label(known);
+		label.SetByteAt(0, toupper(label.ByteAt(0)));
+		name.SetTo("SEN ");
+		name << label << " Plugins";
+	}
 	entry_ref query;
-	status_t result = MakeQueryFile("SEN Plugins", predicate.String(), &query, sen::mime::kPlugin);
+	status_t result = MakeQueryFile(name.String(), predicate.String(), &query, sen::mime::kPlugin);
 	if (result == B_OK)
 		result = OpenInTracker(query);
 	_Report("open the plugins", result);

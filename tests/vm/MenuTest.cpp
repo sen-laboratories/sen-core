@@ -12,6 +12,7 @@
 #include <MenuItem.h>
 #include <PopUpMenu.h>
 #include <SeparatorItem.h>
+#include <String.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -126,6 +127,18 @@ main()
 			printf("     %s: %s\n", pluginItem->Submenu()->ItemAt(i)->Label(), feature->ItemAt(j)->Label());
 		}
 	}
+	// ... and a feature can be chosen itself: it opens the query with the plugins that offer it
+	bool queries = byFeature;
+	for (int32 i = 0; queries && i < pluginItem->Submenu()->CountItems(); i++) {
+		BMenuItem* feature = pluginItem->Submenu()->ItemAt(i);
+		if (strcmp(feature->Label(), "Other") == 0)
+			continue;
+		BString expected(feature->Label());
+		expected.ToLower();
+		queries = feature->Message() != NULL && feature->Message()->what == sen::cmd::kUiOpenPlugins
+			&& expected == feature->Message()->GetString(sen::key::kFeature, "");
+	}
+	check("a feature opens the query with its plugins", queries);
 	check("the plugins are in a submenu for each feature", byFeature);
 	check("a plugin is listed by its name only, and shows its About window", byName && showsAbout);
 	// the contexts are listed: a New item and a line first, then the global context, each with a message that sets it

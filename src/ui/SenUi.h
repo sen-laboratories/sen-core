@@ -50,7 +50,7 @@ private:
 	void			_OpenGraph(const BMessage* message);
 	void			_OpenClassification(const BMessage* message);
 	void			_OpenClassified(const BMessage* message);
-	void			_OpenPlugins();
+	void			_OpenPlugins(const BMessage* message);
 	void			_ShowPluginAbout(const BMessage* message);
 	void			_SetContext(const BMessage* message);
 	void			_MakeCurrent(const char* name);

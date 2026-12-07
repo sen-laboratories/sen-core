@@ -704,8 +704,15 @@ DeskbarView::_AddPluginMenu(BMenu* menu)
 			continue;
 		}
 		features->SetTargetForItems(this);
-		plugins->AddItem(new BMenuItem(features));
+		// (choosing the menu of a feature opens the query with the plugins that offer it; "Other" is no feature)
+		BMessage* query = NULL;
+		if (group.feature != NULL) {
+			query = new BMessage(sen::cmd::kUiOpenPlugins);
+			query->AddString(sen::key::kFeature, group.feature);
+		}
+		plugins->AddItem(new BMenuItem(features, query));
 	}
+	plugins->SetTargetForItems(this);
 	// (choosing the menu itself opens the query with all plugins)
 	menu->AddItem(new BMenuItem(plugins, new BMessage(sen::cmd::kUiOpenPlugins)));
 }
