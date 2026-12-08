@@ -212,6 +212,7 @@ private:
         status_t    RemoveRelationTx(const entry_ref& source, const char* relationType, const char* targetId,
                                      const char* relationId, bool allSets, sen::AttrSnapshot* tx, BString* removedRelationId,
                                      bool allowReadOnly = false);
+        void        TurnToClassifiedFile(const char* relationType, entry_ref* source, BString* targetId);
         status_t    GetTargetIdParameter(const BMessage* message, BString* targetId);
         bool        ShouldWriteInverse(const BMessage& relationConfig, const BString& sourceType, const BString& targetType);
         BMessage    InverseProperties(const BMessage& relationConfig, const BMessage& properties);

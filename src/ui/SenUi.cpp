@@ -228,22 +228,9 @@ SenUi::_OpenGraph(const BMessage* message)
 }
 
 
-/** the name of a type for people, in the plural: the short description of the type with an s (a quick hack as in SenConfigHandler) */
-static BString
-PluralName(const char* type)
-{
-	char shortName[B_MIME_TYPE_LENGTH];
-	BString name = BMimeType(type).GetShortDescription(shortName) == B_OK && shortName[0] != '\0' ? shortName : type;
-	if (name.EndsWith("s") || name.EndsWith("x"))
-		name << "es";
-	else if (name.EndsWith("y") && name.Length() > 1)
-		name.Truncate(name.Length() - 1).Append("ies");
-	else
-		name << "s";
-	return name;
-}
-
-
+/**
+ * The folder of the classifications of a type (the Topics): the one of the current context, or, when that has none of the type, the one of the default context.
+ */
 void
 SenUi::_OpenClassification(const BMessage* message)
 {
@@ -251,12 +238,24 @@ SenUi::_OpenClassification(const BMessage* message)
 	if (type[0] == '\0')
 		return;
 
-	entry_ref query;
-	BString predicate("BEOS:TYPE==\"");
-	predicate << type << "\"";
-	status_t result = MakeQueryFile(PluralName(type).String(), predicate.String(), &query);
+	BMessage settings;
+	fConfig->GetConfig(&settings);
+	const BString context(settings.GetString(sen::key::kCurrentContext, sen::config::kContextDefault));
+	auto isFilled = [](const entry_ref& ref) { return BDirectory(&ref).CountEntries() > 0; };
+
+	entry_ref folder, shared;
+	status_t result = fConfig->GetClassificationDir(context.String(), type, &folder);
+	if (result != B_OK || !isFilled(folder)) {
+		if (fConfig->GetClassificationDir(sen::config::kContextDefault, type, &shared) == B_OK && isFilled(shared)) {
+			folder = shared;
+			result = B_OK;
+		} else {
+			// (nothing of the type yet: the empty folder of the current context, where New makes one)
+			result = fConfig->GetClassificationDir(context.String(), type, &folder, true);
+		}
+	}
 	if (result == B_OK)
-		result = OpenInTracker(query);
+		result = OpenInTracker(folder);
 	_Report("open the classification", result);
 }
 

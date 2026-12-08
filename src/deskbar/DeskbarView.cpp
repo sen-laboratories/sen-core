@@ -47,7 +47,7 @@ namespace deskbar {
 
 const char* const kItemName = "sen_server";
 
-/** the most entities of a classification that are listed in its menu; the rest is in the query that opens with the first item */
+/** the most entities of a classification that are listed in its menu; the rest is in the folder that choosing the menu opens */
 static const int32 kMaxEntities = 30;
 static const int32 kMaxFolderEntries = 60;
 
@@ -731,7 +731,7 @@ DeskbarView::_AddPluginMenu(BMenu* menu)
 }
 
 
-/** A menu for every type of classification (labels, topics, projects...): the first item opens a query with all of them, then the entities. */
+/** A menu for every type of classification (labels, topics, projects...): choosing the menu opens their folder, its items are the entities. */
 void
 DeskbarView::_AddClassificationMenus(BMenu* menu)
 {
@@ -761,7 +761,7 @@ DeskbarView::_AddClassificationMenus(BMenu* menu)
 			name << "s";
 
 		BMenu* submenu = new BMenu(name.String());
-		// (choosing the menu itself opens a query with all of them)
+		// (choosing the menu itself opens their folder)
 		BMessage* showAll = new BMessage(sen::cmd::kUiOpenClassification);
 		showAll->AddString(sen::key::kType, classification.c_str());
 

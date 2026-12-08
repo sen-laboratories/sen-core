@@ -441,6 +441,26 @@ IsReadOnly(const BMessage& properties)
     return properties.GetBool(sen::attr::kRelationReadOnly, false);
 }
 
+// An association is stored with the file that is classified (AddRelation turns it round when needed). One that is named from the side of the
+// classification, as by the folder of what has a topic, is that of the file.
+void RelationHandler::TurnToClassifiedFile(const char* relationType, entry_ref* source, BString* targetId)
+{
+    if (!IsMetaRelation(relationType))
+        return;
+    BString sourceType, targetType;
+    entry_ref sourceCopy(*source), target;
+    GetTypeForRef(&sourceCopy, &sourceType);
+    if (!IsClassification(sourceType) || QueryForUniqueSenId(targetId->String(), &target, true) != B_OK)
+        return;
+    entry_ref targetCopy(target);
+    GetTypeForRef(&targetCopy, &targetType);
+    char classificationId[sen::id::kLength];
+    if (IsClassification(targetType) || GetOrCreateId(source, classificationId, false) != B_OK)
+        return;
+    *source = target;
+    targetId->SetTo(classificationId);
+}
+
 status_t RelationHandler::RemoveRelationTx(const entry_ref& source, const char* relationType, const char* targetId,
                                            const char* relationId, bool allSets, sen::AttrSnapshot* tx,
                                            BString* removedRelationId, bool allowReadOnly)
@@ -532,6 +552,7 @@ status_t RelationHandler::RemoveRelation(const BMessage* message, BMessage* repl
     BString relationId;
     message->FindString(sen::key::kRelationId, &relationId);
     bool allSets = message->GetBool(sen::key::kAllRelations, false);
+    TurnToClassifiedFile(relationType.String(), &source, &targetId);
 
     sen::AttrSnapshot tx;
     BString removedId;
@@ -754,6 +775,7 @@ status_t RelationHandler::UpdateRelation(const BMessage* message, BMessage* repl
 
     BString relationId;
     message->FindString(sen::key::kRelationId, &relationId);
+    TurnToClassifiedFile(relationType, &source, &targetId);
 
     BMessage relationConfig;
     if ((status = GetRelationConfig(relationType, &relationConfig)) != B_OK) {
