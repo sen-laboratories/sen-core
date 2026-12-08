@@ -17,6 +17,7 @@
 #include <NodeInfo.h>
 #include <Path.h>
 #include <Resources.h>
+#include <fs_attr.h>
 #include <string.h>
 #include <spdlog/spdlog.h>
 #include "../server/Reply.h"
@@ -209,6 +210,13 @@ bool SenConfigHandler::EnsurePaths(const BPath& settingsPath, BMessage* settings
     // (the folders are made if they are not there; the context is a folder with its own type)
     if (!BEntry(contexts.Path()).Exists())
         create_directory(contexts.Path(), 0755);
+    // (the window of the folder is titled for people, as those of the classifications of a type are)
+    BDirectory contextsDir(contexts.Path());
+    attr_info info;
+    if (contextsDir.InitCheck() == B_OK && contextsDir.GetAttrInfo(sen::attr::kFolderName, &info) != B_OK) {
+        BString title("Contexts");
+        contextsDir.WriteAttrString(sen::attr::kFolderName, &title);
+    }
     if (!BEntry(defaultContext.Path()).Exists()) {
         create_directory(defaultContext.Path(), 0755);
         BDirectory contextDir(defaultContext.Path());

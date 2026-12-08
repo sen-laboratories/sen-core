@@ -154,6 +154,25 @@ bool RelationHandler::ShouldWriteInverse(const BMessage& relationConfig, const B
         || (IsClassification(sourceType) && IsClassification(targetType));
 }
 
+/**
+ * What the end that a relation starts at stores: the properties and, unless the caller gave a label of its own, the label of this direction ("describes"). The other end gets the inverse
+ * label ("described by"), see InverseProperties().
+ */
+static BMessage
+ForwardProperties(const BMessage& relationConfig, const BMessage& properties)
+{
+    BMessage forward(properties);
+    BMessage direction;
+    if (forward.GetString(sen::attr::kRelationLabel, "")[0] == '\0' && relationConfig.FindMessage(sen::conf::kRelation, &direction) == B_OK) {
+        const char* label = direction.GetString(sen::attr::kRelationLabel, "");
+        if (label[0] != '\0') {
+            forward.RemoveName(sen::attr::kRelationLabel);
+            forward.AddString(sen::attr::kRelationLabel, label);
+        }
+    }
+    return forward;
+}
+
 BMessage RelationHandler::InverseProperties(const BMessage& relationConfig, const BMessage& properties)
 {
     BMessage inverse(properties);
@@ -235,13 +254,14 @@ status_t RelationHandler::AddRelationTx(const entry_ref& source, const entry_ref
 
     // Note: we allow several relations of the same type to the same target (e.g. a note for the same text referencing
     // different places in the referenced text), see RelationSets.h
-    status = sen::relation::AddSet(&forward, targetId, properties, relationId);
+    const BMessage forwardSet = ForwardProperties(relationConfig, properties);
+    status = sen::relation::AddSet(&forward, targetId, forwardSet, relationId);
     if (status == B_NAME_IN_USE) {
         spdlog::debug("relation {} to {} with the same properties exists already.", relationType, targetId);
         // one that was made before relations knew their creator learns it now (both directions); the one that has it keeps it
         // (and a higher estimate of how sure it is, in both directions: never a lower one, and never a change of a relation that a person made or confirmed)
-        const bool filled = sen::relation::FillProvenance(&forward, targetId, properties);
-        const bool merged = sen::relation::MergeConfidence(&forward, targetId, properties);
+        const bool filled = sen::relation::FillProvenance(&forward, targetId, forwardSet);
+        const bool merged = sen::relation::MergeConfidence(&forward, targetId, forwardSet);
         if (filled || merged) {
             status = StoreRelationMessage(source, relationType, forward, tx);
             if (status == B_OK && ShouldWriteInverse(relationConfig, sourceType, targetType) && ! (source == target)) {
@@ -804,7 +824,7 @@ status_t RelationHandler::UpdateRelation(const BMessage* message, BMessage* repl
         status = B_NOT_ALLOWED;
 
     if (status == B_OK && hasProperties) {
-        status = sen::relation::ReplaceSet(&forward, targetId.String(), index, newProperties);
+        status = sen::relation::ReplaceSet(&forward, targetId.String(), index, ForwardProperties(relationConfig, newProperties));
         if (status == B_OK)
             status = StoreRelationMessage(source, relationType, forward, &tx);
 
@@ -863,8 +883,14 @@ status_t RelationHandler::UpdateRelation(const BMessage* message, BMessage* repl
                     status = sen::relation::FindSet(forward, targetId.String(), relationId.String(), &index);
                 if (status == B_OK)
                     status = sen::relation::GetSet(forward, targetId.String(), index, &moved);
-                if (status == B_OK)
+                if (status == B_OK) {
                     moved.RemoveName(sen::key::kRelationId);
+                    // the label of the type that it leaves is not one of the new type
+                    BMessage direction;
+                    if (strcmp(newType, relationType) != 0 && relationConfig.FindMessage(sen::conf::kRelation, &direction) == B_OK
+                            && strcmp(moved.GetString(sen::attr::kRelationLabel, ""), direction.GetString(sen::attr::kRelationLabel, "")) == 0)
+                        moved.RemoveName(sen::attr::kRelationLabel);
+                }
 
                 BString addedId, removedId;
                 bool created = false;

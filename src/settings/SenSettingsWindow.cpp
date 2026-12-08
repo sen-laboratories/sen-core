@@ -1040,6 +1040,20 @@ SettingsWindow::_SendChanges(const BMessage& changes, bool retry)
 			_Request(again);
 			return;
 		}
+		// (another change while the plugin is being started again, a key and then its switch: it goes with the one that waits)
+		if (retry && fWaiting && fHasResend) {
+			char* name;
+			type_code type;
+			for (int32 i = 0; changes.GetInfo(B_ANY_TYPE, i, &name, &type) == B_OK; i++) {
+				const void* data;
+				ssize_t size;
+				if (changes.FindData(name, type, &data, &size) != B_OK)
+					continue;
+				fResend.RemoveName(name);
+				fResend.AddData(name, type, data, size, false);
+			}
+			return;
+		}
 		_Status("The settings could not be sent.");
 		if (fActionPending) {
 			// (the button that was greyed is enabled again)

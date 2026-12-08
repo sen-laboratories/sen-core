@@ -46,6 +46,10 @@ TEST(AddStoresTheRelationAndItsOppositeDirection)
 	// forward relation with a, listing b
 	CHECK_EQ(Sets(f.refs[0], kReference, b), 1);
 	CHECK(sen::idlist::Contains(List(f.refs[0], sen::attr::kTo), b));
+	// the relation says its direction at both ends: the label of the relation with a, the one of the opposite direction with b
+	BMessage direct = Stored(f.refs[0], kReference), here;
+	CHECK(direct.FindMessage(b.c_str(), &here) == B_OK);
+	CHECK_STR(here.GetString(sen::attr::kRelationLabel, ""), "references");
 	// the opposite direction with b, listing a, with the label of the opposite direction
 	CHECK_EQ(Sets(f.refs[1], kReference, a), 1);
 	CHECK(sen::idlist::Contains(List(f.refs[1], sen::attr::kTo), a));
@@ -301,6 +305,7 @@ TEST(UpdateChangesThePropertiesOnBothSides)
 	CHECK_EQ(x.GetInt32("schema:pageStart", 0), 9);
 	CHECK_EQ(y.GetInt32("schema:pageStart", 0), 9);
 	CHECK_STR(y.GetString(sen::attr::kRelationLabel, ""), "referenced by");    // the opposite direction keeps its label
+	CHECK_STR(x.GetString(sen::attr::kRelationLabel, ""), "references");        // and so does the relation, whose new properties say nothing about it
 }
 
 TEST(UpdateMovesARelationToAnotherTarget)
