@@ -162,8 +162,13 @@ static BMessage
 ForwardProperties(const BMessage& relationConfig, const BMessage& properties)
 {
     BMessage forward(properties);
-    BMessage direction;
-    if (forward.GetString(sen::attr::kRelationLabel, "")[0] == '\0' && relationConfig.FindMessage(sen::conf::kRelation, &direction) == B_OK) {
+    BMessage direction, kinds;
+    const char* kind = properties.GetString(sen::attr::kRelationKind, "");
+    if (forward.GetString(sen::attr::kRelationLabel, "")[0] == '\0' && relationConfig.FindMessage(sen::conf::kKindLabels, &kinds) == B_OK && kinds.HasString(kind)) {
+        // a kind that is read its own way is the label of this direction ("lists")
+        forward.RemoveName(sen::attr::kRelationLabel);
+        forward.AddString(sen::attr::kRelationLabel, kind);
+    } else if (forward.GetString(sen::attr::kRelationLabel, "")[0] == '\0' && relationConfig.FindMessage(sen::conf::kRelation, &direction) == B_OK) {
         const char* label = direction.GetString(sen::attr::kRelationLabel, "");
         if (label[0] != '\0') {
             forward.RemoveName(sen::attr::kRelationLabel);
@@ -177,6 +182,17 @@ BMessage RelationHandler::InverseProperties(const BMessage& relationConfig, cons
 {
     BMessage inverse(properties);
     inverse.RemoveName(sen::key::kRelationId);
+
+    // a kind that is read its own way ("lists") has its own words for the other direction ("listed in")
+    BMessage kinds;
+    const char* opposite = NULL;
+    if (relationConfig.FindMessage(sen::conf::kKindLabels, &kinds) == B_OK && kinds.FindString(properties.GetString(sen::attr::kRelationKind, ""), &opposite) == B_OK) {
+        inverse.RemoveName(sen::attr::kRelationLabel);
+        inverse.AddString(sen::attr::kRelationLabel, opposite);
+        inverse.RemoveName(sen::attr::kRelationKind);
+        inverse.AddString(sen::attr::kRelationKind, opposite);
+        return inverse;
+    }
 
     BMessage inverseConfig;
     if (relationConfig.FindMessage(sen::conf::kInverse, &inverseConfig) == B_OK) {

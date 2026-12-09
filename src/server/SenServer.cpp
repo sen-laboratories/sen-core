@@ -10,6 +10,7 @@
 #include <sen/SenVersion.h>
 #include "Cli.h"
 #include "Enrichment.h"
+#include "ProblemReport.h"
 #include "../config/CoreSettings.h"
 #include "../config/Library.h"
 #include "../deskbar/DeskbarView.h"
@@ -191,6 +192,7 @@ int main(int argc, char* argv[])
 		return exitCode;
 
 	spdlog::set_pattern("[%H:%M:%S.%e] [%^%l%$] %v");
+	sen::report::StartLog();
 	if (const char* level = getenv("SEN_LOG_LEVEL"))
 		spdlog::set_level(spdlog::level::from_str(level));
 
@@ -311,6 +313,10 @@ void SenServer::ReadyToRun()
 
     InstallDeskbarItem();
     UpdateFileTypesLink();
+
+    // the launch daemon starts a server that crashed again right away: that is when to ask about it
+    if (sen::report::FindNewCrash())
+        fUi->AskToReport(true);
 
     // ontologies that came with packages while the server was not running
     ScheduleOntologyUpdate(2000000, 1);

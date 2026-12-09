@@ -15,6 +15,7 @@
 #include "../config/SenConfigHandler.h"
 #include "../relations/IdListAttr.h"
 #include "../relations/RelationHandler.h"
+#include "../server/ProblemReport.h"
 
 #include <sen/Sen.h>
 #include <sen/Sensei.h>
@@ -43,6 +44,8 @@ namespace ui {
 static const uint32 kQuitAnswer = 'SUqa';
 /** the server was asked to stop and is still there: it quits (it is not a service of the launch daemon) */
 static const uint32 kQuitFallback = 'SUqf';
+/** what the user chose when asked how to report a problem */
+static const uint32 kReportAnswer = 'SUrp';
 
 
 SenUi::~SenUi()
@@ -74,6 +77,12 @@ SenUi::Handle(BMessage* message)
 			return true;
 		case sen::cmd::kUiShowSettings:
 			_ShowSettings();
+			return true;
+		case sen::cmd::kUiSendLog:
+			AskToReport(false);
+			return true;
+		case kReportAnswer:
+			_SendReport(message->GetInt32("which", 0));
 			return true;
 		case sen::cmd::kUiShowAbout:
 			_Show(&fAbout, &SenUi::_MakeAbout, 'ABac');
@@ -525,6 +534,54 @@ SenUi::_AskToQuit()
 	alert->Go(new BInvoker(new BMessage(kQuitAnswer), be_app));
 }
 
+
+
+void
+SenUi::AskToReport(bool crashed)
+{
+	BString text;
+	if (crashed)
+		text = "The SEN server stopped unexpectedly and was started again. Do you want to report it?";
+	else
+		text = "Send the log of the SEN server?";
+	text << "\n\n"
+		"The log, the debug report of a crash if there is one, and the versions of SEN are packed into a zip file on the Desktop. "
+		"Nothing is sent until you send it.\n\n"
+		"The log names files on this computer: have a look before you pass it on.";
+	BAlert* alert = new BAlert("SEN", text.String(), "Cancel", "GitHub issue", "E-mail", B_WIDTH_AS_USUAL, B_OFFSET_SPACING,
+		crashed ? B_WARNING_ALERT : B_INFO_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	alert->Go(new BInvoker(new BMessage(kReportAnswer), be_app));
+}
+
+
+/** @p which is the button of the question: 1 a new issue on GitHub, 2 a message in Mail */
+void
+SenUi::_SendReport(int32 which)
+{
+	if (which != 1 && which != 2)
+		return;
+	BPath archive;
+	status_t result = sen::report::Pack(&archive);
+	if (result != B_OK) {
+		_Report("pack the log", result);
+		return;
+	}
+	if (which == 2) {
+		_Report("open Mail", sen::report::WriteMail(archive));
+		return;
+	}
+	result = sen::report::OpenIssue();
+	if (result != B_OK) {
+		_Report("open the web browser", result);
+		return;
+	}
+	BString text("Attach the file \"");
+	text << archive.Leaf() << "\" from the Desktop to the issue.";
+	BAlert* alert = new BAlert("SEN", text.String(), "OK");
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
 
 
 /** the text in single quotes for a shell */

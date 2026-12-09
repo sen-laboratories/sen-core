@@ -133,7 +133,7 @@ public:
          * @brief The Library folders of the entity types that a relation is between or stands for (the source types, the target types, `SEN:materialiseAs`): a field for each type that
          * holds the folder as a ref. A plugin that makes entities is given them (sensei::key::kLibraries): it cannot ask the server, which waits for its answer.
          */
-        void        GetLibrariesFor(const char* relationType, BMessage* libraries);
+        void        GetLibrariesFor(const char* relationType, BMessage* libraries, const BMessage* config = NULL);
         /**
          * @brief Makes the entities that the items of a relation with `SEN:materialiseAs` stand for (sen::cmd::kRelationsMaterialise), by the plugin of the relation (sensei::cmd::kMaterialise).
          * The reply has a sensei::key::kTargets message for each item that has an entity (its ref and `SEN:ID`, the item).

@@ -88,7 +88,10 @@ BString RelationHandler::PluginSignatureFor(const BMessage* message)
         }
         case sen::cmd::kRelationsMaterialise:
         {
-            // the entities of the items are made by the plugin of the relation (its preferred application)
+            // the entities of the items are made by the plugin that the items name, else by the one of the relation (its preferred application)
+            BMessage item;
+            if (message->FindMessage(sen::key::kRelationProperties, &item) == B_OK && item.GetString(sen::conf::kMaterialiseBy, "")[0] != '\0')
+                return BString(item.GetString(sen::conf::kMaterialiseBy, ""));
             BString relationType;
             char signature[B_MIME_TYPE_LENGTH];
             if (message->FindString(sen::key::kRelationType, &relationType) == B_OK && BMimeType(relationType.String()).GetPreferredApp(signature) == B_OK)
@@ -273,6 +276,10 @@ DropHiddenDirection(const BMessage& relationConfig, BMessage* relations)
     if (forwardLabel.IsEmpty())
         return relations->CountNames(B_MESSAGE_TYPE);
 
+    // (the kinds that are read their own way, "lists", are of the forward direction too)
+    BMessage kinds;
+    relationConfig.FindMessage(sen::conf::kKindLabels, &kinds);
+
     BMessage kept;
     int32 sets = 0;
     for (int32 i = 0; relations->GetInfo(B_MESSAGE_TYPE, i, &name, &type, &count) == B_OK; i++) {
@@ -280,7 +287,8 @@ DropHiddenDirection(const BMessage& relationConfig, BMessage* relations)
             BMessage properties;
             if (relations->FindMessage(name, set, &properties) != B_OK)
                 continue;
-            if (forwardLabel == properties.GetString(sen::attr::kRelationKind, ""))
+            const char* kind = properties.GetString(sen::attr::kRelationKind, "");
+            if (forwardLabel == kind || kinds.HasString(kind))
                 continue;
             kept.AddMessage(name, &properties);
             sets++;

@@ -44,10 +44,17 @@ them on every volume at start and when a volume is mounted. `create-sen-indices.
 makes damaged ones again: an index that does not find files that have the attribute, or stops at an entry of a deleted file (after a crash or a forced stop), is removed, created and
 the attribute of the SEN objects written again (`sen::stats::RepairIndices`).
 
+### The log, and reporting a problem
+
+The server logs to `~/config/settings/sen/sen_server.log`; each start begins a new file and keeps the two before. *Send server log…* in the SEN menu packs these logs, the log of the last ontology update,
+the newest debug report of a crash and the versions of Haiku and SEN into a zip file on the Desktop, and then opens a message in Mail with the file attached, or a new issue on GitHub to which you attach it.
+Nothing is sent until you send it, and the log names files on your computer, so look through it first. When the server has crashed (Haiku wrote a `sen_server-….report` to the Desktop) the server that starts
+after it asks the same question. The release is built with optimisation, so the stack trace of such a report says little; the log is what helps most.
+
 ### The Deskbar item
 
 The server adds an item with the SEN knot to the Deskbar, like the mail server does (`src/deskbar`): a click opens the query with all SEN objects (with the SEN key, Command: the graph of the objects and relations, see below), the
-menu gives access to contexts, the **Library** of the current context (below the Context menu: its folders and what is in them, nested as far as you go; choosing the Library itself opens its folder), classifications (a menu per type: choosing one shows what it classifies, choosing the menu itself opens the folder of the type in the current context, else the one of the default context), the Info and Check windows, the ontologies, the graph and the Settings, and has Restart SEN Server, Restart Akita, About and Quit. Most windows are shown by the
+menu gives access to contexts, the **Library** of the current context (below the Context menu: its folders and what is in them, nested as far as you go; choosing the Library itself opens its folder), classifications (a menu per type: choosing one shows what it classifies, choosing the menu itself opens the folder of the type in the current context, else the one of the default context), the Info and Check windows, the ontologies, the graph and the Settings, and has Send server log, Restart SEN Server, Restart Akita, About and Quit. Most windows are shown by the
 server (the item only sends messages, `src/ui`); the Settings window is the application `sen_settings` (`src/settings`) that the server starts: a tree of Core and the plugins, and the form of Shoji for the selected one (sen_core requires Shoji for it; a Shoji that is too old says so in the window). Core's settings come from the server (`kCoreSettings`, `kCoreSettingsSet`, `src/config/CoreSettings.cpp`), those of a plugin from the plugin itself (`sensei::cmd::kSettings`): the window never reads or writes a settings file, the statistics are shared with the command line (`src/stats`). The Context menu lists the contexts (the folders in `~/config/settings/sen/contexts`, with their icon, the current one marked; choosing one makes it the current one), the
 Ontologies menu the installed ones with their icon, each opening down to its types and their attributes.
 

@@ -34,6 +34,8 @@ public:
 
 	/** Note the folder of the current context (call when the settings are loaded). */
 	void			RememberCurrentContext();
+	/** Asks how to report a problem, from the menu or after a crash of the server (@p crashed). */
+	void			AskToReport(bool crashed);
 
 	/** A node monitor message `B_ENTRY_MOVED`: a renamed current context stays the current one. */
 	void			ContextEntryMoved(const BMessage* monitor);
@@ -55,6 +57,7 @@ private:
 	void			_SetContext(const BMessage* message);
 	void			_MakeCurrent(const char* name);
 	void			_AskToQuit();
+	void			_SendReport(int32 which);
 	void			_Quit();
 	void			_Restart();
 	/** restarts Akita with its own command (`akita restart`), which quits it and starts it again */

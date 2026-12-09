@@ -185,6 +185,7 @@ DeskbarView::IsServerCommand(uint32 command)
 	switch (command) {
 		case sen::cmd::kUiShowInfo:
 		case sen::cmd::kUiShowCheck:
+		case sen::cmd::kUiSendLog:
 		case sen::cmd::kUiShowSettings:
 		case sen::cmd::kUiShowAbout:
 		case sen::cmd::kUiRequestQuit:
@@ -847,6 +848,7 @@ DeskbarView::_BuildMenu()
 
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));
 	menu->AddItem(new BMenuItem((BString("Check & Repair") << ellipsis).String(), new BMessage(sen::cmd::kUiShowCheck)));
+	menu->AddItem(new BMenuItem((BString("Send server log") << ellipsis).String(), new BMessage(sen::cmd::kUiSendLog)));
 	menu->AddItem(new BMenuItem((BString("Settings") << ellipsis).String(), new BMessage(sen::cmd::kUiShowSettings)));
 	menu->AddSeparatorItem();
 	menu->AddItem(new BMenuItem("Restart SEN Server", new BMessage(sen::cmd::kUiRequestRestart)));

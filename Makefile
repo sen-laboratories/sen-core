@@ -21,6 +21,7 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/migrations/Migrations.cpp \
 	src/server/Cli.cpp \
 	src/server/Enrichment.cpp \
+	src/server/ProblemReport.cpp \
 	src/plugins/PluginChannels.cpp \
 	src/deskbar/DeskbarView.cpp \
 	src/graph/GraphData.cpp \

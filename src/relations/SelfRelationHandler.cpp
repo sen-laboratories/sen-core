@@ -6,6 +6,7 @@
 #include "../server/Dump.h"
 #include <cassert>
 #include <cctype>
+#include <strings.h>
 #include <string>
 #include <vector>
 
@@ -247,6 +248,11 @@ status_t RelationHandler::GetSelfRelationsOfType (const BMessage* message, BMess
 }
 
 namespace {
+
+/** what the signature of every SEN plugin starts with */
+const char* const kPluginSignaturePrefix = "application/x-vnd.sen-plugin.";
+/** the entry of a list that names a work (Dublin Core): what tells the works of one list apart */
+const char* const kCitationProperty = "dcterms:bibliographicCitation";
 
 /** the longest that the server waits for a navigator plugin to resolve a relation (it may ask a web service, twice): then the relation is shown as not found, and the server is free again */
 const bigtime_t kResolveLimit = 90 * 1000000LL;
@@ -935,10 +941,12 @@ status_t RelationHandler::ResolveDynamicRelationsWithPlugin(const entry_ref* sou
 }
 
 
-void RelationHandler::GetLibrariesFor(const char* relationType, BMessage* libraries)
+void RelationHandler::GetLibrariesFor(const char* relationType, BMessage* libraries, const BMessage* knownConfig)
 {
     BMessage config;
-    if (fConfig == NULL || GetRelationConfig(relationType, &config) != B_OK)
+    if (knownConfig != NULL)
+        config = *knownConfig;
+    if (fConfig == NULL || (knownConfig == NULL && GetRelationConfig(relationType, &config) != B_OK))
         return;
     BMessage settings;
     fConfig->GetConfig(&settings);
@@ -1018,10 +1026,13 @@ void RelationHandler::RemoveStaleSets(const entry_ref& source, const char* relat
 status_t RelationHandler::AskPluginToMaterialise(const entry_ref& sourceRef, const char* relationType, const BMessage& config, const BMessage& items,
                                                  const entry_ref* destination, BMessage* pluginReply, BString* pluginSig)
 {
-    // the plugin of the relation: the one that is its preferred application (the extractor of a contained relation)
+    // the plugin of the relation: the one that is its preferred application (the extractor of a contained relation), unless the items name who makes them
     BMimeType type(relationType);
     char signature[B_MIME_TYPE_LENGTH];
-    if (type.InitCheck() != B_OK || type.GetPreferredApp(signature) != B_OK) {
+    const char* maker = config.GetString(sen::conf::kMaterialiseBy, "");
+    if (maker[0] != '\0') {
+        strlcpy(signature, maker, sizeof(signature));
+    } else if (type.InitCheck() != B_OK || type.GetPreferredApp(signature) != B_OK) {
         spdlog::warn("no plugin makes the entities of the relation type {}", relationType);
         return B_NAME_NOT_FOUND;
     }
@@ -1041,7 +1052,7 @@ status_t RelationHandler::AskPluginToMaterialise(const entry_ref& sourceRef, con
     request.AddRef("refs", &sourceRef);
     request.AddString(sen::key::kRelationType, relationType);
     BMessage libraries;
-    GetLibrariesFor(relationType, &libraries);
+    GetLibrariesFor(relationType, &libraries, &config);
     // what is dropped in a folder is made there: the folder is the Library of the entity type for this request
     if (destination != NULL) {
         const char* entityType = config.GetString(sen::conf::kMaterialiseAs, "");
@@ -1084,8 +1095,18 @@ status_t RelationHandler::MaterialiseItems(const BMessage* message, BMessage* re
     status_t result = GetRelationConfig(relationType.String(), &config);
     if (result != B_OK)
         return result;
-    if (!config.HasString(sen::conf::kMaterialiseAs))
-        return B_NOT_SUPPORTED;
+    if (!config.HasString(sen::conf::kMaterialiseAs)) {
+        // a type that many plugins use (Contains) does not say it: the items do, what they stand for and which plugin makes it (the works of a bibliography)
+        BMessage first;
+        if (message->FindMessage(sen::key::kRelationProperties, &first) != B_OK)
+            return B_NOT_SUPPORTED;
+        const char* entityType = first.GetString(sen::conf::kMaterialiseAs, "");
+        const char* maker = first.GetString(sen::conf::kMaterialiseBy, "");
+        if (strncmp(entityType, "entity/", 7) != 0 || strncasecmp(maker, kPluginSignaturePrefix, strlen(kPluginSignaturePrefix)) != 0)
+            return B_NOT_SUPPORTED;
+        config.AddString(sen::conf::kMaterialiseAs, entityType);
+        config.AddString(sen::conf::kMaterialiseBy, maker);
+    }
 
     // the pending items of a lazy relation (a work that a paper cites): the entity is made and the item becomes a relation to it (MaterialisePending)
     if (config.GetBool(sen::conf::kLazy, false)) {
@@ -1139,6 +1160,21 @@ status_t RelationHandler::MaterialiseItems(const BMessage* message, BMessage* re
             properties.RemoveName(sen::key::kTargetId);
             properties.RemoveName(sen::onto::core::attr::kRelProvenance);
             properties.AddString(sen::onto::core::attr::kRelProvenance, pluginSig);
+            // an item with a kind of its own ("lists") keeps it, and what tells it from the other items of that kind
+            BMessage requested;
+            for (int32 i = 0; items.FindMessage(sensei::key::kItems, i, &requested) == B_OK; i++) {
+                if (strcmp(requested.GetString(sen::key::kItemId, ""), target.GetString(sen::key::kItemId, "")) != 0)
+                    continue;
+                BMessage kinds;
+                const char* kind = requested.GetString(sen::attr::kRelationKind, "");
+                if (!properties.HasString(sen::attr::kRelationKind) && containsConfig.FindMessage(sen::conf::kKindLabels, &kinds) == B_OK && kinds.HasString(kind)) {
+                    properties.AddString(sen::attr::kRelationKind, kind);
+                    const char* citation = requested.GetString(kCitationProperty, "");
+                    if (citation[0] != '\0')
+                        properties.AddString(kCitationProperty, citation);
+                }
+                break;
+            }
             // (the kind of the relation is its label, as for the items of the extractor: "contains"; the entity has the inverse one, "contained in")
             BMessage containsLabel;
             if (!properties.HasString(sen::attr::kRelationKind) && containsConfig.FindMessage(sen::conf::kRelation, &containsLabel) == B_OK
