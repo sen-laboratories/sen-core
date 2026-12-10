@@ -8,6 +8,7 @@
 #include <Window.h>
 
 #include "Worker.h"
+#include "../stats/SenStats.h"
 
 class BButton;
 class BOutlineListView;
@@ -18,7 +19,8 @@ namespace ui {
 
 /**
  * The window of the Check & Repair item of the Deskbar menu: the consistency check (what the command line does with --check): duplicate SEN:IDs, files
- * of types that are not installed, volumes without an index, damaged indices. A problem is a line, with the files that it is about below it. The check is run by a
+ * of types that are not installed, volumes without an index, damaged indices. The list is a log of what is done, a line as each step is done, also when all is in
+ * order, with a symbol for how it turned out (in order, warning, error); the outcome ends it, a problem with the files that it is about below it. The check is run by a
  * worker (Worker.h). "Repair" (enabled when indices are damaged) asks the server to make them again with sen::cmd::kRepairIndices, the message that
  * the command line and the script repair-sen-indices.sh send, then checks again.
  */
@@ -30,8 +32,11 @@ public:
 	virtual void	MessageReceived(BMessage* message);
 
 private:
-	void			_Check();
+	/** @param keepLog  the log is continued (the check after a repair), not started again */
+	void			_Check(bool keepLog = false);
 	void			_Repair();
+	/** Adds a line; one below a step, or one with a result, has room for its symbol. */
+	void			_Log(int32 level, const BString& line, bool bold = false, stats::Mark mark = stats::Mark::kNone);
 	void			_Fill(BMessage* result);
 	void			_Clear();
 

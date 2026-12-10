@@ -9,6 +9,8 @@
 #include <InterfaceDefs.h>
 #include <View.h>
 
+#include <math.h>
+
 namespace sen {
 namespace ui {
 
@@ -19,8 +21,19 @@ StatItem::StatItem(uint32 level, const BString& text, const BString& detail, con
 	fDetail(detail),
 	fNumber(number),
 	fBold(bold),
+	fHasSymbolColumn(false),
+	fSymbolColor(),
 	fBaseline(0)
 {
+}
+
+
+void
+StatItem::SetSymbol(const char* symbol, rgb_color color)
+{
+	fHasSymbolColumn = true;
+	fSymbol = symbol;
+	fSymbolColor = color;
 }
 
 
@@ -78,8 +91,16 @@ StatItem::DrawItem(BView* owner, BRect frame, bool complete)
 			shown.SetTo("");
 		owner->DrawString(shown.String(), BPoint(x, y));
 	}
+	float left = frame.left + 4;
+	if (fHasSymbolColumn) {
+		if (!fSymbol.IsEmpty()) {
+			owner->SetHighColor(fSymbolColor);
+			owner->DrawString(fSymbol.String(), BPoint(left, y));
+		}
+		left += ceilf(font.Size() * 1.5f);
+	}
 	owner->SetHighColor(text);
-	owner->DrawString(fText.String(), BPoint(frame.left + 4, y));
+	owner->DrawString(fText.String(), BPoint(left, y));
 }
 
 void

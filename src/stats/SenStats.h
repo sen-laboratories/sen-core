@@ -114,10 +114,14 @@ std::vector<TypeGroup> GatherTypes(std::vector<BString>* notes);
 
 // ---- check
 
+/** How a line of the check turned out (the window shows it as a symbol before the line); None: the line only says what was done. */
+enum class Mark { kNone, kOk, kWarning, kError };
+
 /** One kind of problem with what it affects. */
 struct Finding {
 	BString					summary;
 	std::vector<BString>	details;
+	Mark					mark = Mark::kWarning;	///< kError: the check or SEN's queries are broken by it, not only the data
 };
 
 struct CheckResult {
@@ -134,8 +138,11 @@ struct CheckResult {
  * attribute, or stops at an entry of a deleted file: CheckIndices), SEN:IDs that more than one file carries, files with a SEN:ID whose
  * type is not installed (a broken or missing ontology), and references to deleted files (deleted with another program than Akita, or while the server did not run:
  * Akita removes the references of a file when it is deleted for good; files in the Trash still count as there, their relations stay until it is emptied).
+ *
+ * @param progress  called with what the check does, a line as each step is done, also when all is in order (from the thread that checks; may be empty).
+ *                  Level 0 is a step (a volume, what is looked for across the volumes), level 1 what was found in it, with how it turned out.
  */
-CheckResult RunCheck();
+CheckResult RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>& progress = nullptr);
 
 }	// namespace stats
 }	// namespace sen

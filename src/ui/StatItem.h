@@ -20,6 +20,9 @@ public:
 	StatItem(uint32 level, const BString& text, const BString& detail = BString(), const BString& number = BString(),
 		bool bold = false);
 
+	/** Keeps room for a symbol before the text, so that the lines of a list line up, and draws @p symbol (UTF-8, may be empty) there in @p color. */
+	void			SetSymbol(const char* symbol, rgb_color color);
+
 	virtual void	DrawItem(BView* owner, BRect frame, bool complete = false);
 	virtual void	Update(BView* owner, const BFont* font);
 
@@ -28,6 +31,9 @@ private:
 	BString			fDetail;
 	BString			fNumber;
 	bool			fBold;
+	bool			fHasSymbolColumn;
+	BString			fSymbol;
+	rgb_color		fSymbolColor;
 	float			fBaseline;
 };
 

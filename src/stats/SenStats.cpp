@@ -435,8 +435,12 @@ GatherTypes(std::vector<BString>* notes)
 // ---- check
 
 CheckResult
-RunCheck()
+RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>& progress)
 {
+	const auto say = [&progress](int32 level, const BString& line, Mark mark = Mark::kNone) {
+		if (progress)
+			progress(level, line, mark);
+	};
 	CheckResult result;
 	result.objects = 0;
 	result.damagedIndices = 0;
@@ -453,16 +457,54 @@ RunCheck()
 	std::map<std::string, std::pair<int32, BString> > referenced;
 	bool complete = true;		// (a volume that is not looked at, or an index that is damaged, would make files that are there look gone)
 
+	// the indices themselves: a query that does not find what is there is worse than an error (the relations of the missing files are invisible)
+	const auto checkIndices = [&](const Volume& volume) {
+		Finding finding;
+		const std::vector<IndexState> states = CheckIndices(volume);
+		if (states.empty())
+			say(1, "No indices of SEN", Mark::kWarning);
+		for (const IndexState& state : states) {
+			BString line("Index ");
+			line << state.attribute << ": ";
+			if (!state.Damaged()) {
+				if (state.compared)
+					line << Plural(state.expected, "file", "files") << ", in order";
+				else
+					line << "not compared with the files";
+				say(1, line, state.compared ? Mark::kOk : Mark::kNone);
+				continue;
+			}
+			say(1, line << "DAMAGED", Mark::kError);
+			result.damagedIndices++;
+			// (the files are found through the index of SEN:ID: when it does not find all of them, files that are there look gone. Entries of files that do not have the attribute
+			// any more, and the other indices, do not matter: the references are read from the attributes of the files that are found)
+			if (state.attribute == sen::attr::kId && (state.missing > 0 || state.unreadable > 0))
+				complete = false;
+			finding.details.push_back(state.Describe());
+		}
+		if (!finding.details.empty()) {
+			finding.summary << Plural((int32)finding.details.size(), "index", "indices") << " of SEN on volume " << volume.name
+				<< " damaged: relations can be missing (Check & Repair makes them again)";
+			finding.mark = Mark::kError;
+			result.findings.push_back(finding);
+		}
+	};
+
 	for (const Volume& volume : volumes) {
+		say(0, BString("Checking volume ") << volume.name << B_UTF8_ELLIPSIS);
 		if (!volume.HasIndex(sen::attr::kId)) {
 			complete = false;
 			Finding finding;
 			finding.summary << "Volume " << volume.name << " has no index for " << sen::attr::kId
 				<< " (SEN cannot find files by their ID there; run create-sen-indices.sh)";
+			finding.mark = Mark::kError;
 			result.findings.push_back(finding);
+			say(1, BString("No index for ") << sen::attr::kId << ": its SEN objects cannot be found", Mark::kError);
+			checkIndices(volume);
 			continue;
 		}
 
+		const int32 objectsBefore = result.objects;
 		bool ok = QueryVolume(volume, (BString(sen::attr::kId) << "==*").String(), [&](const entry_ref& ref) {
 			BNode node(&ref);
 			BString id;
@@ -498,29 +540,15 @@ RunCheck()
 			complete = false;
 			Finding finding;
 			finding.summary << "The query for " << sen::attr::kId << " failed on volume " << volume.name;
+			finding.mark = Mark::kError;
 			result.findings.push_back(finding);
-		}
+			say(1, "The SEN objects could not all be read", Mark::kError);
+		} else
+			say(1, Plural(result.objects - objectsBefore, "SEN object", "SEN objects") << " read");
+		checkIndices(volume);
 	}
 
-	// the indices themselves: a query that does not find what is there is worse than an error (the relations of the missing files are invisible)
-	for (const Volume& volume : volumes) {
-		Finding finding;
-		for (const IndexState& state : CheckIndices(volume)) {
-			if (!state.Damaged())
-				continue;
-			result.damagedIndices++;
-			// (the files are found through the index of SEN:ID: when it does not find all of them, files that are there look gone. Entries of files that do not have the attribute
-			// any more, and the other indices, do not matter: the references are read from the attributes of the files that are found)
-			if (state.attribute == sen::attr::kId && (state.missing > 0 || state.unreadable > 0))
-				complete = false;
-			finding.details.push_back(state.Describe());
-		}
-		if (!finding.details.empty()) {
-			finding.summary << Plural((int32)finding.details.size(), "index", "indices") << " of SEN on volume " << volume.name
-				<< " damaged: relations can be missing (Check & Repair makes them again)";
-			result.findings.push_back(finding);
-		}
-	}
+	say(0, "Checking references, IDs and types" B_UTF8_ELLIPSIS);
 
 	// references to files that are gone (only when all SEN objects were found: a volume that was not looked at, or an index of SEN:ID that is damaged, hides files that are there)
 	if (complete) {
@@ -541,18 +569,34 @@ RunCheck()
 				<< " (they were deleted with another program, or while SEN did not run): Check & Repair removes the references";
 			result.findings.push_back(finding);
 		}
-	}
+		int32 references = 0;
+		for (const auto& entry : referenced)
+			references += entry.second.first;
+		BString line = Plural(references, "reference", "references");
+		line << " between files, ";
+		if (result.danglingReferences == 0)
+			line << "none to a deleted file";
+		else
+			line << result.danglingReferences << " to deleted files";
+		say(1, line, result.danglingReferences == 0 ? Mark::kOk : Mark::kWarning);
+	} else
+		say(1, "References to deleted files: not checked, as not all files could be found", Mark::kWarning);
 
 	// duplicates: the ID must be unique (copies that were not detected)
+	int32 duplicates = 0;
 	for (const auto& entry : idToPaths) {
 		if (entry.second.size() < 2)
 			continue;
+		duplicates++;
 		Finding finding;
 		finding.summary << "SEN:ID " << entry.first.c_str() << " carried by " << (int)entry.second.size() << " files (copies made while SEN did not run: which one is the original is for you to say, "
 			"remove the SEN attributes of the copy)";
 		finding.details = entry.second;
 		result.findings.push_back(finding);
 	}
+
+	say(1, duplicates == 0 ? BString("Every SEN:ID belongs to one file only")
+		: Plural(duplicates, "SEN:ID is", "SEN:IDs are") << " carried by more than one file", duplicates == 0 ? Mark::kOk : Mark::kWarning);
 
 	// a type that is not installed any more: the ontology is not (completely) installed
 	for (const auto& entry : missingCounts) {
@@ -566,6 +610,10 @@ RunCheck()
 		}
 		result.findings.push_back(finding);
 	}
+	if (missingCounts.empty())
+		say(1, Plural((int32)installedCache.size(), "type", "types") << " in use, all installed", Mark::kOk);
+	else
+		say(1, Plural((int32)missingCounts.size(), "type in use is", "types in use are") << " not installed", Mark::kWarning);
 
 	return result;
 }

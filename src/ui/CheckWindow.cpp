@@ -6,15 +6,17 @@
 #include "CheckWindow.h"
 
 #include "StatItem.h"
-#include "../stats/SenStats.h"
 
 #include <Button.h>
 #include <LayoutBuilder.h>
 #include <OutlineListView.h>
 #include <ScrollView.h>
+#include <StringList.h>
 #include <StringView.h>
 
 #include <sen/Sen.h>
+
+#include <spdlog/spdlog.h>
 
 #include <vector>
 
@@ -26,6 +28,7 @@ static const uint32 kChecked = 'CWcd';
 static const uint32 kActivate = 'CWac';
 static const uint32 kRepair = 'CWrp';
 static const uint32 kRepaired = 'CWrr';
+static const uint32 kStep = 'CWst';
 
 
 CheckWindow::CheckWindow()
@@ -38,7 +41,7 @@ CheckWindow::CheckWindow()
 {
 	fList = new BOutlineListView("list", B_SINGLE_SELECTION_LIST);
 	BScrollView* scroll = new BScrollView("scroll", fList, 0, false, true);
-	scroll->SetExplicitMinSize(BSize(560, 260));
+	scroll->SetExplicitMinSize(BSize(560, 340));
 	fStatus = new BStringView("status", "");
 	fCheck = new BButton("check", "Check again", new BMessage(kRunCheck));
 	fRepair = new BButton("repair", "Repair", new BMessage(kRepair));
@@ -76,6 +79,12 @@ CheckWindow::MessageReceived(BMessage* message)
 		case kChecked:
 			_Fill(message);
 			break;
+		case kStep:
+		{
+			const int32 level = message->GetInt32("level", 0);
+			_Log(level, message->GetString("line", ""), level == 0, (stats::Mark)message->GetInt32("mark", (int32)stats::Mark::kNone));
+			break;
+		}
 		case kRepair:
 			_Repair();
 			break;
@@ -89,8 +98,18 @@ CheckWindow::MessageReceived(BMessage* message)
 					<< stats::Plural(message->GetInt32(sen::key::kDanglingRemoved, 0), "reference", "references") << " to deleted files removed. ";
 			else
 				fRepairNote << "The repair did not succeed: " << message->GetString(sen::key::kDetail, strerror(status)) << " ";
+			// what the server did, line by line, and the check that follows below it
+			BStringList lines;
+			BString(message->GetString(sen::key::kDetail, "")).Split("\n", true, lines);
+			for (int32 index = 0; index < lines.CountStrings(); index++)
+				_Log(1, lines.StringAt(index));
+			if (status == B_OK)
+				_Log(1, stats::Plural(message->GetInt32(sen::key::kDanglingRemoved, 0), "reference", "references") << " to deleted files removed", false,
+					stats::Mark::kOk);
+			else
+				_Log(1, "The repair did not succeed", false, stats::Mark::kError);
 			fRepairing = false;
-			_Check();
+			_Check(true);
 			break;
 		}
 		case kActivate:
@@ -102,11 +121,18 @@ CheckWindow::MessageReceived(BMessage* message)
 }
 
 
-/** what the worker does: the check (the queries over all volumes), the result goes to the window as a pointer */
+/** what the worker does: the check (the queries over all volumes), each step is sent to the window as it is done, then the result as a pointer */
 static BMessage*
-Check()
+Check(const BMessenger& window)
 {
-	stats::CheckResult* result = new stats::CheckResult(stats::RunCheck());
+	stats::CheckResult* result = new stats::CheckResult(stats::RunCheck([&window](int32 level, const BString& line, stats::Mark mark) {
+		spdlog::info("check: {}", line.String());
+		BMessage step(kStep);
+		step.AddInt32("level", level);
+		step.AddString("line", line);
+		step.AddInt32("mark", (int32)mark);
+		window.SendMessage(&step);
+	}));
 
 	BMessage* done = new BMessage(kChecked);
 	done->AddPointer("result", result);
@@ -145,6 +171,7 @@ CheckWindow::_Repair()
 	fCheck->SetEnabled(false);
 	fRepair->SetEnabled(false);
 	fStatus->SetText("Repairing" B_UTF8_ELLIPSIS);
+	_Log(0, "Repairing the indices of SEN" B_UTF8_ELLIPSIS, true);
 	if (fWorker->Post(Repair, BMessenger(this)) != B_OK) {
 		fRepairing = false;
 		fCheck->SetEnabled(true);
@@ -153,7 +180,7 @@ CheckWindow::_Repair()
 
 
 void
-CheckWindow::_Check()
+CheckWindow::_Check(bool keepLog)
 {
 	if (fChecking)
 		return;
@@ -161,10 +188,12 @@ CheckWindow::_Check()
 	fCheck->SetEnabled(false);
 	fRepair->SetEnabled(false);
 	fStatus->SetText("Checking" B_UTF8_ELLIPSIS);
-	_Clear();
+	if (!keepLog)
+		_Clear();
 
 	// (the result of a window that is gone is freed here)
-	status_t result = fWorker->Post(Check, BMessenger(this), [](BMessage* message) {
+	const BMessenger window(this);
+	status_t result = fWorker->Post([window]() { return Check(window); }, window, [](BMessage* message) {
 		stats::CheckResult* checked = NULL;
 		if (message->FindPointer("result", (void**)&checked) == B_OK)
 			delete checked;
@@ -189,19 +218,55 @@ CheckWindow::_Clear()
 
 
 void
+CheckWindow::_Log(int32 level, const BString& line, bool bold, stats::Mark mark)
+{
+	StatItem* item = new StatItem(level, line, BString(), BString(), bold);
+	switch (mark) {
+		case stats::Mark::kOk:
+			item->SetSymbol("\xe2\x9c\x94", (rgb_color){76, 175, 80, 255});		// check mark, light green
+			break;
+		case stats::Mark::kWarning:
+			item->SetSymbol("\xe2\x9a\xa0", (rgb_color){230, 145, 0, 255});		// warning sign, orange
+			break;
+		case stats::Mark::kError:
+			item->SetSymbol("\xe2\x9c\x96", (rgb_color){211, 47, 47, 255});		// cross, red
+			break;
+		case stats::Mark::kNone:
+			if (level > 0)
+				item->SetSymbol("", rgb_color());
+			break;
+	}
+	fList->AddItem(item);
+	// (the newest line stays in view)
+	const BRect frame = fList->ItemFrame(fList->CountItems() - 1);
+	if (frame.bottom > fList->Bounds().bottom)
+		fList->ScrollTo(0, frame.bottom - fList->Bounds().Height());
+}
+
+
+void
 CheckWindow::_Fill(BMessage* message)
 {
 	stats::CheckResult* result = NULL;
 	if (message->FindPointer("result", (void**)&result) != B_OK || result == NULL)
 		return;
 
-	_Clear();
-	for (const stats::Finding& finding : result->findings) {
-		fList->AddItem(new StatItem(0, finding.summary, BString(), BString(), true));
-		for (const BString& detail : finding.details)
-			fList->AddItem(new StatItem(1, detail));
+	// the outcome ends the log, below what was done
+	if (result->findings.empty())
+		_Log(0, "No problems found", true, stats::Mark::kOk);
+	else {
+		stats::Mark worst = stats::Mark::kWarning;
+		for (const stats::Finding& finding : result->findings) {
+			if (finding.mark == stats::Mark::kError)
+				worst = stats::Mark::kError;
+		}
+		_Log(0, stats::Plural((int32)result->findings.size(), "problem", "problems") << " found", true, worst);
+		for (const stats::Finding& finding : result->findings) {
+			_Log(1, finding.summary, true, finding.mark);
+			for (const BString& detail : finding.details)
+				_Log(2, detail);
+		}
 	}
-	ExpandAllItems(fList);
 
 	BString status(fRepairNote);
 	fRepairNote = "";
