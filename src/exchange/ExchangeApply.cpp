@@ -31,6 +31,7 @@
 #include <map>
 
 #include <sen/Sen.h>
+#include <sen/SenSha256.h>
 
 #include <spdlog/spdlog.h>
 
@@ -142,6 +143,31 @@ AddToMessage(BMessage* message, const Property& property)
 	}
 }
 
+/**
+ * Copies the bytes of a file of the content folder into a new file and checks their SHA-256 on the way: bytes that are not the ones the export names are damaged.
+ * @return B_OK, B_BAD_DATA (not the bytes of the hash), or the error of reading or writing
+ */
+status_t
+CopyContent(const std::string& blobPath, const std::string& hex, BFile* target)
+{
+	BFile source(blobPath.c_str(), B_READ_ONLY);
+	if (source.InitCheck() != B_OK)
+		return source.InitCheck();
+	sen::hash::Sha256 hasher;
+	std::vector<char> buffer(256 * 1024);
+	for (;;) {
+		const ssize_t got = source.Read(buffer.data(), buffer.size());
+		if (got < 0)
+			return static_cast<status_t>(got);
+		if (got == 0)
+			break;
+		if (target->Write(buffer.data(), got) != got)
+			return B_IO_ERROR;
+		hasher.Update(buffer.data(), got);
+	}
+	return hasher.Finish() == hex ? B_OK : B_BAD_DATA;
+}
+
 /** a name for a file: no slash, not empty, not longer than a name can be */
 std::string
 FileNameOf(const exchange::Entity& entity)
@@ -178,7 +204,8 @@ AddMissing(BNode& node, const exchange::Entity& entity)
 
 
 status_t
-Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& dataset, const std::string& context, Applied* applied, const Progress& progress)
+Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& dataset, const std::string& context, const std::string& contentFolder, Applied* applied,
+	const Progress& progress)
 {
 	BMessage settings;
 	status_t result = config->GetConfig(&settings);
@@ -217,7 +244,20 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 			applied->merged++;
 			continue;
 		}
-		if (!entityType) {
+		// the bytes of the file, if the export brings them and the folder has them
+		std::string blobPath;
+		std::string hex;
+		if (!contentFolder.empty()) {
+			hex = HexOfContentIri(entity.content);
+			if (!hex.empty()) {
+				blobPath = contentFolder + "/" + hex;
+				if (!BEntry(blobPath.c_str()).Exists()) {
+					applied->contentMissing++;
+					blobPath.clear();
+				}
+			}
+		}
+		if (!entityType && blobPath.empty()) {
 			applied->skipped++;
 			continue;
 		}
@@ -233,8 +273,15 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 					applied->notes.push_back("no folder in the Library for " + entity.mimeType);
 				continue;
 			}
-		} else {
+		} else if (StartsWith(entity.mimeType, "classification/")) {
 			if (config->GetClassificationDir(context.c_str(), entity.mimeType.c_str(), &folderRef, true) != B_OK || folder.SetTo(&folderRef) != B_OK) {
+				applied->skipped++;
+				continue;
+			}
+		} else {
+			// a document (a PDF): the Library of the context itself, the folders it was in are not part of the export
+			std::string used;
+			if (library::Resolve(settings, context.c_str(), NULL, true, &folder, &used) != B_OK) {
 				applied->skipped++;
 				continue;
 			}
@@ -274,6 +321,18 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 			if (applied->notes.size() < 5)
 				applied->notes.push_back("could not make " + base + ": " + strerror(made));
 			continue;
+		}
+		if (!blobPath.empty()) {
+			const status_t copied = CopyContent(blobPath, hex, &file);
+			if (copied != B_OK) {
+				file.Unset();
+				BEntry(&directory, name.c_str()).Remove();
+				applied->skipped++;
+				if (applied->notes.size() < 5)
+					applied->notes.push_back(std::string("the bytes of ") + base + (copied == B_BAD_DATA ? " are damaged" : " could not be copied") + ", left out");
+				continue;
+			}
+			applied->contentRestored++;
 		}
 		BNodeInfo(&file).SetType(entity.mimeType.c_str());
 		Value id;
@@ -319,6 +378,9 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 	}
 	spdlog::info("import into {}: {} created, {} merged, {} skipped, {} relations ({} known, {} left)", context, applied->created, applied->merged, applied->skipped,
 		applied->relations, applied->relationsKnown, applied->relationsLeft);
+	spdlog::info("import: {} files with their content, {} without it in the folder", applied->contentRestored, applied->contentMissing);
+	for (const std::string& note : applied->notes)
+		spdlog::info("import: {}", note);
 	return B_OK;
 }
 

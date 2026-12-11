@@ -10,6 +10,7 @@
 #include "../relations/RelationHandler.h"
 
 #include <Directory.h>
+#include <File.h>
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Message.h>
@@ -29,6 +30,7 @@
 
 #include <sen/Sen.h>
 #include <sen/SenId.h>
+#include <sen/SenSha256.h>
 
 #include <spdlog/spdlog.h>
 
@@ -168,6 +170,7 @@ IsLeftOut(const char* name)
 struct Reader {
 	RelationHandler*	relations;
 	Collected*			collected;
+	std::string			contentFolder;		///< where the bytes of the files are copied to; empty: not at all
 	std::set<std::string> ids;
 	std::vector<Relation> found;
 
@@ -224,7 +227,68 @@ struct Reader {
 				continue;
 			entity.attributes.push_back(property);
 		}
+		if (!contentFolder.empty() && node.IsFile())
+			CopyContent(ref, &entity);
 		collected->dataset.entities.push_back(entity);
+	}
+
+	/**
+	 * Copies the bytes of a file into the content folder under the name of their SHA-256 (the same bytes are there once) and says so in the entity. A file without bytes has no
+	 * content; a file that cannot be read or copied is counted, and its entity stays in the export without bytes.
+	 */
+	void
+	CopyContent(const entry_ref& ref, exchange::Entity* entity)
+	{
+		BFile source(&ref, B_READ_ONLY);
+		off_t size = 0;
+		if (source.InitCheck() != B_OK || source.GetSize(&size) != B_OK || size <= 0)
+			return;
+
+		BDirectory folder(contentFolder.c_str());
+		BFile temporary;
+		const std::string temporaryName = ".incoming-" + entity->id;
+		if (folder.InitCheck() != B_OK || folder.CreateFile(temporaryName.c_str(), &temporary, false) != B_OK) {
+			collected->contentFailed++;
+			return;
+		}
+		sen::hash::Sha256 hasher;
+		std::vector<char> buffer(256 * 1024);
+		off_t copied = 0;
+		bool fine = true;
+		while (copied < size) {
+			const ssize_t got = source.Read(buffer.data(), buffer.size());
+			if (got <= 0) {
+				fine = got == 0 && copied == size;
+				break;
+			}
+			if (temporary.Write(buffer.data(), got) != got) {
+				fine = false;
+				break;
+			}
+			hasher.Update(buffer.data(), got);
+			copied += got;
+		}
+		temporary.Unset();
+		BEntry temporaryEntry(&folder, temporaryName.c_str());
+		if (!fine || copied != size) {
+			temporaryEntry.Remove();
+			collected->contentFailed++;
+			spdlog::warn("export: could not copy the bytes of {}", ref.name);
+			return;
+		}
+		const std::string hex = hasher.Finish();
+		BEntry existing(&folder, hex.c_str());
+		if (existing.Exists())
+			temporaryEntry.Remove();		// (the same bytes of another file)
+		else if (temporaryEntry.Rename(hex.c_str()) != B_OK) {
+			temporaryEntry.Remove();
+			collected->contentFailed++;
+			return;
+		}
+		entity->content = ContentIri(hex);
+		entity->contentSize = size;
+		collected->contentFiles++;
+		collected->contentBytes += size;
 	}
 
 	static bool
@@ -379,7 +443,8 @@ Walk(BDirectory& directory, const std::set<std::string>& leaveOut, Reader* reade
 
 
 status_t
-Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, Collected* collected, const Progress& progress)
+Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder, Collected* collected,
+	const Progress& progress)
 {
 	BMessage settings;
 	status_t result = config->GetConfig(&settings);
@@ -389,6 +454,12 @@ Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<
 	Reader reader;
 	reader.relations = relations;
 	reader.collected = collected;
+	if (!contentFolder.empty()) {
+		result = create_directory(contentFolder.c_str(), 0755);
+		if (result != B_OK && result != B_FILE_EXISTS)
+			return result;
+		reader.contentFolder = contentFolder;
+	}
 	bool canceled = false;
 
 	// where the Library of each context is: the Library of the default context holds the folders of the others, which are not its own
@@ -456,9 +527,51 @@ Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<
 		collected->dataset.relations.push_back(relation);
 	}
 	DescribeDataset(&collected->dataset);
-	spdlog::info("export: {} entities, {} relations ({} outside, {} pending, {} message attributes left out)", collected->dataset.entities.size(),
-		collected->dataset.relations.size(), collected->relationsOutside, collected->pendingItems, collected->messageAttributes);
+	spdlog::info("export: {} entities, {} relations ({} outside, {} pending, {} message attributes left out), {} files with their bytes ({} bytes, {} failed)",
+		collected->dataset.entities.size(), collected->dataset.relations.size(), collected->relationsOutside, collected->pendingItems, collected->messageAttributes,
+		collected->contentFiles, (long long)collected->contentBytes, collected->contentFailed);
 	return B_OK;
+}
+
+
+std::string
+ContentFolderOf(const std::string& exportFile)
+{
+	return exportFile + ".files";
+}
+
+
+std::string
+ContentIri(const std::string& hex)
+{
+	return "urn:sha256:" + hex;
+}
+
+
+std::string
+HexOfContentIri(const std::string& iri)
+{
+	static const std::string prefix = "urn:sha256:";
+	if (iri.compare(0, prefix.size(), prefix) != 0 || iri.size() != prefix.size() + 64)
+		return std::string();
+	const std::string hex = iri.substr(prefix.size());
+	for (char c : hex) {
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+			return std::string();
+	}
+	return hex;
+}
+
+
+size_t
+CountContent(const Dataset& dataset)
+{
+	size_t count = 0;
+	for (const Entity& entity : dataset.entities) {
+		if (!HexOfContentIri(entity.content).empty())
+			count++;
+	}
+	return count;
 }
 
 }	// namespace exchange

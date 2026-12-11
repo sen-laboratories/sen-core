@@ -6,6 +6,7 @@
 #include "ExchangeWindows.h"
 
 #include <Button.h>
+#include <CheckBox.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
@@ -64,6 +65,20 @@ std::string
 Plural(int32 count, const char* one, const char* many)
 {
 	return std::to_string(count) + " " + (count == 1 ? one : many);
+}
+
+/** a size as people read it: 12.3 MB */
+std::string
+SizeText(int64 bytes)
+{
+	char text[32];
+	if (bytes >= 1024LL * 1024 * 1024)
+		snprintf(text, sizeof(text), "%.1f GB", bytes / (1024.0 * 1024 * 1024));
+	else if (bytes >= 1024LL * 1024)
+		snprintf(text, sizeof(text), "%.1f MB", bytes / (1024.0 * 1024));
+	else
+		snprintf(text, sizeof(text), "%.0f KB", bytes / 1024.0 < 1 && bytes > 0 ? 1.0 : bytes / 1024.0);
+	return text;
 }
 
 /** the text of the file, all of it */
@@ -200,6 +215,9 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 	fPath = new BTextControl("path", NULL, "", new BMessage(kFieldChanged));
 	fPath->SetModificationMessage(new BMessage(kFieldChanged));
 	fBrowse = new BButton("browse", "Browse" B_UTF8_ELLIPSIS, new BMessage(kBrowseFile));
+	fContent = new BCheckBox("content", "Include the content of the files", new BMessage(kOptionChanged));
+	fContent->SetToolTip("The files themselves (PDFs, images...) are copied into a folder beside the export file, named like it with \".files\" added. "
+		"Without them, the export has what SEN knows about the files: their attributes and relations.");
 	fStatus = new BStringView("status", "");
 	fCancel = new BButton("cancel", "Cancel", new BMessage(kCancelJob));
 	fExport = new BButton("export", "Export", new BMessage(kGo));
@@ -222,6 +240,10 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fPath)
 			.Add(fBrowse)
+		.End()
+		.AddGroup(B_HORIZONTAL, 0)
+			.AddStrut(indent)
+			.Add(fContent)
 		.End()
 		.Add(fStatus)
 		.AddGroup(B_HORIZONTAL)
@@ -262,6 +284,7 @@ ExportWindow::_Update()
 	fSelectedOption->SetEnabled(!fBusy);
 	fPath->SetEnabled(!fBusy);
 	fBrowse->SetEnabled(!fBusy);
+	fContent->SetEnabled(!fBusy);
 	const bool what = !selected || !fList->Chosen().empty();
 	fExport->SetEnabled(!fBusy && what && strlen(fPath->Text()) > 0);
 	fCancel->SetLabel(fBusy ? "Stop" : "Cancel");
@@ -296,6 +319,8 @@ ExportWindow::_Export()
 		return;
 
 	const std::string path = fPath->Text();
+	// (the bytes of the files go into a folder beside the file, named by the file)
+	const std::string contentFolder = fContent->Value() == B_CONTROL_ON ? exchange::ContentFolderOf(path) : std::string();
 	fBusy = true;
 	fCancelRequested->store(false);
 	fStatus->SetText("Reading" B_UTF8_ELLIPSIS);
@@ -305,7 +330,7 @@ ExportWindow::_Export()
 	RelationHandler* relations = fRelations;
 	SenConfigHandler* config = fConfig;
 	const std::shared_ptr<std::atomic<bool> > cancel = fCancelRequested;
-	fWorker->Post([me, relations, config, contexts, path, cancel]() -> BMessage* {
+	fWorker->Post([me, relations, config, contexts, path, contentFolder, cancel]() -> BMessage* {
 		exchange::Collected collected;
 		std::string title;
 		for (const std::string& context : contexts)
@@ -318,7 +343,7 @@ ExportWindow::_Export()
 			me.SendMessage(&message);
 			return !cancel->load();
 		};
-		status_t status = exchange::Collect(relations, config, contexts, &collected, progress);
+		status_t status = exchange::Collect(relations, config, contexts, contentFolder, &collected, progress);
 		if (status == B_OK) {
 			const std::string text = rdf::WriteNQuads(exchange::ToQuads(collected.dataset));
 			BFile file(path.c_str(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
@@ -336,6 +361,9 @@ ExportWindow::_Export()
 		done->AddInt32("pending", collected.pendingItems);
 		done->AddInt32("messages", collected.messageAttributes);
 		done->AddInt32("contexts", collected.contexts);
+		done->AddInt32("files", collected.contentFiles);
+		done->AddInt64("bytes", collected.contentBytes);
+		done->AddInt32("failed", collected.contentFailed);
 		return done;
 	}, me);
 }
@@ -392,6 +420,10 @@ ExportWindow::MessageReceived(BMessage* message)
 					<< Plural(message->GetInt32("relations", 0), "relation", "relations").c_str() << ".";
 				if (message->GetInt32("outside", 0) > 0)
 					text << " " << Plural(message->GetInt32("outside", 0), "relation", "relations").c_str() << " to objects that are not part of the export left out.";
+				if (message->GetInt32("files", 0) > 0)
+					text << " " << Plural(message->GetInt32("files", 0), "file", "files").c_str() << " with their content (" << SizeText(message->GetInt64("bytes", 0)).c_str() << ").";
+				if (message->GetInt32("failed", 0) > 0)
+					text << " The content of " << Plural(message->GetInt32("failed", 0), "file", "files").c_str() << " could not be copied.";
 			}
 			fStatus->SetText(text.String());
 			_Update();
@@ -437,6 +469,10 @@ ImportWindow::ImportWindow(SenConfigHandler* config, RelationHandler* relations)
 	fNewName = new BTextControl("newname", NULL, "", new BMessage(kFieldChanged));
 	fNewName->SetModificationMessage(new BMessage(kFieldChanged));
 
+	fContent = new BCheckBox("content", "Restore the content of the files", new BMessage(kOptionChanged));
+	fContent->SetValue(B_CONTROL_ON);
+	fContent->Hide();	// (shown when the file brings the content of files, see _Update)
+
 	fOntologies = new StatusLine("ontologies");
 	fInstall = new BButton("install", "Install" B_UTF8_ELLIPSIS, new BMessage(kInstall));
 	fOntologies->Hide();
@@ -469,6 +505,7 @@ ImportWindow::ImportWindow(SenConfigHandler* config, RelationHandler* relations)
 				.Add(fNewName)
 			.End()
 		.End()
+		.Add(fContent)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fOntologies)
 			.AddGlue()
@@ -526,6 +563,24 @@ ImportWindow::_Update()
 	}
 	fImport->SetEnabled(!fBusy && fDataset && where);
 	fCancel->SetLabel(fBusy ? "Stop" : "Cancel");
+
+	// the content of files: only when the file says it has some, and the folder with the bytes is beside it
+	const size_t files = fDataset ? exchange::CountContent(*fDataset) : 0;
+	if (files == 0) {
+		if (!fContent->IsHidden())
+			fContent->Hide();
+	} else {
+		BString label;
+		const bool there = BEntry(exchange::ContentFolderOf(fPath->Text()).c_str()).Exists();
+		if (there)
+			label << "Restore the content of the files (" << static_cast<int32>(files) << ")";
+		else
+			label << "The content of " << static_cast<int32>(files) << " files is not beside the file (" << BPath(fPath->Text()).Leaf() << ".files)";
+		fContent->SetLabel(label.String());
+		fContent->SetEnabled(!fBusy && there);
+		if (fContent->IsHidden())
+			fContent->Show();
+	}
 }
 
 
@@ -665,6 +720,8 @@ ImportWindow::_Import()
 		context = name.String();
 	}
 
+	// the bytes of the files, if the file has them and the user wants them (asked before the window is busy: a busy window has the box disabled)
+	const std::string contentFolder = !fContent->IsHidden() && fContent->IsEnabled() && fContent->Value() == B_CONTROL_ON ? exchange::ContentFolderOf(fPath->Text()) : std::string();
 	fBusy = true;
 	fCancelRequested->store(false);
 	fStatus->SetText("Importing" B_UTF8_ELLIPSIS);
@@ -675,7 +732,7 @@ ImportWindow::_Import()
 	SenConfigHandler* config = fConfig;
 	const std::shared_ptr<std::atomic<bool> > cancel = fCancelRequested;
 	const std::shared_ptr<exchange::Dataset> dataset = fDataset;
-	fWorker->Post([me, relations, config, dataset, context, cancel]() -> BMessage* {
+	fWorker->Post([me, relations, config, dataset, context, contentFolder, cancel]() -> BMessage* {
 		const exchange::Progress progress = [me, cancel](const std::string& what) {
 			BMessage message(kProgress);
 			message.AddString("what", what.c_str());
@@ -683,7 +740,7 @@ ImportWindow::_Import()
 			return !cancel->load();
 		};
 		exchange::Applied applied;
-		const status_t status = exchange::Apply(relations, config, *dataset, context, &applied, progress);
+		const status_t status = exchange::Apply(relations, config, *dataset, context, contentFolder, &applied, progress);
 		BMessage* done = new BMessage(kDone);
 		done->AddInt32("status", status);
 		done->AddInt32("created", applied.created);
@@ -692,6 +749,8 @@ ImportWindow::_Import()
 		done->AddInt32("relations", applied.relations);
 		done->AddInt32("known", applied.relationsKnown);
 		done->AddInt32("left", applied.relationsLeft);
+		done->AddInt32("restored", applied.contentRestored);
+		done->AddInt32("missing", applied.contentMissing);
 		done->AddString("context", context.c_str());
 		for (const std::string& note : applied.notes)
 			done->AddString("note", note.c_str());
@@ -733,6 +792,7 @@ ImportWindow::MessageReceived(BMessage* message)
 				_CheckOntologies();
 			} else {
 				fDataset.reset(dataset);
+				fContent->SetValue(B_CONTROL_ON);
 				BString text;
 				text << Plural(static_cast<int32>(dataset->entities.size()), "object", "objects").c_str() << " and "
 					<< Plural(static_cast<int32>(dataset->relations.size()), "relation", "relations").c_str() << " in the file.";
@@ -782,6 +842,10 @@ ImportWindow::MessageReceived(BMessage* message)
 				if (message->GetInt32("merged", 0) > 0)
 					text << ", " << message->GetInt32("merged", 0) << " there already";
 				text << ", " << Plural(message->GetInt32("relations", 0), "relation", "relations").c_str();
+				if (message->GetInt32("restored", 0) > 0)
+					text << ", " << Plural(message->GetInt32("restored", 0), "file", "files").c_str() << " with their content";
+				if (message->GetInt32("missing", 0) > 0)
+					text << ", " << Plural(message->GetInt32("missing", 0), "file", "files").c_str() << " without their content in the folder";
 				if (message->GetInt32("skipped", 0) > 0)
 					text << ". " << message->GetInt32("skipped", 0) << " files not made (their data is in the file, the files are not)";
 				text << ".";

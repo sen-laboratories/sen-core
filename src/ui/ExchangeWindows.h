@@ -20,6 +20,7 @@
 class BButton;
 class BView;
 class BFilePanel;
+class BCheckBox;
 class BRadioButton;
 class BStringView;
 class BTextControl;
@@ -77,6 +78,7 @@ private:
 	ContextList*		fList;
 	BTextControl*		fPath;
 	BButton*			fBrowse;
+	BCheckBox*			fContent;			///< the bytes of the files go with the export (into a folder beside the file)
 	BButton*			fCancel;
 	BButton*			fExport;
 	BStringView*		fStatus;
@@ -120,6 +122,7 @@ private:
 	BRadioButton*		fNewOption;
 	ContextList*		fList;
 	BTextControl*		fNewName;
+	BCheckBox*			fContent;			///< the files are made with their bytes, if the export brought them (shown only then)
 	BButton*			fCancel;
 	BButton*			fImport;
 	BStringView*		fStatus;
