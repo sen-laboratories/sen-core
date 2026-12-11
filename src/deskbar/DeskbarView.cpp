@@ -185,6 +185,8 @@ DeskbarView::IsServerCommand(uint32 command)
 	switch (command) {
 		case sen::cmd::kUiShowInfo:
 		case sen::cmd::kUiShowCheck:
+		case sen::cmd::kUiShowExport:
+		case sen::cmd::kUiShowImport:
 		case sen::cmd::kUiSendLog:
 		case sen::cmd::kUiShowSettings:
 		case sen::cmd::kUiShowAbout:
@@ -844,6 +846,8 @@ DeskbarView::_BuildMenu()
 	_AddOntologyMenu(menu);
 	BString ellipsis(B_UTF8_ELLIPSIS);
 	menu->AddItem(new BMenuItem((BString("Graph") << ellipsis).String(), new BMessage(sen::cmd::kUiOpenGraph)));
+	menu->AddItem(new BMenuItem((BString("Import") << ellipsis).String(), new BMessage(sen::cmd::kUiShowImport)));
+	menu->AddItem(new BMenuItem((BString("Export") << ellipsis).String(), new BMessage(sen::cmd::kUiShowExport)));
 	menu->AddSeparatorItem();
 
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));

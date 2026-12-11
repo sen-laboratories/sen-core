@@ -450,6 +450,29 @@ status_t RelationHandler::AddRelation(const BMessage* message, BMessage* reply)
 // remove
 //
 
+status_t RelationHandler::StoreImportedRelation(const entry_ref& source, const char* targetId, const char* relationType, const BMessage& properties, bool* created)
+{
+    *created = false;
+    sen::AttrSnapshot tx;
+    BMessage forward;
+    status_t status = ReadRelationMessage(source, relationType, &forward);
+    BString relationId;
+    if (status == B_OK)
+        status = sen::relation::AddSet(&forward, targetId, properties, &relationId);
+    if (status == B_NAME_IN_USE)
+        return B_OK;
+    if (status == B_OK)
+        status = StoreRelationMessage(source, relationType, forward, &tx);
+    if (status == B_OK)
+        status = ChangeTargetList(source, relationType, targetId, true, &tx);
+    if (status != B_OK) {
+        tx.Restore();
+        return status;
+    }
+    *created = true;
+    return B_OK;
+}
+
 status_t RelationHandler::GetTargetIdParameter(const BMessage* message, BString* targetId)
 {
     // the target is given by its entry_ref, or by its ID if it is gone (a relation to a target that does not exist any more)

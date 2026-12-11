@@ -1,0 +1,324 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+
+#include "Exchange.h"
+
+#include "../config/Library.h"
+#include "../config/SenConfigHandler.h"
+#include "../relations/RelationHandler.h"
+
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
+#include <FindDirectory.h>
+#include <Message.h>
+#include <Node.h>
+#include <NodeInfo.h>
+#include <Path.h>
+#include <String.h>
+#include <TypeConstants.h>
+#include <fs_attr.h>
+
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include <algorithm>
+#include <map>
+
+#include <sen/Sen.h>
+
+#include <spdlog/spdlog.h>
+
+namespace sen {
+namespace exchange {
+
+namespace {
+
+bool
+StartsWith(const std::string& text, const char* start)
+{
+	return text.compare(0, strlen(start), start) == 0;
+}
+
+/** writes a value as the attribute of a node; a message is no attribute */
+status_t
+WriteValue(BNode& node, const std::string& name, const Value& value)
+{
+	switch (value.type) {
+		case Value::kInteger:
+		{
+			const long long number = atoll(value.text.c_str());
+			if (number >= INT_MIN && number <= INT_MAX) {
+				const int32 small = static_cast<int32>(number);
+				return node.WriteAttr(name.c_str(), B_INT32_TYPE, 0, &small, sizeof(small)) == sizeof(small) ? B_OK : B_ERROR;
+			}
+			const int64 big = number;
+			return node.WriteAttr(name.c_str(), B_INT64_TYPE, 0, &big, sizeof(big)) == sizeof(big) ? B_OK : B_ERROR;
+		}
+		case Value::kReal:
+		{
+			const double number = atof(value.text.c_str());
+			return node.WriteAttr(name.c_str(), B_DOUBLE_TYPE, 0, &number, sizeof(number)) == sizeof(number) ? B_OK : B_ERROR;
+		}
+		case Value::kBool:
+		{
+			const bool flag = value.text == "true" || value.text == "1";
+			return node.WriteAttr(name.c_str(), B_BOOL_TYPE, 0, &flag, sizeof(flag)) == sizeof(flag) ? B_OK : B_ERROR;
+		}
+		case Value::kTime:
+		{
+			int64_t seconds;
+			if (!IsoToTime(value.text, &seconds))
+				return B_BAD_VALUE;
+			const time_t when = static_cast<time_t>(seconds);
+			return node.WriteAttr(name.c_str(), B_TIME_TYPE, 0, &when, sizeof(when)) == sizeof(when) ? B_OK : B_ERROR;
+		}
+		case Value::kString:
+			return node.WriteAttr(name.c_str(), B_STRING_TYPE, 0, value.text.c_str(), value.text.size() + 1) == static_cast<ssize_t>(value.text.size() + 1) ? B_OK : B_ERROR;
+		default:
+			return B_BAD_VALUE;
+	}
+}
+
+void
+AddToMessage(BMessage* message, const Property& property)
+{
+	const Value& value = property.value;
+	const char* name = property.name.c_str();
+	switch (value.type) {
+		case Value::kInteger:
+		{
+			const long long number = atoll(value.text.c_str());
+			if (number >= INT_MIN && number <= INT_MAX)
+				message->AddInt32(name, static_cast<int32>(number));
+			else
+				message->AddInt64(name, static_cast<int64>(number));
+			break;
+		}
+		case Value::kReal:
+			message->AddDouble(name, atof(value.text.c_str()));
+			break;
+		case Value::kBool:
+			message->AddBool(name, value.text == "true" || value.text == "1");
+			break;
+		case Value::kTime:
+		{
+			int64_t seconds;
+			if (IsoToTime(value.text, &seconds)) {
+				const time_t when = static_cast<time_t>(seconds);
+				message->AddData(name, B_TIME_TYPE, &when, sizeof(when));
+			}
+			break;
+		}
+		case Value::kGroup:
+		{
+			BMessage nested;
+			for (const Property& child : value.group)
+				AddToMessage(&nested, child);
+			message->AddMessage(name, &nested);
+			break;
+		}
+		default:
+			message->AddString(name, value.text.c_str());
+	}
+}
+
+/** a name for a file: no slash, not empty, not longer than a name can be */
+std::string
+FileNameOf(const exchange::Entity& entity)
+{
+	std::string name = entity.fileName;
+	for (char& c : name) {
+		if (c == '/' || c == '\0')
+			c = '-';
+	}
+	if (name.empty() || name == "." || name == "..")
+		name = entity.id;
+	if (name.size() > B_FILE_NAME_LENGTH - 8)
+		name.resize(B_FILE_NAME_LENGTH - 8);
+	return name;
+}
+
+/** adds what a file lacks (never changes what it has) */
+void
+AddMissing(BNode& node, const exchange::Entity& entity)
+{
+	for (const Property& attribute : entity.attributes) {
+		attr_info info;
+		if (node.GetAttrInfo(attribute.name.c_str(), &info) != B_OK)
+			WriteValue(node, attribute.name, attribute.value);
+	}
+	if (!entity.semanticType.empty()) {
+		attr_info info;
+		if (node.GetAttrInfo(sen::attr::kType, &info) != B_OK)
+			node.WriteAttr(sen::attr::kType, B_MIME_STRING_TYPE, 0, entity.semanticType.c_str(), entity.semanticType.size() + 1);
+	}
+}
+
+}	// namespace
+
+
+status_t
+Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& dataset, const std::string& context, Applied* applied, const Progress& progress)
+{
+	BMessage settings;
+	status_t result = config->GetConfig(&settings);
+	if (result != B_OK)
+		return result;
+
+	// the context is made if there is none
+	{
+		BPath path;
+		if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("sen") != B_OK || path.Append(sen::config::kContextsDir) != B_OK
+				|| path.Append(context.c_str()) != B_OK)
+			return B_ERROR;
+		if (!BEntry(path.Path()).Exists()) {
+			result = config->CreateContext(context.c_str());
+			if (result != B_OK)
+				return result;
+			// (the settings know the new context now)
+			config->GetConfig(&settings);
+		}
+	}
+
+	std::map<std::string, entry_ref> files;		// by SEN:ID: what is here now
+	int32 done = 0;
+	for (const exchange::Entity& entity : dataset.entities) {
+		if (progress && done++ % 20 == 0 && !progress("Importing " + std::to_string(done) + " of " + std::to_string(dataset.entities.size())))
+			return B_CANCELED;
+
+		const bool entityType = StartsWith(entity.mimeType, "entity/") || StartsWith(entity.mimeType, "classification/");
+		entry_ref existing;
+		if (relations->QueryForUniqueSenId(entity.id.c_str(), &existing, true) == B_OK) {
+			BNode node(&existing);
+			if (node.InitCheck() == B_OK)
+				AddMissing(node, entity);
+			files[entity.id] = existing;
+			applied->merged++;
+			continue;
+		}
+		if (!entityType) {
+			applied->skipped++;
+			continue;
+		}
+
+		// where it goes: an entity into the folder of its type in the Library of the context, a classification into the classifications of the context
+		entry_ref folderRef;
+		BPath folder;
+		if (StartsWith(entity.mimeType, "entity/")) {
+			std::string used;
+			if (library::Resolve(settings, context.c_str(), entity.mimeType.c_str(), true, &folder, &used) != B_OK) {
+				applied->skipped++;
+				if (applied->notes.size() < 5)
+					applied->notes.push_back("no folder in the Library for " + entity.mimeType);
+				continue;
+			}
+		} else {
+			if (config->GetClassificationDir(context.c_str(), entity.mimeType.c_str(), &folderRef, true) != B_OK || folder.SetTo(&folderRef) != B_OK) {
+				applied->skipped++;
+				continue;
+			}
+		}
+		BDirectory directory(folder.Path());
+		if (directory.InitCheck() != B_OK) {
+			applied->skipped++;
+			continue;
+		}
+
+		const std::string base = FileNameOf(entity);
+		BFile file;
+		std::string name = base;
+		status_t made = B_FILE_EXISTS;
+		for (int number = 2; made == B_FILE_EXISTS && number < 1000; number++) {
+			made = directory.CreateFile(name.c_str(), &file, true);
+			if (made == B_FILE_EXISTS)
+				name = base + " (" + std::to_string(number) + ")";
+		}
+		if (made != B_OK) {
+			applied->skipped++;
+			if (applied->notes.size() < 5)
+				applied->notes.push_back("could not make " + base + ": " + strerror(made));
+			continue;
+		}
+		BNodeInfo(&file).SetType(entity.mimeType.c_str());
+		Value id;
+		id.text = entity.id;
+		WriteValue(file, sen::attr::kId, id);
+		AddMissing(file, entity);
+		file.Unset();
+
+		BEntry entry(&directory, name.c_str());
+		entry_ref created;
+		if (entry.GetRef(&created) == B_OK) {
+			files[entity.id] = created;
+			applied->created++;
+		}
+	}
+
+	// the relations, with the file that is their source
+	done = 0;
+	for (const exchange::Relation& relation : dataset.relations) {
+		if (progress && done++ % 50 == 0 && !progress("Relations " + std::to_string(done) + " of " + std::to_string(dataset.relations.size())))
+			return B_CANCELED;
+		auto source = files.find(relation.from);
+		if (source == files.end()) {
+			applied->relationsLeft++;
+			continue;
+		}
+		BMessage properties;
+		for (const Property& property : relation.properties)
+			AddToMessage(&properties, property);
+		bool created = false;
+		const status_t stored = relations->StoreImportedRelation(source->second, relation.to.c_str(), relation.type.c_str(), properties, &created);
+		if (stored != B_OK) {
+			applied->relationsLeft++;
+			if (applied->notes.size() < 5)
+				applied->notes.push_back("relation " + relation.type + " not stored: " + strerror(stored));
+		} else if (created) {
+			applied->relations++;
+		} else {
+			applied->relationsKnown++;
+		}
+	}
+	spdlog::info("import into {}: {} created, {} merged, {} skipped, {} relations ({} known, {} left)", context, applied->created, applied->merged, applied->skipped,
+		applied->relations, applied->relationsKnown, applied->relationsLeft);
+	return B_OK;
+}
+
+
+std::string
+SuggestContextName(const std::string& fileName, const Dataset* dataset)
+{
+	std::string name = dataset != nullptr ? dataset->title : std::string();
+	if (name.empty()) {
+		name = fileName;
+		const size_t dot = name.rfind('.');
+		if (dot != std::string::npos && dot > 0)
+			name.resize(dot);
+	}
+	for (char& c : name) {
+		if (c == '/' || c == ':' || c == '\0')
+			c = '-';
+	}
+	if (name.empty())
+		name = "Imported";
+
+	BPath settings;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &settings) != B_OK || settings.Append("sen") != B_OK || settings.Append(sen::config::kContextsDir) != B_OK)
+		return name;
+	std::string candidate = name;
+	for (int number = 2; number < 1000; number++) {
+		BPath path(settings);
+		if (path.Append(candidate.c_str()) != B_OK || !BEntry(path.Path()).Exists())
+			break;
+		candidate = name + " " + std::to_string(number);
+	}
+	return candidate;
+}
+
+}	// namespace exchange
+}	// namespace sen

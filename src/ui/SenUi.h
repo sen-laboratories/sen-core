@@ -44,6 +44,8 @@ private:
 	void			_Show(BMessenger* window, BWindow* (SenUi::*make)(), uint32 activate);
 	BWindow*		_MakeInfo();
 	BWindow*		_MakeCheck();
+	BWindow*		_MakeExport();
+	BWindow*		_MakeImport();
 	void			_ShowSettings();
 	BWindow*		_MakeAbout();
 	BWindow*		_MakeGraph();
@@ -73,6 +75,8 @@ private:
 	RelationHandler*	fRelations;
 	BMessenger			fInfo;
 	BMessenger			fCheck;
+	BMessenger			fExport;
+	BMessenger			fImport;
 	BMessenger			fAbout;
 	BMessenger			fGraph;
 	node_ref			fCurrentContext;

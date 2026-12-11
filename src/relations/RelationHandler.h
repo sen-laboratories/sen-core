@@ -33,6 +33,11 @@ public:
         void        SetConfig(SenConfigHandler* config) { fConfig = config; }
 
         status_t    AddRelation             (const BMessage* message, BMessage* reply);
+        /**
+         * Stores a relation as an export had it (see exchange/ExchangeApply.h): the set @p properties as it is, with the file @p source, and the target (by its id: the file need not be here) in
+         * its list. Nothing is written to the target, the export has the opposite direction as a relation of its own. @return B_OK, also if the set was there already (@p created tells)
+         */
+        status_t    StoreImportedRelation   (const entry_ref& source, const char* targetId, const char* relationType, const BMessage& properties, bool* created);
         status_t    GetCompatibleRelations  (const BMessage* message, BMessage* reply);
         status_t    GetCompatibleTargetTypes(const BString&  relationType, bool withConfigs, BMessage* reply);
         status_t    GetRelationsOfType      (const BMessage* message, BMessage* reply);

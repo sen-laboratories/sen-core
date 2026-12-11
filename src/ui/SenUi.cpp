@@ -7,6 +7,7 @@
 
 #include "AboutWindow.h"
 #include "CheckWindow.h"
+#include "ExchangeWindows.h"
 #include "GraphWindow.h"
 #include "InfoWindow.h"
 #include "QueryFiles.h"
@@ -74,6 +75,12 @@ SenUi::Handle(BMessage* message)
 			return true;
 		case sen::cmd::kUiShowCheck:
 			_Show(&fCheck, &SenUi::_MakeCheck, 'CWac');
+			return true;
+		case sen::cmd::kUiShowExport:
+			_Show(&fExport, &SenUi::_MakeExport, 'EXac');
+			return true;
+		case sen::cmd::kUiShowImport:
+			_Show(&fImport, &SenUi::_MakeImport, 'IMac');
 			return true;
 		case sen::cmd::kUiShowSettings:
 			_ShowSettings();
@@ -148,7 +155,7 @@ SenUi::Handle(BMessage* message)
 void
 SenUi::CloseWindows()
 {
-	BMessenger* windows[] = {&fInfo, &fCheck, &fAbout, &fGraph};
+	BMessenger* windows[] = {&fInfo, &fCheck, &fExport, &fImport, &fAbout, &fGraph};
 	for (BMessenger* window : windows) {
 		if (window->IsValid())
 			window->SendMessage(B_QUIT_REQUESTED);
@@ -176,6 +183,8 @@ SenUi::_Show(BMessenger* window, BWindow* (SenUi::*make)(), uint32 activate)
 
 BWindow* SenUi::_MakeInfo() { return new InfoWindow(); }
 BWindow* SenUi::_MakeCheck() { return new CheckWindow(); }
+BWindow* SenUi::_MakeExport() { return new ExportWindow(fConfig, fRelations); }
+BWindow* SenUi::_MakeImport() { return new ImportWindow(fConfig, fRelations); }
 /** The settings are shown by the application sen_settings, not by the server: a fault in a form cannot take the server down. It is a single launch application: a second request brings its window to the front. */
 void
 SenUi::_ShowSettings()

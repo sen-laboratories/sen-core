@@ -27,6 +27,10 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/graph/GraphData.cpp \
 	src/ui/AboutWindow.cpp \
 	src/ui/CheckWindow.cpp \
+	src/ui/ExchangeWindows.cpp \
+	src/exchange/ExchangeApply.cpp \
+	src/exchange/ExchangeCollect.cpp \
+	src/exchange/ExchangeMetadata.cpp \
 	src/ui/GraphWindow.cpp \
 	src/ui/FileTypesLink.cpp \
 	src/ui/InfoWindow.cpp \

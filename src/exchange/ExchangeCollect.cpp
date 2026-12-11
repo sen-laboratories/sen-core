@@ -1,0 +1,444 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+
+#include "Exchange.h"
+
+#include "../config/Library.h"
+#include "../config/SenConfigHandler.h"
+#include "../relations/RelationHandler.h"
+
+#include <Directory.h>
+#include <Entry.h>
+#include <FindDirectory.h>
+#include <Message.h>
+#include <Node.h>
+#include <NodeInfo.h>
+#include <Path.h>
+#include <String.h>
+#include <TypeConstants.h>
+#include <fs_attr.h>
+
+#include <stdio.h>
+#include <string.h>
+
+#include <algorithm>
+#include <set>
+#include <vector>
+
+#include <sen/Sen.h>
+#include <sen/SenId.h>
+
+#include <spdlog/spdlog.h>
+
+namespace sen {
+namespace exchange {
+
+namespace {
+
+/** what a field of a message is as a value; false if it is of a kind that is not exported (a reference to a file, raw data) */
+bool
+ValueOfField(const BMessage& message, const char* name, type_code type, int32 index, Value* value, int depth);
+
+void
+PropertiesOf(const BMessage& message, std::vector<Property>* out, int depth)
+{
+	char* name;
+	type_code type;
+	int32 count;
+	for (int32 i = 0; message.GetInfo(B_ANY_TYPE, i, &name, &type, &count) == B_OK; i++) {
+		for (int32 index = 0; index < count; index++) {
+			Property property;
+			property.name = name;
+			if (ValueOfField(message, name, type, index, &property.value, depth))
+				out->push_back(property);
+		}
+	}
+}
+
+bool
+ValueOfField(const BMessage& message, const char* name, type_code type, int32 index, Value* value, int depth)
+{
+	switch (type) {
+		case B_STRING_TYPE:
+		case B_MIME_STRING_TYPE:
+		{
+			const char* text;
+			if (message.FindString(name, index, &text) != B_OK)
+				return false;
+			value->type = Value::kString;
+			value->text = text;
+			return true;
+		}
+		case B_INT8_TYPE:
+		case B_INT16_TYPE:
+		case B_INT32_TYPE:
+		{
+			int32 number;
+			if (message.FindInt32(name, index, &number) != B_OK) {
+				const void* data;
+				ssize_t size;
+				if (message.FindData(name, type, index, &data, &size) != B_OK)
+					return false;
+				number = size == 1 ? *static_cast<const int8*>(data) : *static_cast<const int16*>(data);
+			}
+			value->type = Value::kInteger;
+			value->text = std::to_string(number);
+			return true;
+		}
+		case B_INT64_TYPE:
+		{
+			int64 number;
+			if (message.FindInt64(name, index, &number) != B_OK)
+				return false;
+			value->type = Value::kInteger;
+			value->text = std::to_string(number);
+			return true;
+		}
+		case B_BOOL_TYPE:
+		{
+			bool flag;
+			if (message.FindBool(name, index, &flag) != B_OK)
+				return false;
+			value->type = Value::kBool;
+			value->text = flag ? "true" : "false";
+			return true;
+		}
+		case B_FLOAT_TYPE:
+		{
+			float number;
+			if (message.FindFloat(name, index, &number) != B_OK)
+				return false;
+			value->type = Value::kReal;
+			char buffer[48];
+			snprintf(buffer, sizeof(buffer), "%.9g", number);
+			value->text = buffer;
+			return true;
+		}
+		case B_DOUBLE_TYPE:
+		{
+			double number;
+			if (message.FindDouble(name, index, &number) != B_OK)
+				return false;
+			value->type = Value::kReal;
+			char buffer[48];
+			snprintf(buffer, sizeof(buffer), "%.17g", number);
+			value->text = buffer;
+			return true;
+		}
+		case B_TIME_TYPE:
+		{
+			const void* data;
+			ssize_t size;
+			if (message.FindData(name, type, index, &data, &size) != B_OK || size != static_cast<ssize_t>(sizeof(time_t)))
+				return false;
+			value->type = Value::kTime;
+			value->text = TimeToIso(static_cast<int64_t>(*static_cast<const time_t*>(data)));
+			return true;
+		}
+		case B_MESSAGE_TYPE:
+		{
+			BMessage nested;
+			if (depth >= 6 || message.FindMessage(name, index, &nested) != B_OK)
+				return false;
+			value->type = Value::kGroup;
+			PropertiesOf(nested, &value->group, depth + 1);
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/** the attributes of a file that are not attributes of the entity: the identity and the relations (written as relations), the type (written as the type), what the file system keeps */
+bool
+IsLeftOut(const char* name)
+{
+	return strncmp(name, "BEOS:", 5) == 0 || strncmp(name, "SYS:", 4) == 0 || strncmp(name, "_trk/", 5) == 0 || strcmp(name, sen::attr::kType) == 0
+		|| strcmp(name, sen::attr::kId) == 0 || strncmp(name, sen::attr::kTo, strlen(sen::attr::kTo)) == 0
+		|| strncmp(name, sen::attr::kMeta, strlen(sen::attr::kMeta)) == 0 || strncmp(name, sen::attr::kRelationPrefix, strlen(sen::attr::kRelationPrefix)) == 0
+		|| strncmp(name, "Media:Thumbnail", 15) == 0 || strncmp(name, "be:", 3) == 0;
+}
+
+
+/** one entity of a file; the relations of it are read, too */
+struct Reader {
+	RelationHandler*	relations;
+	Collected*			collected;
+	std::set<std::string> ids;
+	std::vector<Relation> found;
+
+	void
+	ReadFile(const entry_ref& ref)
+	{
+		BNode node(&ref);
+		if (node.InitCheck() != B_OK)
+			return;
+		char id[sen::id::kLength];
+		BString text;
+		if (node.ReadAttrString(sen::attr::kId, &text) == B_OK && !text.IsEmpty())
+			strlcpy(id, text.String(), sizeof(id));
+		else if (relations->GetOrCreateId(&ref, id, true) != B_OK)
+			return;
+		if (!ids.insert(id).second)
+			return;		// (a copy of a file has the id of the other for a moment: the first is the entity)
+
+		exchange::Entity entity;
+		entity.id = id;
+		entity.fileName = ref.name;
+		char type[B_MIME_TYPE_LENGTH];
+		if (BNodeInfo(&node).GetType(type) == B_OK)
+			entity.mimeType = type;
+		BString semantic;
+		if (node.ReadAttrString(sen::attr::kType, &semantic) == B_OK)
+			entity.semanticType = semantic.String();
+
+		char name[B_ATTR_NAME_LENGTH];
+		node.RewindAttrs();
+		while (node.GetNextAttrName(name) == B_OK) {
+			attr_info info;
+			if (node.GetAttrInfo(name, &info) != B_OK)
+				continue;
+			if (strncmp(name, sen::attr::kRelationPrefix, strlen(sen::attr::kRelationPrefix)) == 0) {
+				if (info.type == B_MESSAGE_TYPE)
+					ReadRelations(node, id, name, info);
+				continue;
+			}
+			if (IsLeftOut(name))
+				continue;
+			if (info.type == B_MESSAGE_TYPE) {
+				collected->messageAttributes++;
+				continue;
+			}
+			Property property;
+			property.name = name;
+			if (!ReadAttribute(node, name, info, &property.value))
+				continue;
+			entity.attributes.push_back(property);
+		}
+		collected->dataset.entities.push_back(entity);
+	}
+
+	static bool
+	ReadAttribute(BNode& node, const char* name, const attr_info& info, Value* value)
+	{
+		if (info.size <= 0) {
+			// an empty string is a value, an empty anything else is none
+			value->type = Value::kString;
+			value->text.clear();
+			return info.type == B_STRING_TYPE;
+		}
+		if (info.size > 256 * 1024)
+			return false;
+		std::vector<char> buffer(info.size + 1, '\0');
+		if (node.ReadAttr(name, info.type, 0, buffer.data(), info.size) != info.size)
+			return false;
+		switch (info.type) {
+			case B_STRING_TYPE:
+			case B_MIME_STRING_TYPE:
+				value->type = Value::kString;
+				value->text = buffer.data();
+				return true;
+			case B_INT32_TYPE:
+				if (info.size != 4)
+					return false;
+				value->type = Value::kInteger;
+				value->text = std::to_string(*reinterpret_cast<int32*>(buffer.data()));
+				return true;
+			case B_INT64_TYPE:
+				if (info.size != 8)
+					return false;
+				value->type = Value::kInteger;
+				value->text = std::to_string(*reinterpret_cast<int64*>(buffer.data()));
+				return true;
+			case B_BOOL_TYPE:
+				value->type = Value::kBool;
+				value->text = buffer[0] != 0 ? "true" : "false";
+				return true;
+			case B_FLOAT_TYPE:
+			{
+				if (info.size != 4)
+					return false;
+				char text[48];
+				snprintf(text, sizeof(text), "%.9g", *reinterpret_cast<float*>(buffer.data()));
+				value->type = Value::kReal;
+				value->text = text;
+				return true;
+			}
+			case B_DOUBLE_TYPE:
+			{
+				if (info.size != 8)
+					return false;
+				char text[48];
+				snprintf(text, sizeof(text), "%.17g", *reinterpret_cast<double*>(buffer.data()));
+				value->type = Value::kReal;
+				value->text = text;
+				return true;
+			}
+			case B_TIME_TYPE:
+				if (info.size != static_cast<ssize_t>(sizeof(time_t)))
+					return false;
+				value->type = Value::kTime;
+				value->text = TimeToIso(static_cast<int64_t>(*reinterpret_cast<time_t*>(buffer.data())));
+				return true;
+		}
+		return false;		// (raw data, pictures: the thumbnail is made again, the rest is not exchanged)
+	}
+
+	/** `SEN:REL:<type>`: a field for each target (its id), each a set of properties */
+	void
+	ReadRelations(BNode& node, const char* from, const char* attribute, const attr_info& info)
+	{
+		if (info.size <= 0 || info.size > 4 * 1024 * 1024)
+			return;
+		std::vector<char> buffer(info.size);
+		BMessage targets;
+		if (node.ReadAttr(attribute, B_MESSAGE_TYPE, 0, buffer.data(), info.size) != info.size || targets.Unflatten(buffer.data()) != B_OK)
+			return;
+		const std::string type = std::string("relation/") + (attribute + strlen(sen::attr::kRelationPrefix));
+		char* target;
+		type_code code;
+		int32 count;
+		for (int32 i = 0; targets.GetInfo(B_MESSAGE_TYPE, i, &target, &code, &count) == B_OK; i++) {
+			for (int32 index = 0; index < count; index++) {
+				BMessage set;
+				if (targets.FindMessage(target, index, &set) != B_OK)
+					continue;
+				if (set.GetBool(sen::key::kPending, false)) {
+					collected->pendingItems++;
+					continue;
+				}
+				Relation relation;
+				relation.type = type;
+				relation.from = from;
+				relation.to = target;
+				relation.index = index;
+				PropertiesOf(set, &relation.properties, 0);
+				found.push_back(relation);
+			}
+		}
+	}
+};
+
+
+/** the files of a folder and below, but not the folders of the other contexts (the Library of the default context holds them) */
+void
+Walk(BDirectory& directory, const std::set<std::string>& leaveOut, Reader* reader, const Progress& progress, bool* canceled, int depth)
+{
+	if (depth > 12 || *canceled)
+		return;
+	entry_ref ref;
+	while (directory.GetNextRef(&ref) == B_OK) {
+		BEntry entry(&ref, false);
+		if (entry.InitCheck() != B_OK || entry.IsSymLink())
+			continue;
+		if (entry.IsDirectory()) {
+			if (ref.name[0] == '.')
+				continue;
+			BPath path(&ref);
+			if (leaveOut.count(path.Path()) != 0)
+				continue;
+			BDirectory below(&ref);
+			if (below.InitCheck() == B_OK)
+				Walk(below, leaveOut, reader, progress, canceled, depth + 1);
+		} else if (entry.IsFile()) {
+			reader->ReadFile(ref);
+			if (progress && reader->ids.size() % 25 == 0 && !progress(std::to_string(reader->ids.size()) + " objects read")) {
+				*canceled = true;
+				return;
+			}
+		}
+		if (*canceled)
+			return;
+	}
+}
+
+}	// namespace
+
+
+status_t
+Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, Collected* collected, const Progress& progress)
+{
+	BMessage settings;
+	status_t result = config->GetConfig(&settings);
+	if (result != B_OK)
+		return result;
+
+	Reader reader;
+	reader.relations = relations;
+	reader.collected = collected;
+	bool canceled = false;
+
+	// where the Library of each context is: the Library of the default context holds the folders of the others, which are not its own
+	std::vector<std::string> names;
+	{
+		BPath folder;
+		if (find_directory(B_USER_SETTINGS_DIRECTORY, &folder) == B_OK && folder.Append("sen") == B_OK && folder.Append(sen::config::kContextsDir) == B_OK) {
+			BDirectory directory(folder.Path());
+			entry_ref ref;
+			while (directory.GetNextRef(&ref) == B_OK) {
+				if (BEntry(&ref, true).IsDirectory())
+					names.push_back(ref.name);
+			}
+		}
+	}
+	std::map<std::string, std::string> roots;
+	for (const std::string& name : names) {
+		BPath path;
+		std::string used;
+		if (library::Resolve(settings, name.c_str(), NULL, false, &path, &used) == B_OK)
+			roots[name] = path.Path();
+	}
+
+	for (const std::string& context : contexts) {
+		if (canceled)
+			break;
+		auto root = roots.find(context);
+		if (root == roots.end()) {
+			spdlog::warn("export: no Library for the context {}", context);
+			continue;
+		}
+		collected->contexts++;
+		if (progress && !progress("Reading " + context)) {
+			canceled = true;
+			break;
+		}
+		std::set<std::string> leaveOut;
+		for (const auto& other : roots) {
+			if (other.first != context)
+				leaveOut.insert(other.second);
+		}
+		BDirectory library(root->second.c_str());
+		if (library.InitCheck() == B_OK)
+			Walk(library, leaveOut, &reader, progress, &canceled, 0);
+
+		// the classifications of the context (topics, labels, ...)
+		BPath classifications;
+		if (!canceled && find_directory(B_USER_SETTINGS_DIRECTORY, &classifications) == B_OK && classifications.Append("sen") == B_OK
+				&& classifications.Append(sen::config::kContextsDir) == B_OK && classifications.Append(context.c_str()) == B_OK
+				&& classifications.Append("classifications") == B_OK) {
+			BDirectory directory(classifications.Path());
+			if (directory.InitCheck() == B_OK)
+				Walk(directory, std::set<std::string>(), &reader, progress, &canceled, 0);
+		}
+	}
+	if (canceled)
+		return B_CANCELED;
+
+	// only the relations between what is in the export
+	for (const Relation& relation : reader.found) {
+		if (reader.ids.count(relation.to) == 0) {
+			collected->relationsOutside++;
+			continue;
+		}
+		collected->dataset.relations.push_back(relation);
+	}
+	DescribeDataset(&collected->dataset);
+	spdlog::info("export: {} entities, {} relations ({} outside, {} pending, {} message attributes left out)", collected->dataset.entities.size(),
+		collected->dataset.relations.size(), collected->relationsOutside, collected->pendingItems, collected->messageAttributes);
+	return B_OK;
+}
+
+}	// namespace exchange
+}	// namespace sen
