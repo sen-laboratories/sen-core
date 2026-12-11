@@ -37,6 +37,8 @@ namespace exchange {
 
 namespace {
 
+const char* const kAnnotations = "SEN:annotations";
+
 /** what a field of a message is as a value; false if it is of a kind that is not exported (a reference to a file, raw data) */
 bool
 ValueOfField(const BMessage& message, const char* name, type_code type, int32 index, Value* value, int depth);
@@ -207,17 +209,36 @@ struct Reader {
 			}
 			if (IsLeftOut(name))
 				continue;
-			if (info.type == B_MESSAGE_TYPE) {
-				collected->messageAttributes++;
-				continue;
-			}
 			Property property;
 			property.name = name;
+			if (info.type == B_MESSAGE_TYPE) {
+				// the annotations of the file are data of the user (W3C Web Annotation statements under the attribute); the other messages are the state of programs
+				if (strcmp(name, kAnnotations) != 0 || !ReadMessageAttribute(node, name, info, &property.value)) {
+					collected->messageAttributes++;
+					continue;
+				}
+				entity.attributes.push_back(property);
+				continue;
+			}
 			if (!ReadAttribute(node, name, info, &property.value))
 				continue;
 			entity.attributes.push_back(property);
 		}
 		collected->dataset.entities.push_back(entity);
+	}
+
+	static bool
+	ReadMessageAttribute(BNode& node, const char* name, const attr_info& info, Value* value)
+	{
+		if (info.size <= 0 || info.size > 16 * 1024 * 1024)
+			return false;
+		std::vector<char> buffer(info.size);
+		BMessage message;
+		if (node.ReadAttr(name, B_MESSAGE_TYPE, 0, buffer.data(), info.size) != info.size || message.Unflatten(buffer.data()) != B_OK)
+			return false;
+		value->type = Value::kGroup;
+		PropertiesOf(message, &value->group, 0);
+		return !value->group.empty();
 	}
 
 	static bool

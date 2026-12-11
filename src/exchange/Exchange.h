@@ -36,7 +36,7 @@ struct Collected {
 	int32								contexts = 0;
 	int32								relationsOutside = 0;	///< relations to something that is not in the export
 	int32								pendingItems = 0;		///< items of lazy relations that are no files yet (they are worked out again where the file is read)
-	int32								messageAttributes = 0;	///< attributes that are messages (annotations, state of programs): not exported yet
+	int32								messageAttributes = 0;	///< attributes that are messages and left out (the state of programs; the annotations are exported)
 };
 
 /**

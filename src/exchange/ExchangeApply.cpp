@@ -27,6 +27,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <vector>
 #include <map>
 
 #include <sen/Sen.h>
@@ -45,6 +46,8 @@ StartsWith(const std::string& text, const char* start)
 }
 
 /** writes a value as the attribute of a node; a message is no attribute */
+void AddToMessage(BMessage* message, const Property& property);
+
 status_t
 WriteValue(BNode& node, const std::string& name, const Value& value)
 {
@@ -79,6 +82,18 @@ WriteValue(BNode& node, const std::string& name, const Value& value)
 		}
 		case Value::kString:
 			return node.WriteAttr(name.c_str(), B_STRING_TYPE, 0, value.text.c_str(), value.text.size() + 1) == static_cast<ssize_t>(value.text.size() + 1) ? B_OK : B_ERROR;
+		case Value::kGroup:
+		{
+			// a message attribute (the annotations of the file)
+			BMessage message;
+			for (const Property& child : value.group)
+				AddToMessage(&message, child);
+			const ssize_t size = message.FlattenedSize();
+			std::vector<char> buffer(size);
+			if (size <= 0 || message.Flatten(buffer.data(), size) != B_OK)
+				return B_ERROR;
+			return node.WriteAttr(name.c_str(), B_MESSAGE_TYPE, 0, buffer.data(), size) == size ? B_OK : B_ERROR;
+		}
 		default:
 			return B_BAD_VALUE;
 	}
@@ -186,6 +201,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 	}
 
 	std::map<std::string, entry_ref> files;		// by SEN:ID: what is here now
+	std::map<std::string, std::string> renamed;	// the id that the file brings -> the id of the classification that is here with the same name (a topic is its name)
 	int32 done = 0;
 	for (const exchange::Entity& entity : dataset.entities) {
 		if (progress && done++ % 20 == 0 && !progress("Importing " + std::to_string(done) + " of " + std::to_string(dataset.entities.size())))
@@ -230,6 +246,21 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		}
 
 		const std::string base = FileNameOf(entity);
+		if (StartsWith(entity.mimeType, "classification/")) {
+			// a label or topic is its name: one that is here is the same, and what the file says about it goes to that one
+			BEntry same(&directory, base.c_str());
+			entry_ref sameRef;
+			char sameId[sen::id::kLength];
+			if (same.Exists() && same.GetRef(&sameRef) == B_OK && relations->GetOrCreateId(&sameRef, sameId, true) == B_OK) {
+				BNode node(&sameRef);
+				if (node.InitCheck() == B_OK)
+					AddMissing(node, entity);
+				files[entity.id] = sameRef;
+				renamed[entity.id] = sameId;
+				applied->merged++;
+				continue;
+			}
+		}
 		BFile file;
 		std::string name = base;
 		status_t made = B_FILE_EXISTS;
@@ -269,11 +300,13 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 			applied->relationsLeft++;
 			continue;
 		}
+		const auto target = renamed.find(relation.to);
+		const std::string targetId = target == renamed.end() ? relation.to : target->second;
 		BMessage properties;
 		for (const Property& property : relation.properties)
 			AddToMessage(&properties, property);
 		bool created = false;
-		const status_t stored = relations->StoreImportedRelation(source->second, relation.to.c_str(), relation.type.c_str(), properties, &created);
+		const status_t stored = relations->StoreImportedRelation(source->second, targetId.c_str(), relation.type.c_str(), properties, &created);
 		if (stored != B_OK) {
 			applied->relationsLeft++;
 			if (applied->notes.size() < 5)
