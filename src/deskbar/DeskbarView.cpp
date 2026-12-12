@@ -396,6 +396,9 @@ DeskbarView::_AddContextMenu(BMenu* menu)
 	BMenu* contexts = new BMenu("Context");
 	// (a new one first, with a line under it that sets it apart from the contexts that there are: the folder of the contexts opens with it made, and its name is edited)
 	contexts->AddItem(new BMenuItem("New" B_UTF8_ELLIPSIS, new BMessage(sen::cmd::kUiNewContext)));
+	// (Import and Export work on the contexts: below New)
+	contexts->AddItem(new BMenuItem("Import" B_UTF8_ELLIPSIS, new BMessage(sen::cmd::kUiShowImport)));
+	contexts->AddItem(new BMenuItem("Export" B_UTF8_ELLIPSIS, new BMessage(sen::cmd::kUiShowExport)));
 	contexts->AddSeparatorItem();
 	for (const std::string& name : names) {
 		BMessage* message = new BMessage(sen::cmd::kUiSetContext);
@@ -846,8 +849,6 @@ DeskbarView::_BuildMenu()
 	_AddOntologyMenu(menu);
 	BString ellipsis(B_UTF8_ELLIPSIS);
 	menu->AddItem(new BMenuItem((BString("Graph") << ellipsis).String(), new BMessage(sen::cmd::kUiOpenGraph)));
-	menu->AddItem(new BMenuItem((BString("Import") << ellipsis).String(), new BMessage(sen::cmd::kUiShowImport)));
-	menu->AddItem(new BMenuItem((BString("Export") << ellipsis).String(), new BMessage(sen::cmd::kUiShowExport)));
 	menu->AddSeparatorItem();
 
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));

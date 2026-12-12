@@ -592,6 +592,165 @@ status_t RelationHandler::RemoveRelationTx(const entry_ref& source, const char* 
     return status;
 }
 
+status_t RelationHandler::RemoveRelationsMadeBy(const entry_ref& source, const char* provenance, sen::AttrSnapshot* tx, int32* removed,
+                                                const std::set<std::string>* onlyTypes)
+{
+    if (provenance == NULL || provenance[0] == '\0')
+        return B_BAD_VALUE;
+
+    char sourceId[sen::id::kLength];
+    if (GetOrCreateId(&source, sourceId, false) != B_OK)
+        return B_OK;    // no ID: no relations, and nothing points to the file
+
+    status_t failure = B_OK;
+    // The sets of the relation `type` that `holder` has for the file with the ID `otherId` and that were made by the program, a set at a time (removing one writes the relations of the
+    // type again, and with several sets for a target each has an ID). A set that is read-only, or one that cannot be told from the others, stays. @return how many were removed
+    const auto removeSets = [&](const entry_ref& holder, const char* type, const char* otherId) -> int32 {
+        int32 count = 0;
+        if (onlyTypes != NULL && onlyTypes->count(type) == 0)
+            return 0;
+        for (int32 guard = 0; guard < 1000 && failure == B_OK; guard++) {
+            BMessage current;
+            if (ReadRelationMessage(holder, type, &current) != B_OK)
+                break;
+            const int32 sets = sen::relation::CountSets(current, otherId);
+            int32 found = -1;
+            BMessage set;
+            for (int32 index = 0; index < sets && found < 0; index++) {
+                if (current.FindMessage(otherId, index, &set) == B_OK
+                        && strcmp(set.GetString(sen::onto::core::attr::kRelProvenance, ""), provenance) == 0 && !IsReadOnly(set)) {
+                    found = index;
+                }
+            }
+            if (found < 0)
+                break;
+            current.FindMessage(otherId, found, &set);
+            const char* relationId = set.GetString(sen::key::kRelationId, "");
+            if (sets > 1 && relationId[0] == '\0') {
+                spdlog::warn("enrich: a relation '{}' of {} has no ID among several: it stays", type, holder.name);
+                break;
+            }
+            BString removedId;
+            const status_t status = RemoveRelationTx(holder, type, otherId, sets > 1 ? relationId : "", false, tx, &removedId);
+            if (status != B_OK) {
+                spdlog::warn("enrich: could not remove a relation '{}' of {} made by {}: {}", type, holder.name, provenance, strerror(status));
+                failure = status;
+                break;
+            }
+            count++;
+        }
+        return count;
+    };
+
+    std::set<std::string> types;    // (the types that lost a set at the file: a lazy one is worked out again when it is asked for)
+
+    // what the file has: for each target the sets that the program made, and at the target the same relation, which is the opposite direction (it may be out of step: gone at the file, there still)
+    BStringList names;
+    if (ReadRelationNames(&source, &names) == B_OK) {
+        for (int32 t = 0; t < names.CountStrings() && failure == B_OK; t++) {
+            const char* type = names.StringAt(t).String();
+            BMessage stored;
+            if (ReadRelationMessage(source, type, &stored) != B_OK)
+                continue;
+            for (const std::string& targetId : sen::relation::TargetIds(stored)) {
+                const int32 here = removeSets(source, type, targetId.c_str());
+                if (here > 0)
+                    types.insert(type);
+                *removed += here;
+                entry_ref target;
+                if (failure == B_OK && QueryForUniqueSenId(targetId.c_str(), &target, true) == B_OK && !(target == source))
+                    *removed += removeSets(target, type, sourceId);
+            }
+        }
+    }
+
+    // what other files have to the file (the authors of a paper keep the authorship when the opposite direction at the paper is gone)
+    if (failure == B_OK) {
+        BString predicate("(");
+        predicate << sen::idlist::ContainsPredicate(sen::attr::kTo, sourceId).c_str() << ")";
+        std::vector<entry_ref> holders;
+        std::set<std::string> seen;
+        if (sen::QueryAllVolumes(predicate.String(), &holders, NULL, true) == B_OK) {
+            for (const entry_ref& holder : holders) {
+                char holderId[sen::id::kLength];
+                if (holder == source || GetOrCreateId(&holder, holderId, false) != B_OK || !seen.insert(holderId).second || strcmp(holderId, sourceId) == 0)
+                    continue;
+                BStringList holderTypes;
+                ReadRelationNames(&holder, &holderTypes);
+                for (int32 t = 0; t < holderTypes.CountStrings() && failure == B_OK; t++) {
+                    const char* type = holderTypes.StringAt(t).String();
+                    const int32 there = removeSets(holder, type, sourceId);
+                    *removed += there;
+                    if (there > 0 && failure == B_OK)
+                        *removed += removeSets(source, type, holderId);
+                }
+            }
+        }
+    }
+
+    // a relation that is worked out when it is asked for (the citations of a paper) is marked as worked out: it is no more, so it is worked out again, with what the plugin knows now
+    for (const std::string& type : types) {
+        BMessage stored;
+        if (ReadRelationMessage(source, type.c_str(), &stored) == B_OK && stored.HasData(sen::key::kResolvedAt, B_TIME_TYPE)) {
+            stored.RemoveName(sen::key::kResolvedAt);
+            StoreRelationMessage(source, type.c_str(), stored, tx);
+        }
+    }
+    return failure;
+}
+
+int32 RelationHandler::CountRelationsMadeBy(const entry_ref& source, const char* provenance)
+{
+    BStringList types;
+    if (ReadRelationNames(&source, &types) != B_OK)
+        return 0;
+    int32 count = 0;
+    for (int32 t = 0; t < types.CountStrings(); t++) {
+        BMessage stored;
+        if (ReadRelationMessage(source, types.StringAt(t).String(), &stored) != B_OK)
+            continue;
+        for (const std::string& targetId : sen::relation::TargetIds(stored)) {
+            BMessage set;
+            for (int32 index = 0; stored.FindMessage(targetId.c_str(), index, &set) == B_OK; index++) {
+                if (strcmp(set.GetString(sen::onto::core::attr::kRelProvenance, ""), provenance) == 0)
+                    count++;
+            }
+        }
+    }
+    return count;
+}
+
+status_t RelationHandler::RemoveMadeBy(const BMessage* message, BMessage* reply)
+{
+    entry_ref source;
+    status_t status = GetMessageParameter(message, sen::key::kSourceRef, NULL, &source);
+    if (status != B_OK)
+        return status;
+
+    BString provenance(message->GetString(sen::onto::core::attr::kRelProvenance, ""));
+    if (provenance.IsEmpty())
+        provenance = SenderOf(message);
+    if (provenance.IsEmpty())
+        return B_BAD_VALUE;
+
+    std::set<std::string> types;
+    BString type;
+    for (int32 i = 0; message->FindString("types", i, &type) == B_OK; i++)
+        types.insert(type.String());
+
+    sen::AttrSnapshot tx;
+    int32 removed = 0;
+    status = RemoveRelationsMadeBy(source, provenance.String(), &tx, &removed, types.empty() ? NULL : &types);
+    if (status != B_OK) {
+        tx.Restore();
+        sen::reply::SetDetail(reply, (BString("failed to remove the relations of ") << source.name << " made by " << provenance << ": " << strerror(status)).String());
+        return status;
+    }
+    reply->what = sen::cmd::kReplyRelations;
+    reply->AddInt32(sen::key::kCount, removed);
+    return B_OK;
+}
+
 status_t RelationHandler::RemoveRelation(const BMessage* message, BMessage* reply)
 {
     entry_ref source;

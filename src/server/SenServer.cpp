@@ -896,6 +896,7 @@ void SenServer::MessageReceived(BMessage* message)
 		case sen::cmd::kRelationUpdate:
 		case sen::cmd::kRelationsRemoveAll:
 		case sen::cmd::kRelationsRemoveReferences:
+		case sen::cmd::kRelationsRemoveMadeBy:
 		case sen::cmd::kClassificationApplySticky: // fallthrough
         {
             relationHandler->MessageReceived(message);
@@ -905,7 +906,7 @@ void SenServer::MessageReceived(BMessage* message)
 		case sen::cmd::kEnrichRefs:
 		{
 			BString detail;
-			result = sen::enrich::Handle(*message, &detail);
+			result = sen::enrich::Handle(*message, &detail, relationHandler);
 			reply->AddString(sen::key::kDetail, detail);
 			break;
 		}

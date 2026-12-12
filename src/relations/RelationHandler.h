@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <set>
+#include <string>
 #include <Application.h>
 #include <File.h>
 #include <Message.h>
@@ -49,6 +51,18 @@ public:
         status_t    GetSelfRelationsOfType  (const BMessage* message, BMessage* reply);
         /** remove a relation (and its opposite direction), see RelationWrite.cpp */
         status_t    RemoveRelation          (const BMessage* message, BMessage* reply);
+        /**
+         * Removes the relations of a file that a program made (their provenance is its signature), with their opposite directions at the other files: what an enrichment made and is about to
+         * make again. What other programs or people made stays, and so do relations that are read-only. @p tx keeps the old state, so that it can be put back (Restore()).
+         * @param removed gets the number of relations removed added to it
+         * @param onlyTypes the relation types to clear, NULL for all
+         */
+        status_t    RemoveRelationsMadeBy   (const entry_ref& source, const char* provenance, sen::AttrSnapshot* tx, int32* removed,
+                                     const std::set<std::string>* onlyTypes = NULL);
+        /** the request kRelationsRemoveMadeBy: the same for the program that sent it, for the relation types that it names (all if it names none) */
+        status_t    RemoveMadeBy            (const BMessage* message, BMessage* reply);
+        /** how many relations of a file a program made (as stored at the file: the ones that it made from the file and the opposite directions of those that it made to it) */
+        int32       CountRelationsMadeBy    (const entry_ref& source, const char* provenance);
         /** change the properties of a relation, or move it to another target or type */
         status_t    UpdateRelation          (const BMessage* message, BMessage* reply);
         /** remove all relations of a file (of one type if given) */

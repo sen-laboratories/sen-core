@@ -21,6 +21,7 @@ class BButton;
 class BView;
 class BFilePanel;
 class BCheckBox;
+class BMenuField;
 class BRadioButton;
 class BStringView;
 class BTextControl;
@@ -56,7 +57,7 @@ private:
 
 /**
  * The Export item of the Deskbar menu: what to export (the current context, or the contexts that are chosen in a list with check boxes) and into which file. The file is N-Quads
- * (RDF 1.1, `.nq`), which every RDF tool reads and the `gts` tool packs into a `.gts` file. The work is done by a worker (Worker.h), the window says what it is doing and can cancel it.
+ * (RDF 1.1, `.sen.nq`) or JSON-LD (`.sen.jsonld`), which every RDF tool reads and the `gts` tool packs into a `.gts` file. The work is done by a worker (Worker.h), the window says what it is doing and can cancel it.
  */
 class ExportWindow : public BWindow {
 public:
@@ -70,6 +71,8 @@ private:
 	void			_Update();
 	void			_Browse();
 	void			_Export();
+	bool			_JsonLd() const;
+	void			_FormatChanged();
 
 	SenConfigHandler*	fConfig;
 	RelationHandler*	fRelations;
@@ -78,6 +81,7 @@ private:
 	ContextList*		fList;
 	BTextControl*		fPath;
 	BButton*			fBrowse;
+	BMenuField*			fFormat;			///< N-Quads (.sen.nq) or JSON-LD (.sen.jsonld)
 	BCheckBox*			fContent;			///< the bytes of the files go with the export (into a folder beside the file)
 	BButton*			fCancel;
 	BButton*			fExport;

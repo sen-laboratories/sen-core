@@ -5,6 +5,7 @@
 #include "Enrichment.h"
 
 #include <AppFileInfo.h>
+#include <Application.h>
 #include <File.h>
 #include <MimeType.h>
 #include <Node.h>
@@ -23,7 +24,9 @@
 #include <sen/Sensei.h>
 #include <spdlog/spdlog.h>
 
+#include "../relations/AttrSnapshot.h"
 #include "../relations/QueryUtil.h"
+#include "../relations/RelationHandler.h"
 
 namespace sen {
 namespace enrich {
@@ -84,6 +87,22 @@ static const uint32 kEnrichJob = 'SEnj';
 /** the longest that a plugin is waited for (one that asks the user may take its time) */
 static const bigtime_t kLongestWait = 15 * 60 * 1000000LL;
 
+/** the relations that the plugins made are removed from the thread of a queue, with the application locked (the server answers its requests from the thread of the application): the handler to ask is set by Handle() */
+static RelationHandler* sRelations = NULL;
+
+/** the signature of a plugin (what the relations that it makes have as their provenance), empty if it has none */
+static BString
+SignatureOf(const entry_ref& plugin)
+{
+	char signature[B_MIME_TYPE_LENGTH];
+	signature[0] = '\0';
+	BFile file(&plugin, B_READ_ONLY);
+	BAppFileInfo info(&file);
+	if (file.InitCheck() == B_OK && info.InitCheck() == B_OK)
+		info.GetSignature(signature);
+	return BString(signature);
+}
+
 /**
  * The queue of the files that are enriched: a looper, which handles one message at a time, in the order in which they came (the message queue of a BLooper is
  * a BMessageQueue). A job is handled until its plugin has ended, so the next one starts when the one before it is done: a plugin may ask the user (BERT
@@ -110,6 +129,22 @@ public:
 		if (message->FindRef("file", &file) != B_OK || message->FindRef("plugin", &plugin) != B_OK)
 			return;
 
+		// a file that a person has enriched before: what the plugin made of it then goes, the plugin makes it again (the server cannot know which of the old relations the plugin would
+		// make again, a relation to another entity is not the same one: so they would be there twice)
+		sen::AttrSnapshot before;
+		int32 cleared = 0;
+		const BString signature = SignatureOf(plugin);
+		const bool forget = sRelations != NULL && !message->GetBool("auto", false) && !signature.IsEmpty();
+		if (forget && be_app->Lock()) {
+			if (sRelations->RemoveRelationsMadeBy(file, signature.String(), &before, &cleared) != B_OK) {
+				before.Restore();
+				cleared = 0;
+			}
+			be_app->Unlock();
+			if (cleared > 0)
+				spdlog::info("enrich: {} relations that '{}' made of '{}' are made again", (int)cleared, plugin.name, file.name);
+		}
+
 		BMessage launch(B_REFS_RECEIVED);
 		launch.AddRef("refs", &file);
 		launch.AddBool("wipe", message->GetBool("wipe", true));
@@ -120,6 +155,10 @@ public:
 		status_t result = be_roster->Launch(&plugin, &launch, &team);
 		if (result != B_OK && result != B_ALREADY_RUNNING) {
 			spdlog::error("enrich: could not start plugin '{}' for '{}': {}", plugin.name, file.name, strerror(result));
+			if (cleared > 0 && be_app->Lock()) {
+				before.Restore();
+				be_app->Unlock();
+			}
 			return;
 		}
 		spdlog::info("enrich: '{}' goes to plugin '{}'", file.name, plugin.name);
@@ -129,6 +168,15 @@ public:
 		app_info info;
 		while (team >= 0 && be_roster->GetRunningAppInfo(team, &info) == B_OK && system_time() < deadline)
 			snooze(200000);
+
+		// a plugin that made no relation at all (nothing found, the services not reachable) has not made them again: what was there is put back
+		if (cleared > 0 && be_app->Lock()) {
+			if (sRelations->CountRelationsMadeBy(file, signature.String()) == 0) {
+				before.Restore();
+				spdlog::info("enrich: '{}' made no relations of '{}': the old ones are kept", plugin.name, file.name);
+			}
+			be_app->Unlock();
+		}
 	}
 };
 
@@ -147,8 +195,10 @@ QueueFor(const entry_ref& plugin)
 }
 
 status_t
-Handle(const BMessage& request, BString* detail)
+Handle(const BMessage& request, BString* detail, RelationHandler* relations)
 {
+	if (relations != NULL)
+		sRelations = relations;
 	std::vector<entry_ref> plugins;
 	status_t result = sen::FindPlugins(sensei::feature::kEnrich, &plugins);
 	if (result != B_OK) {

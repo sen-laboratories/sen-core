@@ -29,7 +29,7 @@ namespace exchange {
  * them an export holds the entities of the files with their attributes.
  */
 
-/** The folder beside an export file that holds the bytes of the files (`demo.nq` -> `demo.nq.files`). */
+/** The folder beside an export file that holds the bytes of the files (`demo.sen.nq` -> `demo.sen.nq.files`). */
 std::string ContentFolderOf(const std::string& exportFile);
 
 /** `urn:sha256:<hex>` for the hex digits of the digest. */
@@ -106,7 +106,7 @@ std::vector<OntologyNeed> CheckOntologies(const Dataset& dataset);
 /** Opens Terminal with `pkgman install` for the packages: pkgman shows what it would do and asks; nothing is installed without the answer of the user. */
 status_t InstallPackages(const std::vector<std::string>& packages);
 
-/** A name for a context from the name of a file (`my papers.nq` -> `my papers`) or from the data, never one that exists. */
+/** A name for a context from the name of a file (`my papers.sen.nq` -> `my papers`) or from the data, never one that exists. */
 std::string SuggestContextName(const std::string& fileName, const Dataset* dataset);
 
 }	// namespace exchange

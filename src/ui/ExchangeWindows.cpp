@@ -12,6 +12,9 @@
 #include <File.h>
 #include <FilePanel.h>
 #include <LayoutBuilder.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <PopUpMenu.h>
 #include <NodeInfo.h>
 #include <OS.h>
 #include <Path.h>
@@ -38,6 +41,11 @@ namespace {
 const uint32 kOptionChanged	= 'EXop';
 const uint32 kFieldChanged	= 'EXfc';
 const uint32 kBrowseFile	= 'EXbr';
+const uint32 kFormatChanged	= 'EXfm';
+
+// the files that SEN writes: `.sen` says that it is made by SEN, the last suffix says the format
+const char kSuffixNQuads[]	= ".sen.nq";
+const char kSuffixJsonLd[]	= ".sen.jsonld";
 const uint32 kGo			= 'EXgo';
 const uint32 kCancelJob		= 'EXcn';
 const uint32 kProgress		= 'EXpr';
@@ -215,6 +223,11 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 	fPath = new BTextControl("path", NULL, "", new BMessage(kFieldChanged));
 	fPath->SetModificationMessage(new BMessage(kFieldChanged));
 	fBrowse = new BButton("browse", "Browse" B_UTF8_ELLIPSIS, new BMessage(kBrowseFile));
+	BPopUpMenu* formats = new BPopUpMenu("format");
+	formats->AddItem(new BMenuItem("N-Quads (.sen.nq)", new BMessage(kFormatChanged)));
+	formats->AddItem(new BMenuItem("JSON-LD (.sen.jsonld)", new BMessage(kFormatChanged)));
+	formats->ItemAt(0)->SetMarked(true);
+	fFormat = new BMenuField("format", "Format:", formats);
 	fContent = new BCheckBox("content", "Include the content of the files", new BMessage(kOptionChanged));
 	fContent->SetToolTip("The files themselves (PDFs, images...) are copied into a folder beside the export file, named like it with \".files\" added. "
 		"Without them, the export has what SEN knows about the files: their attributes and relations.");
@@ -240,6 +253,11 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fPath)
 			.Add(fBrowse)
+		.End()
+		.AddGroup(B_HORIZONTAL, 0)
+			.AddStrut(indent)
+			.Add(fFormat)
+			.AddGlue()
 		.End()
 		.AddGroup(B_HORIZONTAL, 0)
 			.AddStrut(indent)
@@ -285,6 +303,7 @@ ExportWindow::_Update()
 	fPath->SetEnabled(!fBusy);
 	fBrowse->SetEnabled(!fBusy);
 	fContent->SetEnabled(!fBusy);
+	fFormat->SetEnabled(!fBusy);
 	const bool what = !selected || !fList->Chosen().empty();
 	fExport->SetEnabled(!fBusy && what && strlen(fPath->Text()) > 0);
 	fCancel->SetLabel(fBusy ? "Stop" : "Cancel");
@@ -301,9 +320,33 @@ ExportWindow::_Browse()
 		const std::vector<std::string> chosen = fList->Chosen();
 		name = chosen.size() == 1 ? chosen[0].c_str() : "SEN";
 	}
-	name << ".nq";
+	name << (_JsonLd() ? kSuffixJsonLd : kSuffixNQuads);
 	fPanel->SetSaveText(name.String());
 	fPanel->Show();
+}
+
+
+bool
+ExportWindow::_JsonLd() const
+{
+	BMenuItem* marked = fFormat->Menu()->FindMarked();
+	return marked != NULL && fFormat->Menu()->IndexOf(marked) == 1;
+}
+
+
+/** the suffix of the file name that was typed or chosen follows the format (only the suffixes that SEN gives; any other name stays as it is) */
+void
+ExportWindow::_FormatChanged()
+{
+	BString path(fPath->Text());
+	const char* from = _JsonLd() ? kSuffixNQuads : kSuffixJsonLd;
+	const char* to = _JsonLd() ? kSuffixJsonLd : kSuffixNQuads;
+	if (path.Length() > (int32)strlen(from) && path.IFindLast(from) == path.Length() - (int32)strlen(from)) {
+		path.Truncate(path.Length() - strlen(from));
+		path << to;
+		fPath->SetText(path.String());
+	}
+	_Update();
 }
 
 
@@ -319,6 +362,7 @@ ExportWindow::_Export()
 		return;
 
 	const std::string path = fPath->Text();
+	const bool jsonLd = _JsonLd();
 	// (the bytes of the files go into a folder beside the file, named by the file)
 	const std::string contentFolder = fContent->Value() == B_CONTROL_ON ? exchange::ContentFolderOf(path) : std::string();
 	fBusy = true;
@@ -330,7 +374,7 @@ ExportWindow::_Export()
 	RelationHandler* relations = fRelations;
 	SenConfigHandler* config = fConfig;
 	const std::shared_ptr<std::atomic<bool> > cancel = fCancelRequested;
-	fWorker->Post([me, relations, config, contexts, path, contentFolder, cancel]() -> BMessage* {
+	fWorker->Post([me, relations, config, contexts, path, contentFolder, cancel, jsonLd]() -> BMessage* {
 		exchange::Collected collected;
 		std::string title;
 		for (const std::string& context : contexts)
@@ -345,13 +389,14 @@ ExportWindow::_Export()
 		};
 		status_t status = exchange::Collect(relations, config, contexts, contentFolder, &collected, progress);
 		if (status == B_OK) {
-			const std::string text = rdf::WriteNQuads(exchange::ToQuads(collected.dataset));
+			const std::vector<rdf::Quad> quads = exchange::ToQuads(collected.dataset);
+			const std::string text = jsonLd ? rdf::WriteJsonLd(quads) : rdf::WriteNQuads(quads);
 			BFile file(path.c_str(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 			status = file.InitCheck();
 			if (status == B_OK && file.Write(text.data(), text.size()) != static_cast<ssize_t>(text.size()))
 				status = B_IO_ERROR;
 			if (status == B_OK)
-				BNodeInfo(&file).SetType("application/n-quads");
+				BNodeInfo(&file).SetType(jsonLd ? "application/ld+json" : "application/n-quads");
 		}
 		BMessage* done = new BMessage(kDone);
 		done->AddInt32("status", status);
@@ -379,6 +424,9 @@ ExportWindow::MessageReceived(BMessage* message)
 			break;
 		case kBrowseFile:
 			_Browse();
+			break;
+		case kFormatChanged:
+			_FormatChanged();
 			break;
 		case B_SAVE_REQUESTED:
 		{
@@ -678,7 +726,15 @@ ImportWindow::_Read(const entry_ref& file)
 		size_t skipped = 0;
 		if (status == B_OK) {
 			std::vector<rdf::Quad> quads;
-			skipped = rdf::ParseNQuads(text, &quads, &firstError);
+			if (rdf::LooksLikeJson(text)) {
+				// (JSON-LD: a document that is not JSON is no file of ours; what the reader leaves out is counted)
+				const int left = rdf::ParseJsonLd(text, &quads, &firstError);
+				if (left < 0)
+					status = B_BAD_DATA;
+				else
+					skipped = static_cast<size_t>(left);
+			} else
+				skipped = rdf::ParseNQuads(text, &quads, &firstError);
 			*dataset = exchange::FromQuads(quads);
 			if (quads.empty())
 				status = B_BAD_DATA;
@@ -786,7 +842,7 @@ ImportWindow::MessageReceived(BMessage* message)
 			if (status != B_OK) {
 				delete dataset;
 				BString text("Could not read the file: ");
-				text << (status == B_BAD_DATA ? "it has no N-Quads (RDF)" : strerror(status));
+				text << (status == B_BAD_DATA ? "it has no RDF (N-Quads or JSON-LD)" : strerror(status));
 				fStatus->SetText(text.String());
 				fPath->SetText("");
 				_CheckOntologies();
@@ -797,7 +853,7 @@ ImportWindow::MessageReceived(BMessage* message)
 				text << Plural(static_cast<int32>(dataset->entities.size()), "object", "objects").c_str() << " and "
 					<< Plural(static_cast<int32>(dataset->relations.size()), "relation", "relations").c_str() << " in the file.";
 				if (message->GetInt32("skipped", 0) > 0)
-					text << " " << message->GetInt32("skipped", 0) << " lines are no N-Quads (" << message->GetString("error", "") << ").";
+					text << " " << message->GetInt32("skipped", 0) << " parts of the file could not be read (" << message->GetString("error", "") << ").";
 				else if (dataset->ignored > 0)
 					text << " " << static_cast<int32>(dataset->ignored) << " statements are not about SEN and are left out.";
 				fStatus->SetText(text.String());

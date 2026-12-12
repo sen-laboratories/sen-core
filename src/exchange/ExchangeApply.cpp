@@ -394,6 +394,9 @@ SuggestContextName(const std::string& fileName, const Dataset* dataset)
 		const size_t dot = name.rfind('.');
 		if (dot != std::string::npos && dot > 0)
 			name.resize(dot);
+		// (`my papers.sen.nq`: the `.sen` goes too)
+		if (name.size() > 4 && name.compare(name.size() - 4, 4, ".sen") == 0)
+			name.resize(name.size() - 4);
 	}
 	for (char& c : name) {
 		if (c == '/' || c == ':' || c == '\0')

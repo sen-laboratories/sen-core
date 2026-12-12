@@ -227,6 +227,11 @@ void RelationHandler::HandleRequest(BMessage* message)
             result = RemoveReferences(message, reply);
             break;
         }
+        case sen::cmd::kRelationsRemoveMadeBy:
+        {
+            result = RemoveMadeBy(message, reply);
+            break;
+        }
         case sen::cmd::kClassificationApplySticky:
         {
             result = ApplySticky(message, reply);
