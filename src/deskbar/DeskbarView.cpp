@@ -854,7 +854,6 @@ DeskbarView::_BuildMenu()
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));
 	menu->AddItem(new BMenuItem((BString("Check & Repair") << ellipsis).String(), new BMessage(sen::cmd::kUiShowCheck)));
 	menu->AddItem(new BMenuItem((BString("Send server log") << ellipsis).String(), new BMessage(sen::cmd::kUiSendLog)));
-	menu->AddItem(new BMenuItem((BString("Settings") << ellipsis).String(), new BMessage(sen::cmd::kUiShowSettings)));
 	menu->AddSeparatorItem();
 	menu->AddItem(new BMenuItem("Restart SEN Server", new BMessage(sen::cmd::kUiRequestRestart)));
 	// (the file manager of SEN restarts like the server does: a window that shows a stale icon or relation is made again)
@@ -867,6 +866,7 @@ DeskbarView::_BuildMenu()
 		}
 	}
 	menu->AddSeparatorItem();
+	menu->AddItem(new BMenuItem((BString("Settings") << ellipsis).String(), new BMessage(sen::cmd::kUiShowSettings)));
 	menu->AddItem(new BMenuItem((BString("About") << ellipsis).String(), new BMessage(sen::cmd::kUiShowAbout)));
 	menu->AddItem(new BMenuItem("Quit", new BMessage(sen::cmd::kUiRequestQuit)));
 
