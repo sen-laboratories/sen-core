@@ -212,9 +212,34 @@ DeskbarView::IsServerCommand(uint32 command)
 }
 
 
+/** the notes plugin, if its package is installed: it has the journal */
+static bool
+FindNotesPlugin(entry_ref* ref)
+{
+	static const directory_which kAddOns[] = {B_USER_NONPACKAGED_ADDONS_DIRECTORY, B_USER_ADDONS_DIRECTORY, B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY, B_SYSTEM_ADDONS_DIRECTORY};
+	for (directory_which place : kAddOns) {
+		BPath plugin;
+		if (find_directory(place, &plugin) != B_OK || plugin.Append("sen/plugins/SenNotes") != B_OK)
+			continue;
+		BEntry entry(plugin.Path(), true);
+		if (entry.Exists())
+			return entry.GetRef(ref) == B_OK;
+	}
+	return false;
+}
+
+
 void
 DeskbarView::MessageReceived(BMessage* message)
 {
+	if (message->what == sensei::cmd::kDailyNote) {
+		entry_ref plugin;
+		if (FindNotesPlugin(&plugin)) {
+			BMessage today(sensei::cmd::kDailyNote);
+			be_roster->Launch(&plugin, &today);
+		}
+		return;
+	}
 	if (message->what == B_REFS_RECEIVED) {
 		// an item of the Library menu: a folder opens in the file manager, a file in its application (this is for the user, not for the server)
 		entry_ref ref;
@@ -837,6 +862,10 @@ DeskbarView::_BuildMenu()
 
 	_AddContextMenu(menu);
 	_AddLibraryMenu(menu);
+	// today's page of the journal of the current context, made if there is none yet
+	entry_ref notes;
+	if (FindNotesPlugin(&notes))
+		menu->AddItem(new BMenuItem("Daily Note", new BMessage(sensei::cmd::kDailyNote)));
 	menu->AddSeparatorItem();
 
 	int32 before = menu->CountItems();
