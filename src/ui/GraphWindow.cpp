@@ -7,6 +7,7 @@
 
 #include "../config/SenConfigHandler.h"
 #include "../graph/GraphData.h"
+#include "../graph/NodePicture.h"
 
 #include <Alert.h>
 #include <Button.h>
@@ -22,6 +23,8 @@
 #include <MessageRunner.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
+#include <DataIO.h>
+#include <TranslationUtils.h>
 #include <Query.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
@@ -33,6 +36,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <set>
 #include <vector>
 
 #include <sen/Sen.h>
@@ -42,6 +46,7 @@
 #include <Bitmap.h>
 #include <MimeType.h>
 #include <functional>
+#include <map>
 
 namespace sen {
 namespace ui {
@@ -65,6 +70,11 @@ static const uint32 kOpenNode = 'GWop';
 static const uint32 kOpenRelations = 'GWor';
 static const uint32 kSelectNode = 'GWsl';
 static const uint32 kActivate = 'GWac';
+static const uint32 kSyncToggled = 'GWsy';
+static const uint32 kSyncStart = 'GWsb';
+static const uint32 kNodeClicked = 'GWnc';			///< a single click on a node ("id")
+static const uint32 kShowNode = 'GWsh';				///< ... and no second one followed: the file is shown in Akita
+static const uint32 kLoadPictures = 'GWlp';			///< the view reads some thumbnails that it wants to show
 
 /** the most objects that are shown (the layout and the drawing are made for some thousands, not more) */
 static const size_t kMaxObjects = 2000;
@@ -167,7 +177,9 @@ public:
 	{
 		fGraph = graph;
 		_ClearCard();
+		_ForgetPictures(false);	// (read again: they may have changed)
 		fHover = fSelected = fHoverEdge = fSelectedEdge = -1;
+		fMarking = false;
 		fNeighbors.assign(fGraph.Nodes().size(), false);
 		fNeedFit = true;
 		fAutoFit = true;
@@ -179,6 +191,8 @@ public:
 	void ReplaceGraph(const sen::graph::Graph& graph)
 	{
 		std::string node, from, to;
+		const bool marking = fMarking;
+		fMarking = false;
 		if (fSelected >= 0 && fSelected < static_cast<int32>(fGraph.Nodes().size()))
 			node = fGraph.Nodes()[fSelected].id;
 		if (fSelectedEdge >= 0 && fSelectedEdge < static_cast<int32>(fGraph.Edges().size())) {
@@ -188,6 +202,7 @@ public:
 		}
 		fGraph = graph;
 		_ClearCard();
+		_ForgetPictures(true);	// (an object may have got a thumbnail meanwhile)
 		fHover = fHoverEdge = fSelected = fSelectedEdge = -1;
 		fNeighbors.assign(fGraph.Nodes().size(), false);
 		int32 again = node.empty() ? -1 : fGraph.IndexOf(node);
@@ -202,6 +217,8 @@ public:
 				}
 			}
 		}
+		if (marking)
+			fMarking = _ApplyMarks();
 		_SelectionChanged();
 		if (fAutoFit)
 			fNeedFit = true;
@@ -219,7 +236,12 @@ public:
 	bool Dark() const { return fDark; }
 
 	bool HasSelection() const { return fSelected >= 0 || fSelectedEdge >= 0; }
-	virtual ~GraphView() { delete fCard; }
+	virtual ~GraphView()
+	{
+		_ForgetPictures(false);
+		delete fCard;
+		_ForgetPictures(false);
+	}
 
 #ifdef SEN_TESTING
 	/** a move of the mouse, or a click, from a test (the real ones come from the app_server with the view that is under the mouse) */
@@ -238,10 +260,14 @@ public:
 		fOverlays = on;
 		if (!on)
 			_ClearCard();
+		Invalidate();	// (the pictures in the nodes are previews, too)
 	}
 
 	/** how the card of an object is made (the window knows the files of the nodes): by the id of the node, NULL if there is no file */
 	void SetCardLoader(std::function<sen::EntityCard*(const std::string&)> loader) { fLoadCard = loader; }
+
+	/** how the thumbnail of an object is read, as the disc of its node: by the id of the node, NULL if it has none */
+	void SetPictureLoader(std::function<BBitmap*(const std::string&)> loader) { fLoadPicture = loader; }
 
 	/** a name for the file of the selection: the node, or the nodes of the line */
 	BString SelectionName() const
@@ -326,6 +352,25 @@ public:
 		_Select(fGraph.IndexOf(id));
 	}
 
+	/** the id of the selected node, empty if none is */
+	std::string SelectedId() const
+	{
+		return fSelected >= 0 ? fGraph.Nodes()[fSelected].id : std::string();
+	}
+
+	/** Emphasise a set of nodes (the files of a folder, a selection of several) and fit them into the view; none: nothing is emphasised or selected. */
+	void Mark(const std::vector<std::string>& ids)
+	{
+		_ClearCard();
+		fMarked = ids;
+		fSelected = fSelectedEdge = -1;
+		fMarking = _ApplyMarks();
+		_SelectionChanged();
+		if (fMarking)
+			_FitMarked();
+		Invalidate();
+	}
+
 	void SetDark(bool dark)
 	{
 		fDark = dark;
@@ -362,6 +407,11 @@ public:
 		int32 edge = node < 0 ? _EdgeAt(where, &nearFrom) : -1;
 		if (node >= 0) {
 			_Select(node);
+			if (!doubleClick) {
+				BMessage clicked(kNodeClicked);
+				clicked.AddString("id", fGraph.Nodes()[node].id.c_str());
+				Window()->PostMessage(&clicked);
+			}
 			if (doubleClick) {
 				BMessage open(kOpenNode);
 				open.AddString("id", fGraph.Nodes()[node].id.c_str());
@@ -443,6 +493,10 @@ public:
 
 	virtual void MessageReceived(BMessage* message)
 	{
+		if (message->what == kLoadPictures) {
+			_LoadPictures();
+			return;
+		}
 		if (message->what == B_MOUSE_WHEEL_CHANGED && Wheel(message))
 			return;
 		BView::MessageReceived(message);
@@ -509,10 +563,78 @@ private:
 		return BPoint(node.x * fScale + fOffset.x, node.y * fScale + fOffset.y);
 	}
 
-	/** the size of a node on the screen: the zoom does not make the nodes as big as the distances */
+	/** the size of a node on the screen: the zoom does not make the nodes as big as the distances; one that shows its thumbnail is larger */
 	float _Radius(const Node& node) const
 	{
-		return sen::graph::NodeRadiusAt(node.degree, fScale);
+		const float plain = sen::graph::NodeRadiusAt(node.degree, fScale);
+		return _Picture(node) != NULL ? std::max(plain, sen::graph::PictureRadius(node.degree, fScale)) : plain;
+	}
+
+	// ---- the thumbnails in the nodes
+
+	bool _ShowsPictures() const { return fOverlays && fScale >= sen::graph::kPictureZoom && fLoadPicture != NULL; }
+
+	/** the thumbnail of a node if it is shown and was read */
+	BBitmap* _Picture(const Node& node) const
+	{
+		if (!_ShowsPictures())
+			return NULL;
+		auto found = fPictures.find(node.id);
+		return found != fPictures.end() ? found->second : NULL;
+	}
+
+	/** reads a few of the thumbnails that the last drawing missed (the view stays responsive; the next drawing asks for the next ones) */
+	void _LoadPictures()
+	{
+		const size_t kAtOnce = 6;
+		for (size_t i = 0; i < fPicturesWanted.size() && i < kAtOnce; i++)
+			fPictures[fPicturesWanted[i]] = fLoadPicture(fPicturesWanted[i]);	// (NULL: it has none, and is not asked again)
+		fPicturesWanted.clear();
+		fLoadPending = false;
+		Invalidate();
+	}
+
+	static BBitmap* _NewBitmap(const std::vector<uint8_t>& pixels, int size)
+	{
+		if (pixels.empty())
+			return NULL;
+		BBitmap* bitmap = new BBitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32);
+		if (!bitmap->IsValid() || bitmap->BitsLength() < static_cast<int32>(pixels.size())) {
+			delete bitmap;
+			return NULL;
+		}
+		memcpy(bitmap->Bits(), pixels.data(), pixels.size());
+		return bitmap;
+	}
+
+	/** the disc of a node at the size at which it is drawn now (kept until the size changes, with the zoom or under the mouse) */
+	BBitmap* _Disc(const std::string& id, const BBitmap* picture, float radius)
+	{
+		const int diameter = sen::graph::DiscDiameter(radius);
+		BBitmap*& disc = fDiscs[id];
+		if (disc != NULL && disc->Bounds().IntegerWidth() + 1 == diameter)
+			return disc;
+		delete disc;
+		disc = _NewBitmap(sen::graph::DiscPixels((const uint8_t*)picture->Bits(), picture->Bounds().IntegerWidth() + 1,
+			picture->Bounds().IntegerHeight() + 1, picture->BytesPerRow(), false, diameter), diameter);
+		return disc;
+	}
+
+	void _ForgetPictures(bool onlyMissing)
+	{
+		if (!onlyMissing) {
+			for (auto& each : fDiscs)
+				delete each.second;
+			fDiscs.clear();
+		}
+		for (auto each = fPictures.begin(); each != fPictures.end();) {
+			if (onlyMissing && each->second != NULL) {
+				++each;
+				continue;
+			}
+			delete each->second;
+			each = fPictures.erase(each);
+		}
 	}
 
 	// ---- the card of what is under the mouse
@@ -690,8 +812,47 @@ private:
 		return found;
 	}
 
+	/** the marked nodes are those that are not dimmed; false if none of them is in the graph */
+	bool _ApplyMarks()
+	{
+		fNeighbors.assign(fGraph.Nodes().size(), false);
+		bool any = false;
+		for (const std::string& id : fMarked) {
+			const int32 node = fGraph.IndexOf(id);
+			if (node >= 0)
+				fNeighbors[node] = any = true;
+		}
+		return any;
+	}
+
+	void _FitMarked()
+	{
+		float left = 0, top = 0, right = 0, bottom = 0;
+		bool first = true;
+		for (size_t i = 0; i < fGraph.Nodes().size(); i++) {
+			if (!fNeighbors[i])
+				continue;
+			const Node& node = fGraph.Nodes()[i];
+			left = first ? node.x : std::min(left, node.x);
+			right = first ? node.x : std::max(right, node.x);
+			top = first ? node.y : std::min(top, node.y);
+			bottom = first ? node.y : std::max(bottom, node.y);
+			first = false;
+		}
+		const float margin = 60;
+		const BRect bounds(Bounds());
+		const float width = std::max(right - left, 1.0f), height = std::max(bottom - top, 1.0f);
+		fScale = std::min(std::max(bounds.Width() - 2 * margin, 50.0f) / width, std::max(bounds.Height() - 2 * margin, 50.0f) / height);
+		fScale = std::min(std::max(fScale, 0.05f), 1.6f);
+		fOffset.x = bounds.Width() / 2 - (left + right) / 2 * fScale;
+		fOffset.y = bounds.Height() / 2 - (top + bottom) / 2 * fScale;
+		fAutoFit = false;
+		fNeedFit = false;
+	}
+
 	void _SelectEdge(int32 edge)
 	{
+		fMarking = false;
 		fSelected = -1;
 		fSelectedEdge = edge;
 		fNeighbors.assign(fGraph.Nodes().size(), false);
@@ -705,6 +866,7 @@ private:
 
 	void _Select(int32 node)
 	{
+		fMarking = false;
 		fSelectedEdge = -1;
 		fSelected = node;
 		fNeighbors.assign(fGraph.Nodes().size(), false);
@@ -774,6 +936,13 @@ private:
 	bool				fCardHot;		///< the mouse is on the card: it lights up
 	bool				fOverlays;
 	std::function<sen::EntityCard*(const std::string&)>	fLoadCard;
+	std::function<BBitmap*(const std::string&)>	fLoadPicture;
+	std::map<std::string, BBitmap*>	fPictures;		///< by the id of the node, NULL: the object has none
+	std::map<std::string, BBitmap*>	fDiscs;			///< the pictures as discs of the size at which they were drawn last
+	std::vector<std::string>	fPicturesWanted;	///< in view, not read yet
+	bool				fLoadPending = false;
+	std::vector<std::string>	fMarked;	///< emphasised from outside (Mark())
+	bool				fMarking = false;	///< ... and some of them are in the graph: fNeighbors says which
 	int32				fHoverEdge;
 	int32				fSelectedEdge;
 	BPoint				fMouse;
@@ -815,7 +984,7 @@ GraphView::Draw(BRect)
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 
 	const bool selectingNode = fSelected >= 0, selectingEdge = fSelectedEdge >= 0;
-	const bool selecting = selectingNode || selectingEdge;
+	const bool selecting = selectingNode || selectingEdge || fMarking;
 	const bool manyNodes = nodes.size() > 60;
 	const std::vector<Edge>& edges = fGraph.Edges();
 
@@ -830,7 +999,7 @@ GraphView::Draw(BRect)
 	for (size_t index = 0; index < edges.size(); index++) {
 		const Edge& edge = edges[index];
 		const bool strong = emphasised(index);
-		const bool active = !selecting || strong;
+		const bool active = !selecting || strong || (fMarking && fNeighbors[edge.from] && fNeighbors[edge.to]);
 		const Node& from = nodes[edge.from];
 		const Node& to = nodes[edge.to];
 		BPoint a = _ToView(from), b = _ToView(to);
@@ -916,10 +1085,21 @@ GraphView::Draw(BRect)
 
 		std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.priority < b.priority; });
 		std::vector<BRect> placed;
+		// no label runs over a thumbnail, except that of the node that is chosen or under the mouse
+		std::vector<BRect> pictured;
+		for (const Node& node : nodes) {
+			if (_Picture(node) == NULL)
+				continue;
+			const BPoint at = _ToView(node);
+			const float inner = _Radius(node) * 0.8f;
+			pictured.push_back(BRect(at.x - inner, at.y - inner, at.x + inner, at.y + inner));
+		}
 		for (const Candidate& candidate : candidates) {
 			bool free = Bounds().Intersects(candidate.rect);
 			for (size_t i = 0; free && i < placed.size(); i++)
 				free = !placed[i].Intersects(candidate.rect);
+			for (size_t i = 0; free && candidate.priority > 0 && i < pictured.size(); i++)
+				free = !pictured[i].Intersects(candidate.rect);
 			if (!free)
 				continue;
 			placed.push_back(candidate.rect);
@@ -951,12 +1131,38 @@ GraphView::Draw(BRect)
 	for (size_t i = 0; i < nodes.size(); i++) {
 		const Node& node = nodes[i];
 		const bool dimmed = selecting && static_cast<int32>(i) != fSelected && !fNeighbors[i];
-		const bool strong = static_cast<int32>(i) == fSelected || static_cast<int32>(i) == fHover;
+		const bool strong = static_cast<int32>(i) == fSelected || static_cast<int32>(i) == fHover || (fMarking && fNeighbors[i]);
 		BPoint at = _ToView(node);
 		float radius = _Radius(node) + (strong ? 2 : 0);
 
+		if (_ShowsPictures() && fPictures.find(node.id) == fPictures.end()
+				&& Bounds().InsetByCopy(-sen::graph::kPictureSize, -sen::graph::kPictureSize).Contains(at))
+			fPicturesWanted.push_back(node.id);
+
 		rgb_color color = Color(sen::graph::GroupColor(node.group, fDark));
 		color.alpha = dimmed ? 90 : 255;
+		BBitmap* picture = _Picture(node);
+		BBitmap* disc = picture != NULL ? _Disc(node.id, picture, radius) : NULL;
+		if (disc != NULL) {
+			// the thumbnail in a ring of the colour of its group, copied at its own size on whole pixels (see DiscDiameter)
+			const float half = disc->Bounds().Width() / 2;
+			DrawBitmap(disc, BPoint(roundf(at.x - half), roundf(at.y - half)));
+			if (dimmed) {
+				rgb_color veil = background;
+				veil.alpha = 165;
+				SetHighColor(veil);
+				FillEllipse(at, radius, radius);
+			}
+			SetHighColor(color);
+			SetPenSize(2.5f);
+			StrokeEllipse(at, radius, radius);
+			if (strong) {
+				SetHighColor(Color(palette.emphasis));
+				SetPenSize(2.0f);
+				StrokeEllipse(at, radius + 2.5f, radius + 2.5f);
+			}
+			continue;
+		}
 		SetHighColor(color);
 		FillEllipse(at, radius, radius);
 		rgb_color ring = strong ? Color(palette.emphasis) : background;
@@ -964,6 +1170,11 @@ GraphView::Draw(BRect)
 		SetHighColor(ring);
 		SetPenSize(strong ? 2.0f : 1.2f);
 		StrokeEllipse(at, radius, radius);
+	}
+	if (!fPicturesWanted.empty() && !fLoadPending) {
+		fLoadPending = true;
+		BMessage load(kLoadPictures);
+		Looper()->PostMessage(&load, this);
 	}
 
 	// the names
@@ -1026,13 +1237,16 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	fCollecting(false),
 	fLiveAgain(false),
 	fLiveRunner(NULL),
-	fHasFocus(false)
+	fHasFocus(false),
+	fShowRunner(NULL),
+	fShowingSince(0)
 {
 	fView = new GraphView();
 	fView->SetCardLoader([this](const std::string& id) { return _LoadCard(id); });
+	fView->SetPictureLoader([this](const std::string& id) { return _LoadPicture(id); });
 	fMeta = new BCheckBox("meta", "Classifications and contexts", new BMessage(kFilter));
 	fUnconnected = new BCheckBox("unconnected", "Objects without relations", new BMessage(kFilter));
-	fOntologies = new BCheckBox("ontologies", "Ontologies", new BMessage(kFilter));
+	fSync = new BCheckBox("sync", "Sync with Akita", new BMessage(kSyncToggled));
 	fDark = new BCheckBox("dark", "Dark", new BMessage(kDark));
 	fPreview = new BCheckBox("preview", "Preview", new BMessage(kPreviewToggled));
 	fPreview->SetValue(B_CONTROL_ON);
@@ -1042,6 +1256,11 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	if (fConfig != NULL && fConfig->GetConfig(&settings) == B_OK && settings.FindBool(sen::key::kDarkMode, &dark) == B_OK)
 		fView->SetDark(dark);
 	fDark->SetValue(fView->Dark() ? B_CONTROL_ON : B_CONTROL_OFF);
+	bool sync = false;
+	if (settings.FindBool(sen::key::kGraphSync, &sync) == B_OK && sync) {
+		fSync->SetValue(B_CONTROL_ON);
+		PostMessage(kSyncStart);
+	}
 	fRefresh = new BButton("refresh", "Refresh", new BMessage(kRefresh));
 	BButton* save = new BButton("save", "Save as SVG" B_UTF8_ELLIPSIS, new BMessage(kSave));
 	fSaveSelection = new BButton("saveSelection", "Save selection" B_UTF8_ELLIPSIS, new BMessage(kSaveSelection));
@@ -1053,9 +1272,9 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fMeta)
 			.Add(fUnconnected)
-			.Add(fOntologies)
 			.Add(fPreview)
 			.Add(fDark)
+			.Add(fSync)
 			.AddGlue()
 			.Add(fSaveSelection)
 			.Add(save)
@@ -1080,12 +1299,15 @@ GraphWindow::~GraphWindow()
 	fWorker->Finish();
 	delete fSavePanel;
 	delete fLiveRunner;
+	delete fShowRunner;
 }
 
 
 bool
 GraphWindow::QuitRequested()
 {
+	if (_Syncing())
+		_Sync(false);
 	_StopWatching();
 	return true;
 }
@@ -1181,6 +1403,54 @@ GraphWindow::_LoadCard(const std::string& id) const
 }
 
 
+/** The thumbnail of the file of a node as the disc that the node shows, NULL if it has none. */
+BBitmap*
+GraphWindow::_LoadPicture(const std::string& id) const
+{
+	auto found = fRefs.find(id);
+	if (found == fRefs.end())
+		return NULL;
+
+	BNode node(&found->second);
+	attr_info info;
+	if (node.InitCheck() != B_OK || node.GetAttrInfo("Media:Thumbnail", &info) != B_OK || info.size <= 0 || info.size > 4 * 1024 * 1024)
+		return NULL;
+	BMallocIO data;
+	data.SetSize(info.size);
+	if (node.ReadAttr("Media:Thumbnail", info.type, 0, (void*)data.Buffer(), info.size) != info.size)
+		return NULL;
+	BBitmap* picture = BTranslationUtils::GetBitmap(&data);
+	if (picture == NULL)
+		return NULL;
+	// (a translator may give grey or indexed pixels)
+	if (picture->ColorSpace() != B_RGB32 && picture->ColorSpace() != B_RGBA32) {
+		BBitmap* converted = new BBitmap(picture->Bounds(), B_RGB32);
+		if (!converted->IsValid() || converted->ImportBits(picture) != B_OK) {
+			delete converted;
+			converted = NULL;
+		}
+		delete picture;
+		picture = converted;
+		if (picture == NULL)
+			return NULL;
+	}
+
+	// what is kept: a square of the picture, opaque; the discs of the zoom are made from it (GraphView::_Disc)
+	const std::vector<uint8_t> pixels = sen::graph::DiscPixels((const uint8_t*)picture->Bits(), picture->Bounds().IntegerWidth() + 1,
+		picture->Bounds().IntegerHeight() + 1, picture->BytesPerRow(), picture->ColorSpace() == B_RGBA32, sen::graph::kPictureSize, false);
+	delete picture;
+	if (pixels.empty())
+		return NULL;
+	BBitmap* square = new BBitmap(BRect(0, 0, sen::graph::kPictureSize - 1, sen::graph::kPictureSize - 1), B_RGBA32);
+	if (!square->IsValid() || square->BitsLength() < static_cast<int32>(pixels.size())) {
+		delete square;
+		return NULL;
+	}
+	memcpy(square->Bits(), pixels.data(), pixels.size());
+	return square;
+}
+
+
 void
 GraphWindow::DispatchMessage(BMessage* message, BHandler* handler)
 {
@@ -1205,6 +1475,45 @@ GraphWindow::MessageReceived(BMessage* message)
 			break;
 		case kFilter:
 			_Start(false);
+			break;
+		case kSyncToggled:
+		{
+			const bool on = _Syncing();
+			_Sync(on);
+			if (on)
+				BMessenger(kTrackerSignature).SendMessage(sen::cmd::kReportSelection);
+			else
+				fShowing.clear();
+			if (fConfig != NULL) {
+				BMessage change;
+				change.AddBool(sen::key::kGraphSync, on);
+				fConfig->UpdateSettings(&change);
+			}
+			break;
+		}
+		case kSyncStart:
+			_Sync(true);
+			BMessenger(kTrackerSignature).SendMessage(sen::cmd::kReportSelection);
+			break;
+		case B_OBSERVER_NOTICE_CHANGE:
+			if (message->GetInt32(B_OBSERVE_WHAT_CHANGE, 0) == static_cast<int32>(sen::cmd::kSelectionNotice)) {
+				fNotice = *message;
+				_Align();
+			}
+			break;
+		case kNodeClicked:
+			delete fShowRunner;
+			fShowRunner = NULL;
+			if (_Syncing()) {
+				bigtime_t twice = 0;
+				get_click_speed(&twice);
+				BMessage show(kShowNode);
+				show.AddString("id", message->GetString("id", ""));
+				fShowRunner = new BMessageRunner(BMessenger(this), &show, twice, 1);
+			}
+			break;
+		case kShowNode:
+			_ShowInAkita(message->GetString("id", ""));
 			break;
 		case kDark:
 		{
@@ -1248,6 +1557,8 @@ GraphWindow::MessageReceived(BMessage* message)
 				_Start(true, true);
 			break;
 		case kOpenNode:
+			delete fShowRunner;	// (a double click opens, it is not shown first)
+			fShowRunner = NULL;
 			_Open(message);
 			break;
 		case kOpenRelations:
@@ -1272,6 +1583,117 @@ GraphWindow::MessageReceived(BMessage* message)
 			break;
 		default:
 			BWindow::MessageReceived(message);
+	}
+}
+
+
+bool
+GraphWindow::_Syncing() const
+{
+	return fSync->Value() == B_CONTROL_ON;
+}
+
+
+/** Observe what is open and selected in Akita, or stop. */
+void
+GraphWindow::_Sync(bool on)
+{
+	BMessenger akita(kTrackerSignature);
+	if (on)
+		StartWatching(akita, sen::cmd::kSelectionNotice);
+	else
+		StopWatching(akita, sen::cmd::kSelectionNotice);
+}
+
+
+void
+GraphWindow::WindowActivated(bool active)
+{
+	BWindow::WindowActivated(active);
+	// (again, for an Akita that was restarted meanwhile: an observer is not added twice)
+	if (active && _Syncing())
+		_Sync(true);
+}
+
+
+/** the SEN:ID of a file (of the target of a link), empty if it has none */
+static std::string
+IdOf(const entry_ref& ref)
+{
+	BEntry entry(&ref, true);
+	BNode node(&entry);
+	char text[B_ATTR_NAME_LENGTH];
+	ssize_t length = node.InitCheck() == B_OK ? node.ReadAttr(sen::attr::kId, B_STRING_TYPE, 0, text, sizeof(text) - 1) : -1;
+	if (length <= 0)
+		return std::string();
+	text[length] = '\0';
+	return std::string(text);
+}
+
+
+/** A notice of Akita: the graph shows what is selected there, or else what is in the folder. */
+void
+GraphWindow::_Align()
+{
+	if (!_Syncing() || fWorking || fNotice.IsEmpty())
+		return;	// (while the objects are read: when they are there)
+
+	const BMessage notice(fNotice);
+	const bool selection = notice.HasRef("refs");
+	std::vector<std::string> ids;
+	std::set<std::string> seen;
+	entry_ref ref, only;
+	int32 files = 0;
+	for (; notice.FindRef(selection ? "refs" : "shown", files, &ref) == B_OK; files++) {
+		only = ref;
+		const std::string id = IdOf(ref);
+		if (!id.empty() && fView->Graph().IndexOf(id) >= 0 && seen.insert(id).second)
+			ids.push_back(id);
+	}
+
+	// While Akita shows a file that was clicked here, what it says on the way (the folder, another selection) is not followed; then the window takes the keys back
+	if (!fShowing.empty() && system_time() - fShowingSince < 6000000) {
+		if (selection && files == 1 && IdOf(only) == fShowing) {
+			fShowing.clear();
+			Activate();
+		}
+		fNotice.MakeEmpty();
+		return;
+	}
+	fShowing.clear();
+	fNotice.MakeEmpty();
+
+	entry_ref folder;
+	const bool hasFolder = notice.FindRef("folder", &folder) == B_OK;
+	BString status;
+	if (selection && files == 1 && ids.size() == 1) {
+		if (fView->SelectedId() != ids[0])
+			fView->Focus(ids[0].c_str());
+		status << only.name;
+	} else {
+		fView->Mark(ids);
+		if (selection && files == 1)
+			status << only.name << " is not in the graph.";
+		else if (selection)
+			status << static_cast<int32>(ids.size()) << " of " << files << " selected files are in the graph.";
+		else if (hasFolder)
+			status << folder.name << ": " << static_cast<int32>(ids.size()) << " of " << files << " files are in the graph.";
+	}
+	fStatus->SetText(status.String());
+}
+
+
+void
+GraphWindow::_ShowInAkita(const char* id)
+{
+	auto found = fRefs.find(id);
+	if (found == fRefs.end())
+		return;
+	BMessage show(sen::cmd::kShowFile);
+	show.AddRef("refs", &found->second);
+	if (BMessenger(kTrackerSignature).SendMessage(&show) == B_OK) {
+		fShowing = id;
+		fShowingSince = system_time();
 	}
 }
 
@@ -1323,7 +1745,7 @@ GraphWindow::_Start(bool collect, bool live)
 	request->collect = collect;
 	request->withMeta = fMeta->Value() == B_CONTROL_ON;
 	request->withUnconnected = fUnconnected->Value() == B_CONTROL_ON;
-	request->withOntologies = fOntologies->Value() == B_CONTROL_ON;
+	request->withOntologies = false;	// (what defines the types is the meta level of SEN: not part of the graph of the objects)
 	request->truncated = fTruncated;
 	request->objects = fObjects;
 	if (!collect) {
@@ -1390,6 +1812,7 @@ GraphWindow::_Done(BMessage* message)
 	fStatus->SetText(status.String());
 	delete result;
 	_ApplyFocus();
+	_Align();
 	if (fLiveAgain) {
 		// (something changed while the objects were read)
 		fLiveAgain = false;
@@ -1406,17 +1829,7 @@ GraphWindow::_ApplyFocus()
 
 	// The file is known by its id. It may be given as a link (the folders of the relations in Akita, "Open related", hold links to the files) or as another entry of the same
 	// file than the one that was read: the id is read from the file itself, and the entry only decides when the file has none.
-	std::string id;
-	{
-		BEntry entry(&fFocusRef, true);
-		BNode node(&entry);
-		char text[B_ATTR_NAME_LENGTH];
-		ssize_t length = node.InitCheck() == B_OK ? node.ReadAttr(sen::attr::kId, B_STRING_TYPE, 0, text, sizeof(text) - 1) : -1;
-		if (length > 0) {
-			text[length] = '\0';
-			id = text;
-		}
-	}
+	std::string id = IdOf(fFocusRef);
 	if (id.empty()) {
 		for (const auto& object : fRefs) {
 			if (object.second == fFocusRef) {
@@ -1434,12 +1847,18 @@ GraphWindow::_ApplyFocus()
 	}
 	if (fView->Graph().IndexOf(id) < 0) {
 		// it is in the graph but not shown (no relations, only the classifications and contexts, or it is an ontology): show everything, then centre on it
-		if (fAll.IndexOf(id) >= 0 && (fMeta->Value() != B_CONTROL_ON || fUnconnected->Value() != B_CONTROL_ON
-				|| fOntologies->Value() != B_CONTROL_ON)) {
+		if (fAll.IndexOf(id) >= 0 && (fMeta->Value() != B_CONTROL_ON || fUnconnected->Value() != B_CONTROL_ON)) {
 			fMeta->SetValue(B_CONTROL_ON);
 			fUnconnected->SetValue(B_CONTROL_ON);
-			fOntologies->SetValue(B_CONTROL_ON);
 			_Start(false);
+			return;
+		}
+		if (fAll.IndexOf(id) >= 0) {
+			// (what is left out then is an ontology)
+			fHasFocus = false;
+			BString status(fFocusRef.name);
+			status << " is an ontology: not part of the graph.";
+			fStatus->SetText(status.String());
 			return;
 		}
 		if (fAll.IndexOf(id) < 0 && !fTruncated) {

@@ -66,8 +66,8 @@ Restart quits it and lets the daemon start it again, or, for a server that was s
 ### The graph
 
 *Graph...* in the menu, or Command+click on the knot, opens the graph of the objects and their relations (`src/graph/GraphData` reads it from the attributes, `src/ui/GraphWindow` shows it, the layout and the SVG are in `SenGraph.h` of
-sento): dots and lines, zoom, selection, export of the view and of a selection as SVG, a dark look that is remembered (`SEN:darkMode` in the settings). It opens centred on a file when one is given (Akita: Command+double click) or
-selected in Akita. See the [user guide](https://github.com/sen-laboratories/sento/blob/main/docs/user-guide.md#the-graph).
+sento): dots and lines, round thumbnails in the dots when zoomed in (`Media:Thumbnail`, `src/graph/NodePicture.h`), zoom, selection, export of the view and of a selection as SVG, a dark look that is remembered (`SEN:darkMode` in the settings). It opens centred on a file when one is given (Akita: Command+double click) or
+selected in Akita. *Sync with Akita* follows the folder and selection there (the window observes Akita, `sen::cmd::kSelectionNotice`) and shows there what is clicked (`kShowFile`). See the [user guide](https://github.com/sen-laboratories/sento/blob/main/docs/user-guide.md#the-graph).
 
 The environment variable `SEN_NO_DESKBAR=1` keeps a server that is started for a test out of the Deskbar (the knot is loaded from the file of the server: a second version of it would put a second image of the same classes
 into the Deskbar).
