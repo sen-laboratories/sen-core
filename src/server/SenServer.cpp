@@ -68,6 +68,8 @@ static const uint32 kIdsWritten = 'SDid';
 /** sent when the ontologies should be brought up to date (by the timer), and by the thread that did it */
 static const uint32 kUpdateOntologies = 'SOnu';
 static const uint32 kOntologiesUpdated = 'SOnd';
+/** some time after new types were installed: the question which application opens them */
+static const uint32 kAskAboutTypes = 'SOat';
 /** an optional migration has something to do and the user is to be asked; the answer of the user; the step that was run for a yes */
 static const uint32 kMigrationQuestion = 'SMqu';
 static const uint32 kMigrationAnswer = 'SMan';
@@ -99,6 +101,7 @@ static BMessage* RunOntologyUpdate(bool force)
 	int32 result = 0;
 	BPath installer;
 	bool found = FindOntologyInstaller(&installer);
+	BString ontologyLog;
 	if (found) {
 		// the output goes to a log that helps when ontologies do not show up
 		BPath log;
@@ -109,12 +112,31 @@ static BMessage* RunOntologyUpdate(bool force)
 		if (find_directory(B_USER_SETTINGS_DIRECTORY, &log) == B_OK && log.Append("sen/ontologies-update.log") == B_OK)
 			command << " > '" << log.Path() << "' 2>&1";
 		result = system(command.String());
+		ontologyLog = log.Path();
 	} else {
 		spdlog::debug("no ontology installer (sen_oni) found, ontologies are not updated");
 	}
 	BMessage* done = new BMessage(kOntologiesUpdated);
 	done->AddBool("installer", found);
 	done->AddInt32("result", result);
+	// the entity types that were installed (the installer says so for each): the server asks about the application of those that need it
+	FILE* file = ontologyLog.IsEmpty() ? NULL : fopen(ontologyLog.String(), "r");
+	if (file != NULL) {
+		static const char* const kInstalled = "successfully installed MIME type ";
+		char line[512];
+		while (fgets(line, sizeof(line), file) != NULL) {
+			BString text(line);
+			if (!text.StartsWith(kInstalled))
+				continue;
+			text.Remove(0, strlen(kInstalled));
+			text.Trim();
+			if (text.EndsWith("."))
+				text.Truncate(text.Length() - 1);
+			if (text.StartsWith("entity/"))
+				done->AddString("type", text);
+		}
+		fclose(file);
+	}
 	return done;
 }
 
@@ -224,6 +246,7 @@ SenServer::SenServer() : BApplication(sen::kServerSignature)
     fOntologyUpdating = false;
     fOntologyPending = false;
     fOntologyForce = false;
+    fTypesTimer = NULL;
 
 	// watch all mounted volumes for new entries to ensure that copies get their own SEN:ID, and be told about volumes that
 	// are mounted later
@@ -289,6 +312,7 @@ SenServer::~SenServer()
     delete fDeskbarRetry;
     delete fIdsWrittenRunner;
     delete fOntologyTimer;
+    delete fTypesTimer;
     delete fUi;
     spdlog::info("Goodbye:)");
     stop_watching(this);
@@ -368,6 +392,13 @@ void SenServer::ScheduleOntologyUpdate(bigtime_t delay, int32 count)
 {
     delete fOntologyTimer;
     fOntologyTimer = new BMessageRunner(this, new BMessage(kUpdateOntologies), delay, count);
+}
+
+void SenServer::AskAboutTypesLater()
+{
+    delete fTypesTimer;
+    BMessage ask(kAskAboutTypes);
+    fTypesTimer = new BMessageRunner(BMessenger(this), &ask, 15000000, 1);
 }
 
 void SenServer::StartOntologyUpdate()
@@ -578,8 +609,27 @@ void SenServer::MessageReceived(BMessage* message)
 			spdlog::debug("ontology update done");
 		else
 			spdlog::warn("the ontology update ended with {} (see sen/ontologies-update.log in the settings)", result);
+		// (packages arrive one after the other and the update is repeated: the question waits until it is quiet)
+		BString type;
+		for (int32 i = 0; message->FindString("type", i, &type) == B_OK; i++) {
+			if (!fNewTypes.HasString(type))
+				fNewTypes.Add(type);
+		}
+		if (message->HasString("type"))
+			AskAboutTypesLater();
 		if (fOntologyPending)
 			StartOntologyUpdate();
+		return;
+	}
+	if (message->what == kAskAboutTypes) {
+		if (fOntologyUpdating) {
+			AskAboutTypesLater();
+			return;
+		}
+		delete fTypesTimer;
+		fTypesTimer = NULL;
+		fUi->AskAboutTypeApps(fNewTypes);
+		fNewTypes.MakeEmpty();
 		return;
 	}
 	// the menu: now, not when a package changes

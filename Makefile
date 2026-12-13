@@ -38,6 +38,7 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/ui/QueryFiles.cpp \
 	src/ui/SenUi.cpp \
 	src/ui/StatItem.cpp \
+	src/ui/TypeAppsWindow.cpp \
 	src/stats/SenStats.cpp \
 	src/stats/SenIndices.cpp \
 	src/server/SenServer.cpp

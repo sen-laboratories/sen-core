@@ -7,6 +7,7 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <Node.h>
+#include <StringList.h>
 
 class BMessage;
 class BWindow;
@@ -36,6 +37,9 @@ public:
 	void			RememberCurrentContext();
 	/** Asks how to report a problem, from the menu or after a crash of the server (@p crashed). */
 	void			AskToReport(bool crashed);
+
+	/** The entity types that were installed or changed: if a plugin is the preferred application of one, the user is asked which application opens them. */
+	void			AskAboutTypeApps(const BStringList& types);
 
 	/** A node monitor message `B_ENTRY_MOVED`: a renamed current context stays the current one. */
 	void			ContextEntryMoved(const BMessage* monitor);
@@ -78,6 +82,7 @@ private:
 	BMessenger			fExport;
 	BMessenger			fImport;
 	BMessenger			fAbout;
+	BMessenger			fTypeApps;
 	BMessenger			fGraph;
 	node_ref			fCurrentContext;
 	/** @brief When the server was asked to stop but is no service of the launch daemon, it quits by itself after a moment. */

@@ -10,6 +10,7 @@
 #include "ExchangeWindows.h"
 #include "GraphWindow.h"
 #include "InfoWindow.h"
+#include "TypeAppsWindow.h"
 #include "QueryFiles.h"
 #include "../stats/SenStats.h"
 
@@ -70,6 +71,9 @@ bool
 SenUi::Handle(BMessage* message)
 {
 	switch (message->what) {
+		case sen::cmd::kUiShowTypeApps:
+			AskAboutTypeApps(BStringList());
+			return true;
 		case sen::cmd::kUiShowInfo:
 			_Show(&fInfo, &SenUi::_MakeInfo, 'IWac');
 			return true;
@@ -155,11 +159,33 @@ SenUi::Handle(BMessage* message)
 void
 SenUi::CloseWindows()
 {
-	BMessenger* windows[] = {&fInfo, &fCheck, &fExport, &fImport, &fAbout, &fGraph};
+	BMessenger* windows[] = {&fInfo, &fCheck, &fExport, &fImport, &fAbout, &fGraph, &fTypeApps};
 	for (BMessenger* window : windows) {
 		if (window->IsValid())
 			window->SendMessage(B_QUIT_REQUESTED);
 	}
+}
+
+
+void
+SenUi::AskAboutTypeApps(const BStringList& types)
+{
+	if (fTypeApps.IsValid()) {
+		BMessage show(TypeAppsWindow::kShowTypes);
+		show.AddStrings("type", types);
+		if (fTypeApps.SendMessage(&show) == B_OK)
+			return;
+	}
+	// (only when there is something to decide)
+	BStringList ofPlugins;
+	TypeAppsWindow::TypesOfPlugins(&ofPlugins);
+	if (ofPlugins.IsEmpty())
+		return;
+	TypeAppsWindow* window = new TypeAppsWindow(types);
+	window->RemoveShortcut('Q', B_COMMAND_KEY);
+	window->AddShortcut('Q', B_COMMAND_KEY, new BMessage(B_QUIT_REQUESTED));
+	fTypeApps = BMessenger(window);
+	window->Show();
 }
 
 

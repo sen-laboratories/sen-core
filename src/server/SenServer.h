@@ -9,6 +9,7 @@
 #include "../ui/SenUi.h"
 #include "../ui/Worker.h"
 
+#include <StringList.h>
 #include <Application.h>
 #include <MessageRunner.h>
 #include <File.h>
@@ -56,6 +57,8 @@ private:
      */
     void                ScheduleOntologyUpdate(bigtime_t delay, int32 count);
     void                StartOntologyUpdate();
+    /** @brief Ask (in a while) which application opens the entity types of fNewTypes. */
+    void                AskAboutTypesLater();
     bool                IsPackagesDir(dev_t device, ino_t directory) const;
 
     RelationHandler*    relationHandler;
@@ -79,4 +82,7 @@ private:
     /** @brief Packages changed while an update was running: another one follows. */
     bool                fOntologyPending;
     bool                fOntologyForce;        ///< the next update is the whole check, also when nothing seems to have changed (the menu: Update)
+    /** @brief The entity types that the updates installed lately, and the wait before the user is asked about them. */
+    BStringList         fNewTypes;
+    BMessageRunner*     fTypesTimer;
 };
