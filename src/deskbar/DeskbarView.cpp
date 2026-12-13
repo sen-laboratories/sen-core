@@ -12,6 +12,7 @@
 #include <sen/SenLookup.h>
 #include <sen/SenKey.h>
 #include <sen/SenOntoCore.h>
+#include <sen/SenOntoJournal.h>
 #include <sen/Sensei.h>
 
 #include "../stats/SenStats.h"
@@ -865,7 +866,7 @@ DeskbarView::_BuildMenu()
 	// today's page of the journal of the current context, made if there is none yet
 	entry_ref notes;
 	if (FindNotesPlugin(&notes))
-		menu->AddItem(new BMenuItem("Daily Note", new BMessage(sensei::cmd::kDailyNote)));
+		menu->AddItem(new IconItem("Add Journal Entry" B_UTF8_ELLIPSIS, new BMessage(sensei::cmd::kDailyNote), IconOfType(sen::onto::journal::mime::kJournalEntry)));
 	menu->AddSeparatorItem();
 
 	int32 before = menu->CountItems();

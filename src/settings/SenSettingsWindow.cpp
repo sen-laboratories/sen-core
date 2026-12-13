@@ -12,6 +12,7 @@
 #include <sen/Sensei.h>
 #include <sen/SenMessagePath.h>
 #include <sen/SenOntoCore.h>
+#include <sen/SenOntoJournal.h>
 #include <sen/SenSettingsForm.h>
 #include <sen/SenSettingsFormHost.h>
 
@@ -68,6 +69,8 @@ enum {
 
 // the location server (Basho, github.com/sen-laboratories/basho): independent of SEN; its settings are shown here as those of a plugin are
 const char* const kLocationServerSignature = "application/x-vnd.basho-location_server";
+// the plugin of the journal: its settings have a node of their own below SEN (Shoji shows the same form from a journal entry)
+const char* const kJournalPluginSignature = "application/x-vnd.sen-plugin.sen-labs.notes-enricher";
 
 const bigtime_t kAnswerTimeout = 8000000;		// a plugin that has to be started may take a while
 const bigtime_t kStartTimeout = 12000000;	// (a plugin that was started for the request answers to the window, which waits this long)
@@ -619,6 +622,16 @@ SettingsWindow::_BuildTree(const entry_ref* pluginFile, const char* node)
 		access->UseTypeIcon("application/x-vnd.Be-elfexecutable");		// (the standard icon of an application: the three boxes)
 		fTree->AddItem(access);
 	}
+	// Journal: what a new page of the journal looks like. The settings are those of its plugin, which keeps and checks them.
+	entry_ref journal;
+	int32 journalIndex = -1;
+	if (be_roster->FindApp(kJournalPluginSignature, &journal) == B_OK && HasSettings(journal)) {
+		NodeItem* item = new NodeItem("Journal", 1, true, NULL, kJournalPluginSignature, &journal);
+		item->UseTypeIcon(sen::onto::journal::mime::kJournalEntry);
+		fTree->AddItem(item);
+		journalIndex = fTree->CountItems() - 1;
+	}
+	int32 pluginsIndex = fTree->CountItems();
 	fTree->AddItem(new NodeItem("Plugins", 0, true, sen::key::kScopePlugins, "", NULL, sen::onto::core::mime::kPlugin));
 
 	BString givenSignature;
@@ -645,6 +658,9 @@ SettingsWindow::_BuildTree(const entry_ref* pluginFile, const char* node)
 			BString signature;
 			BString name = PluginName(ref, &signature);
 			if (signature.IsEmpty() || !seen.insert(signature.String()).second)
+				continue;
+			// (the journal has its node above)
+			if (journalIndex >= 0 && signature == kJournalPluginSignature && !(pluginFile != NULL && signature == givenSignature))
 				continue;
 			// a plugin that does not say that it has settings is not listed (unless it is the one that was given: a developer wants to see it)
 			if (!(pluginFile != NULL && signature == givenSignature) && !HasSettings(ref))
@@ -675,7 +691,9 @@ SettingsWindow::_BuildTree(const entry_ref* pluginFile, const char* node)
 		fTree->AddItem(new NodeItem(givenName.String(), 2, true, NULL, givenSignature.String(), pluginFile));
 	}
 	if (node != NULL && strcmp(node, "plugins") == 0 && pluginFile == NULL)
-		select = 2;
+		select = pluginsIndex;
+	if (node != NULL && strcmp(node, "journal") == 0 && pluginFile == NULL && journalIndex >= 0)
+		select = journalIndex;
 	if (node != NULL && strcmp(node, "enrich") == 0 && pluginFile == NULL && enrichIndex >= 0)
 		select = enrichIndex;
 	if (node != NULL && strcmp(node, "location") == 0 && pluginFile == NULL && locationIndex >= 0)
@@ -1075,9 +1093,12 @@ SettingsWindow::_Answered(BMessage* message)
 	else
 		_Status("");
 
-	BMessage settings;
+	BMessage settings, schema;
 	const bool have = message->FindMessage(form::kFieldSettings, &settings) == B_OK;
-	const bool changed = have && !settings.HasSameData(fSettings, true, true);
+	const bool newSchema = message->FindMessage(form::kFieldSchema, &schema) == B_OK && !schema.HasSameData(fSchema, true, true);
+	if (newSchema)
+		fSchema = schema;
+	const bool changed = have && (newSchema || !settings.HasSameData(fSettings, true, true));
 	if (changed)
 		fSettings = settings;
 	// New data make the form again (which also enables a button that was pressed); an answer that says what the form has only ends the waiting of the button
