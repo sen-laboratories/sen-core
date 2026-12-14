@@ -33,6 +33,37 @@
 
 namespace {
 
+/**
+ * The attribute of a lazy relation remembers which item an entity was made from ("<id of the target>\t<key>", one string for each). A relation whose entity was deleted is worked out
+ * again, and the plugin cannot always find the entities that are still there (a cited work without a DOI): their items are not offered a second time.
+ */
+constexpr char kMadeFrom[] = "SEN:madeFrom";
+
+/** whether the item with the key was made into an entity that the relation still has */
+bool
+HasEntity(const BMessage& relations, const char* key)
+{
+    const char* each;
+    for (int32 index = 0; relations.FindString(kMadeFrom, index, &each) == B_OK; index++) {
+        const char* tab = strchr(each, '\t');
+        if (tab != NULL && strcmp(tab + 1, key) == 0 && sen::relation::CountSets(relations, BString(each, tab - each).String()) > 0)
+            return true;
+    }
+    return false;
+}
+
+/** whether there is a relation to the target that the same creator made */
+bool
+HasSetOf(const BMessage& relations, const char* targetId, const char* provenance)
+{
+    BMessage set;
+    for (int32 index = 0; sen::relation::GetSet(relations, targetId, index, &set) == B_OK; index++) {
+        if (strcmp(set.GetString(sen::onto::core::attr::kRelProvenance, ""), provenance) == 0)
+            return true;
+    }
+    return false;
+}
+
 /** the properties of a relation that an item becomes: what the item says, without what only names it (its key, the name in the menus) */
 BMessage
 PropertiesOfItem(const BMessage& item, const char* provenance)
@@ -74,9 +105,12 @@ DropWhatTheTargetSays(const entry_ref& target, BMessage* properties)
 
 
 status_t RelationHandler::StoreItems(const entry_ref& sourceRef, const char* relationType, const BMessage& relationConfig, const BMessage& items,
-                                     const char* provenance, bool markResolved, int32* stored)
+                                     const char* provenance, bool markResolved, int32* stored, bool keepExisting)
 {
     *stored = 0;
+    BMessage before;                        // what the relation has already: not stored a second time when it is worked out again
+    if (keepExisting)
+        ReadRelationMessage(sourceRef, relationType, &before);
     BStringList keys;                       // the keys of what is stored now: the items that were pending for them before go
     std::vector<std::pair<std::string, BMessage>> pending;     // the items that are no files yet: key, properties
 
@@ -94,6 +128,8 @@ status_t RelationHandler::StoreItems(const entry_ref& sourceRef, const char* rel
             keys.Add(key);
         if (hasTarget && targetRef == sourceRef)
             continue;           // (a work that cites itself)
+        if (keepExisting && key[0] != '\0' && HasEntity(before, key))
+            continue;
         if (hasTarget) {
             sen::AttrSnapshot tx;
             BString relationId;
@@ -101,6 +137,10 @@ status_t RelationHandler::StoreItems(const entry_ref& sourceRef, const char* rel
             BMessage properties = PropertiesOfItem(item, provenance);
             if (relationConfig.GetBool(sen::conf::kLazy, false))
                 DropWhatTheTargetSays(targetRef, &properties);
+            char targetId[sen::id::kLength];
+            if (keepExisting && GetOrCreateId(&targetRef, targetId, false) == B_OK
+                    && HasSetOf(before, targetId, properties.GetString(sen::onto::core::attr::kRelProvenance, "")))
+                continue;
             if (AddRelationTx(sourceRef, targetRef, relationType, properties, relationConfig, &tx, &relationId, &created) == B_OK) {
                 (*stored)++;
                 continue;
@@ -181,7 +221,7 @@ status_t RelationHandler::ResolveLazily(const entry_ref& sourceRef, const char* 
     if (status != B_OK)
         return status;
     int32 stored = 0;
-    return StoreItems(sourceRef, relationType, relationConfig, pluginReply, pluginSig.String(), true, &stored);
+    return StoreItems(sourceRef, relationType, relationConfig, pluginReply, pluginSig.String(), true, &stored, true);
 }
 
 
@@ -218,7 +258,7 @@ status_t RelationHandler::MaterialisePending(const entry_ref& sourceRef, const c
         return status;
 
     // each item of a key that has an entity now is a relation to it, with the inverse (cited by)
-    BStringList done;
+    BStringList done, madeFrom;
     BMessage target;
     for (int32 index = 0; pluginReply.FindMessage(sensei::key::kTargets, index, &target) == B_OK; index++) {
         entry_ref targetRef;
@@ -245,12 +285,15 @@ status_t RelationHandler::MaterialisePending(const entry_ref& sourceRef, const c
         if (!stored)
             continue;
         done.Add(key);
+        char targetId[sen::id::kLength];
+        const bool hasId = GetOrCreateId(&targetRef, targetId, true) == B_OK;
+        if (hasId && targetRef != sourceRef)
+            madeFrom.Add(BString(targetId) << "\t" << key);
         if (reply != NULL) {
-            char targetId[sen::id::kLength];
             BMessage answer;
             answer.AddRef(sen::key::kTargetRef, &targetRef);
             answer.AddString(sen::key::kItemId, key);
-            if (GetOrCreateId(&targetRef, targetId, true) == B_OK)
+            if (hasId)
                 answer.AddString(sen::key::kTargetId, targetId);
             reply->AddMessage(sensei::key::kTargets, &answer);
         }
@@ -264,6 +307,8 @@ status_t RelationHandler::MaterialisePending(const entry_ref& sourceRef, const c
         return status;
     for (int32 i = 0; i < done.CountStrings(); i++)
         sen::relation::RemovePending(&forward, done.StringAt(i).String());
+    for (int32 i = 0; i < madeFrom.CountStrings(); i++)
+        forward.AddString(kMadeFrom, madeFrom.StringAt(i));
     sen::AttrSnapshot tx;
     status = StoreRelationMessage(sourceRef, relationType, forward, &tx);
     if (status != B_OK)

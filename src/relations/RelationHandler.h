@@ -132,7 +132,7 @@ public:
          * was worked out (key::kResolvedAt), also when there are no items.
          */
         status_t    StoreItems(const entry_ref& sourceRef, const char* relationType, const BMessage& relationConfig, const BMessage& items, const char* provenance,
-                               bool markResolved, int32* stored);
+                               bool markResolved, int32* stored, bool keepExisting = false);
         /** the signature of the program that sent a request (its command if it is no application), empty for one of the server itself: the creator of a relation */
         static BString SenderOf(const BMessage* message);
         /** sen::cmd::kRelationsStoreItems */
@@ -248,7 +248,9 @@ private:
                                             sen::AttrSnapshot* tx, int32* removed);
         /** the same for a file that is known by its ID only (it may be gone); @p target, if not NULL, is the file itself, which is left alone */
         status_t    RemoveIncomingRelationsOfId(const char* targetId, const entry_ref* target, const char* onlyType, bool allowReadOnly,
-                                            sen::AttrSnapshot* tx, int32* removed);
+                                            sen::AttrSnapshot* tx, int32* removed, bool resolveAgain = false);
+        /** a lazy relation is worked out again the next time it is asked for */
+        void        ForgetResolved(const entry_ref& source, const char* relationType, sen::AttrSnapshot* tx);
         /** whether a file of the ID of this one lists it as a target of a relation of the type (what ResolveReverseRelations() would find) */
         bool        HasReverseRelations(const entry_ref* ref, const char* relationType);
 

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Entry.h>
+#include <Message.h>
 #include <Window.h>
 
 #include "Worker.h"
@@ -15,6 +16,7 @@
 
 #include <sen/SenGraph.h>
 
+class BBitmap;
 class BButton;
 class BCheckBox;
 class BFilePanel;
@@ -47,6 +49,7 @@ public:
 	virtual void	DispatchMessage(BMessage* message, BHandler* handler);
 	virtual void	MessageReceived(BMessage* message);
 	virtual bool	QuitRequested();
+	virtual void	WindowActivated(bool active);
 
 private:
 	/** @param live a refresh because the files changed: the zoom, the place and the selection stay, and nothing is said while it is read */
@@ -65,11 +68,17 @@ private:
 	/** the cards of what is under the mouse in the graph: on or off */
 	void			_UpdatePreview();
 	sen::EntityCard*	_LoadCard(const std::string& id) const;
+	BBitmap*			_LoadPicture(const std::string& id) const;
+	/** "Sync with Akita": the graph observes what is open and selected there (sen::cmd::kSelectionNotice) and shows there what is clicked here */
+	bool			_Syncing() const;
+	void			_Sync(bool on);
+	void			_Align();
+	void			_ShowInAkita(const char* id);
 
 	GraphView*		fView;
 	BCheckBox*		fMeta;
 	BCheckBox*		fUnconnected;
-	BCheckBox*		fOntologies;
+	BCheckBox*		fSync;
 	BCheckBox*		fPreview;
 	BCheckBox*		fDark;
 	BButton*		fSaveSelection;
@@ -92,6 +101,10 @@ private:
 	std::vector<BQuery*>			fQueries;	///< live queries for the objects of SEN, one for each volume that has them
 	bool							fHasFocus;	///< a file to centre the graph on, as soon as the graph is there
 	entry_ref						fFocusRef;
+	BMessage						fNotice;		///< what Akita said last, until it is followed
+	BMessageRunner*					fShowRunner;	///< a clicked node is shown in Akita after the time of a double click
+	std::string						fShowing;		///< the id of the file that Akita was asked to show ...
+	bigtime_t						fShowingSince;	///< ... and when
 };
 
 }	// namespace ui

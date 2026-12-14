@@ -689,14 +689,18 @@ status_t RelationHandler::RemoveRelationsMadeBy(const entry_ref& source, const c
     }
 
     // a relation that is worked out when it is asked for (the citations of a paper) is marked as worked out: it is no more, so it is worked out again, with what the plugin knows now
-    for (const std::string& type : types) {
-        BMessage stored;
-        if (ReadRelationMessage(source, type.c_str(), &stored) == B_OK && stored.HasData(sen::key::kResolvedAt, B_TIME_TYPE)) {
-            stored.RemoveName(sen::key::kResolvedAt);
-            StoreRelationMessage(source, type.c_str(), stored, tx);
-        }
-    }
+    for (const std::string& type : types)
+        ForgetResolved(source, type.c_str(), tx);
     return failure;
+}
+
+void RelationHandler::ForgetResolved(const entry_ref& source, const char* relationType, sen::AttrSnapshot* tx)
+{
+    BMessage stored;
+    if (ReadRelationMessage(source, relationType, &stored) == B_OK && stored.HasData(sen::key::kResolvedAt, B_TIME_TYPE)) {
+        stored.RemoveName(sen::key::kResolvedAt);
+        StoreRelationMessage(source, relationType, stored, tx);
+    }
 }
 
 int32 RelationHandler::CountRelationsMadeBy(const entry_ref& source, const char* provenance)
@@ -810,7 +814,7 @@ status_t RelationHandler::RemoveIncomingRelations(const entry_ref& target, const
 }
 
 status_t RelationHandler::RemoveIncomingRelationsOfId(const char* targetId, const entry_ref* target, const char* onlyType, bool allowReadOnly,
-                                                      sen::AttrSnapshot* tx, int32* removed)
+                                                      sen::AttrSnapshot* tx, int32* removed, bool resolveAgain)
 {
     status_t status = B_OK;
 
@@ -854,6 +858,9 @@ status_t RelationHandler::RemoveIncomingRelationsOfId(const char* targetId, cons
             if (status != B_OK)
                 return status;
             (*removed)++;
+            // (what a lazy relation found is gone: it is worked out again when it is asked for, so that it is offered again)
+            if (resolveAgain)
+                ForgetResolved(file, types.StringAt(t).String(), tx);
         }
     }
     return B_OK;
@@ -881,7 +888,7 @@ status_t RelationHandler::RemoveReferences(const BMessage* message, BMessage* re
 
     sen::AttrSnapshot tx;
     int32 removed = 0;
-    status_t status = RemoveIncomingRelationsOfId(id.String(), hasGone ? &gone : NULL, NULL, true, &tx, &removed);
+    status_t status = RemoveIncomingRelationsOfId(id.String(), hasGone ? &gone : NULL, NULL, true, &tx, &removed, true);
     if (status != B_OK) {
         tx.Restore();
         sen::reply::SetDetail(reply, (BString("failed to remove the references to ") << id << ": " << strerror(status)).String());
@@ -952,6 +959,8 @@ status_t RelationHandler::RemoveAllRelations(const BMessage* message, BMessage* 
             if (status != B_OK)
                 break;
             removed++;
+            if (staleOnly)
+                ForgetResolved(source, type.String(), &tx);
         }
     }
 

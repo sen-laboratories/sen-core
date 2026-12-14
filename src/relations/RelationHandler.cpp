@@ -1196,6 +1196,7 @@ status_t RelationHandler::ResolveRelationPropertyTargetIds(const BMessage* relat
 /**
  * The name to show for a file in a menu or a folder of relations: its title (dc:title) where it has one; for the type of a
  * MIME database (a file there), the short description of the type, not the name of the type; else the name of the file.
+ * A retracted work is said so after its title, which has no mark (bibo:status says it).
  */
 BString RelationHandler::DisplayNameOf(const entry_ref& ref)
 {
@@ -1203,8 +1204,12 @@ BString RelationHandler::DisplayNameOf(const entry_ref& ref)
     BString name;
     if (node.InitCheck() == B_OK) {
         for (const char* attribute : {"dc:title", "META:S:DESC"}) {
-            if (node.ReadAttrString(attribute, &name) == B_OK && !name.IsEmpty())
+            if (node.ReadAttrString(attribute, &name) == B_OK && !name.IsEmpty()) {
+                BString status;
+                if (node.ReadAttrString("bibo:status", &status) == B_OK && status == "retracted" && !name.EndsWith(" (retracted)"))
+                    name << " (retracted)";
                 return name;
+            }
         }
     }
     return BString(ref.name);
