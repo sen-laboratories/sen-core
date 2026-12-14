@@ -369,6 +369,46 @@ TEST(PendingItemsStayWhenTheLastTargetIsRemoved)
 	RemoveType();
 }
 
+TEST(ADeletedTargetIsOfferedAgain)
+{
+	InstallType();
+	Fixture f("lazy-deleted", 0);
+	entry_ref paper = f.Create("paper", kSourceFileType);
+	f.Create("cited-1", "text/plain");
+	Get(paper);
+	Get(paper, true);
+	CHECK_EQ(Lines(f, "resolved"), 1);
+
+	// the entity of one work is deleted for good: its references go, as when the Trash is emptied
+	entry_ref made = RefOf(f, "made/arxiv:2101.0001");
+	const BString id(IdOf(made).c_str());
+	CHECK_EQ(BEntry(&made).Remove(), B_OK);
+	BMessage gone(sen::cmd::kRelationsRemoveReferences);
+	gone.AddString(sen::attr::kId, id);
+	gone.AddRef(sen::key::kSourceRef, &made);
+	BMessage reply;
+	CHECK(BMessenger(sen::kServerSignature).SendMessage(&gone, &reply, 10000000, 10000000) == B_OK);
+	CHECK_EQ(reply.GetInt32(sen::key::kCount, -1), 1);
+	CHECK(!Stored(paper, kLazyType).HasData(sen::key::kResolvedAt, B_TIME_TYPE));
+	CHECK(TypesOf(Send(sen::cmd::kRelationsGetAll, &paper, NULL)).count(kLazyType) == 1);
+
+	// worked out again: the work is offered again; the others, which are there, are neither offered nor stored a second time
+	// (the stub does not find the entity of work A, which it made, as a plugin does not find a cited work without a DOI)
+	Answer answer = Get(paper);
+	CHECK_EQ(Lines(f, "resolved"), 2);
+	CHECK_EQ(answer.pending.size(), (size_t) 1);
+	CHECK(answer.pending.count("arxiv:2101.0001") == 1);
+	CHECK_EQ(answer.sets["cited-1"].size(), (size_t) 1);
+	CHECK_EQ(answer.sets["doi:10.1_a"].size(), (size_t) 2);
+
+	// ... and becomes an entity and a relation again
+	Answer again = Get(paper, true);
+	CHECK_EQ(again.pending.size(), (size_t) 0);
+	CHECK_EQ(again.refs.size(), (size_t) 3);
+	CHECK_EQ(again.sets["arxiv:2101.0001"].size(), (size_t) 1);
+	RemoveType();
+}
+
 int
 main()
 {
