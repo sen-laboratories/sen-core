@@ -64,6 +64,7 @@ enum {
 	kMsgDefaults	= 'SSdf',
 	kMsgOpenFile	= 'SSof',
 	kMsgTimeout		= 'SStm',	// nothing came for the request: serial
+	kMsgSlow		= 'SSsl',	// the answer to a button takes a while
 	kMsgAbout		= 'SSab'	// the (i) of a plugin was clicked
 };
 
@@ -503,7 +504,9 @@ SettingsWindow::SettingsWindow(const entry_ref* pluginFile, const char* node)
 	fSerial(0),
 	fHasResend(false),
 	fActionPending(false),
-	fTimeout(NULL)
+	fTimeout(NULL),
+	fSlow(NULL),
+	fQuiet(false)
 {
 	fTree = new BOutlineListView("tree", B_SINGLE_SELECTION_LIST);
 	fTree->SetSelectionMessage(new BMessage(kMsgSelect));
@@ -580,6 +583,7 @@ SettingsWindow::SettingsWindow(const entry_ref* pluginFile, const char* node)
 SettingsWindow::~SettingsWindow()
 {
 	delete fTimeout;
+	delete fSlow;
 }
 
 
@@ -783,6 +787,11 @@ SettingsWindow::MessageReceived(BMessage* message)
 			if (fForm != NULL)
 				form::Defaults(fForm);
 			break;
+		case kMsgSlow:
+			// (no answer yet: a lookup on the internet, or a plugin that is busy)
+			_Status("Waiting for reply...");
+			break;
+
 		case kMsgTimeout:
 			if (fWaiting && message->GetInt32("serial", 0) == fSerial) {
 				fWaiting = false;
@@ -851,13 +860,14 @@ SettingsWindow::_Select(const Target* target)
 
 
 void
-SettingsWindow::_Request(const Target& target)
+SettingsWindow::_Request(const Target& target, bool quiet)
 {
 	if (fForm == NULL)
 		return;
+	fQuiet = quiet;
 	if (target.core) {
 		_Status("Reading the settings...");
-	} else {
+	} else if (!quiet) {
 		// a plugin may take a while to start: the form of the one before is not left standing
 		BString text("Reading the settings of ");
 		text << target.name << "...";
@@ -963,6 +973,17 @@ SettingsWindow::_Ready(BMessage* message)
 		return;
 	}
 
+	// (a plugin that was started again to take a change: the form already shows its settings, the answer to the change says what they are now)
+	if (fQuiet && fHasResend) {
+		fQuiet = false;
+		fHasResend = false;
+		BMessage again(fResend);
+		fResend.MakeEmpty();
+		_SendChanges(again, false);
+		return;
+	}
+	fQuiet = false;
+
 	fSettings = settings;
 	fSchema.MakeEmpty();
 	fDefaultsMessage.MakeEmpty();
@@ -1017,7 +1038,12 @@ SettingsWindow::_Action(BMessage* message)
 	// (a button that has a line of its own for what came of it says there that the answer is awaited: the status line of the window is then for nothing else, and is cleared)
 	BMessage attributes;
 	const bool hasLine = fSchema.FindMessage(path, &attributes) == B_OK && attributes.HasString(form::kAttrShows);
-	_Status(hasLine ? "" : "Waiting for reply...");
+	_Status("");
+	if (!hasLine) {
+		// (most answers are there at once: a line that comes and goes would only flicker)
+		BMessage slow(kMsgSlow);
+		fSlow = new BMessageRunner(BMessenger(this), &slow, 700000, 1);
+	}
 	fActionPending = hasLine;
 	fActionPath = path;
 	_SendChanges(changes);
@@ -1055,7 +1081,7 @@ SettingsWindow::_SendChanges(const BMessage& changes, bool retry)
 			again.page = fPage;
 			again.name = fName;
 			again.file = fFile;
-			_Request(again);
+			_Request(again, true);
 			return;
 		}
 		// (another change while the plugin is being started again, a key and then its switch: it goes with the one that waits)
@@ -1131,6 +1157,9 @@ SettingsWindow::_ShowNote(const char* text, bool offerFile)
 void
 SettingsWindow::_Status(const char* text)
 {
+	// (what is said now is not to be replaced by what was waited for)
+	delete fSlow;
+	fSlow = NULL;
 	fStatus->SetText(text);
 }
 

@@ -49,7 +49,8 @@ private:
 	float			_TreeWidth();
 	void			_SelectBelow(int32 fullIndex);
 	void			_Select(const Target* target);
-	void			_Request(const Target& target);
+	/** With `quiet` the form that is shown stays: the plugin of it is only started again, to take a change. */
+	void			_Request(const Target& target, bool quiet = false);
 	void			_Ready(BMessage* message);
 	void			_Changed(BMessage* message);
 	void			_Action(BMessage* message);
@@ -81,6 +82,8 @@ private:
 	bool				fWaiting;			///< a request is out (a plugin that was started answers to the window, so there is a time limit)
 	int32				fSerial;			///< of the request that is waited for: an answer to an older one is dropped
 	BMessageRunner*		fTimeout;
+	BMessageRunner*		fSlow;				///< says that an answer is awaited, if it takes long enough to be noticed
+	bool				fQuiet;				///< the request that is out keeps the form as it is
 	BMessage			fSettings;			///< as the form has them now (the last change)
 	BMessage			fSchema;
 	BMessage			fDefaultsMessage;

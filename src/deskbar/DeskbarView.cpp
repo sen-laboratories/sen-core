@@ -10,6 +10,7 @@
 
 #include <sen/Sen.h>
 #include <sen/SenLookup.h>
+#include <sen/SenContexts.h>
 #include <sen/SenKey.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoJournal.h>
@@ -39,6 +40,7 @@
 
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #include <algorithm>
 #include <string>
@@ -769,8 +771,9 @@ DeskbarView::_AddPluginMenu(BMenu* menu)
 
 
 /**
- * Today's page of the journal of the current context, made if there is none yet: choosing the menu itself takes the default template (shown in bold), its items are
- * the other templates in use.
+ * Today's page of the journal of the current context, made if there is none yet: choosing the menu itself takes the template of the first rule of the journal's
+ * settings that fits now, else the default one (shown in bold); its items are the templates in use. Where a rule asks for a place, which is not looked up for a menu,
+ * none is bold.
  */
 void
 DeskbarView::_AddJournalMenu(BMenu* menu)
@@ -780,15 +783,28 @@ DeskbarView::_AddJournalMenu(BMenu* menu)
 		return;
 	std::string defaultName;
 	const std::vector<sen::note::Template> templates = sen::note::LoadTemplates(&defaultName);
+
+	sen::note::Moment moment;
+	const time_t now = time(NULL);
+	struct tm parts;
+	if (localtime_r(&now, &parts) != NULL)
+		moment.hour = parts.tm_hour;
+	std::vector<std::string> contexts;
+	sen::contexts::List(&contexts, &moment.context);
+	moment.placeKnown = false;
+	bool unsure = false;
+	const std::string byRule = sen::note::TemplateByRules(sen::note::LoadTemplateRules(), templates, moment, &unsure);
+	const std::string taken = unsure ? std::string() : (byRule.empty() ? defaultName : byRule);
+
 	const char* type = sen::onto::journal::mime::kJournalEntry;
 	BMenu* journal = new BMenu("Journal");
 	for (const sen::note::Template& each : templates) {
-		if (!each.use && each.name != defaultName)
+		if (!each.use && each.name != defaultName && each.name != taken)
 			continue;
 		BMessage* entry = new BMessage(sensei::cmd::kDailyNote);
 		entry->AddString("template", each.name.c_str());
 		IconItem* item = new IconItem(sen::note::TemplateLabel(each.name).c_str(), entry, IconOfType(type));
-		item->SetBold(each.name == defaultName);
+		item->SetBold(each.name == taken);
 		journal->AddItem(item);
 	}
 	// (without the templates of the journal the plugin has its own: there is nothing to choose then)
