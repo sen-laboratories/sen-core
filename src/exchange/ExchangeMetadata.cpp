@@ -192,7 +192,7 @@ DescribeDataset(Dataset* dataset)
 				continue;
 			Ontology ontology = candidate.ontology;
 			if (name != "core")
-				ontology.requires.push_back("core");
+				ontology.dependencies.push_back("core");
 			dataset->ontologies.push_back(ontology);
 		}
 	}
