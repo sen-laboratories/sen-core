@@ -13,6 +13,7 @@
 #include <sen/SenKey.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoJournal.h>
+#include <sen/SenNoteTemplates.h>
 #include <sen/Sensei.h>
 
 #include "../stats/SenStats.h"
@@ -236,7 +237,11 @@ DeskbarView::MessageReceived(BMessage* message)
 	if (message->what == sensei::cmd::kDailyNote) {
 		entry_ref plugin;
 		if (FindNotesPlugin(&plugin)) {
+			// (with the template of the item that was chosen; the menu itself has none: the default one)
 			BMessage today(sensei::cmd::kDailyNote);
+			const char* templateName;
+			if (message->FindString("template", &templateName) == B_OK)
+				today.AddString("template", templateName);
 			be_roster->Launch(&plugin, &today);
 		}
 		return;
@@ -763,6 +768,40 @@ DeskbarView::_AddPluginMenu(BMenu* menu)
 }
 
 
+/**
+ * Today's page of the journal of the current context, made if there is none yet: choosing the menu itself takes the default template (shown in bold), its items are
+ * the other templates in use.
+ */
+void
+DeskbarView::_AddJournalMenu(BMenu* menu)
+{
+	entry_ref plugin;
+	if (!FindNotesPlugin(&plugin))
+		return;
+	std::string defaultName;
+	const std::vector<sen::note::Template> templates = sen::note::LoadTemplates(&defaultName);
+	const char* type = sen::onto::journal::mime::kJournalEntry;
+	BMenu* journal = new BMenu("Journal");
+	for (const sen::note::Template& each : templates) {
+		if (!each.use && each.name != defaultName)
+			continue;
+		BMessage* entry = new BMessage(sensei::cmd::kDailyNote);
+		entry->AddString("template", each.name.c_str());
+		IconItem* item = new IconItem(sen::note::TemplateLabel(each.name).c_str(), entry, IconOfType(type));
+		item->SetBold(each.name == defaultName);
+		journal->AddItem(item);
+	}
+	// (without the templates of the journal the plugin has its own: there is nothing to choose then)
+	if (journal->CountItems() == 0) {
+		delete journal;
+		menu->AddItem(new IconItem("Journal", new BMessage(sensei::cmd::kDailyNote), IconOfType(type)));
+		return;
+	}
+	journal->SetTargetForItems(this);
+	menu->AddItem(new IconItem(journal, new BMessage(sensei::cmd::kDailyNote), IconOfType(type)));
+}
+
+
 /** A menu for every type of classification (labels, topics, projects...): choosing the menu opens their folder, its items are the entities. */
 void
 DeskbarView::_AddClassificationMenus(BMenu* menu)
@@ -863,10 +902,7 @@ DeskbarView::_BuildMenu()
 
 	_AddContextMenu(menu);
 	_AddLibraryMenu(menu);
-	// today's page of the journal of the current context, made if there is none yet
-	entry_ref notes;
-	if (FindNotesPlugin(&notes))
-		menu->AddItem(new IconItem("Add Journal Entry" B_UTF8_ELLIPSIS, new BMessage(sensei::cmd::kDailyNote), IconOfType(sen::onto::journal::mime::kJournalEntry)));
+	_AddJournalMenu(menu);
 	menu->AddSeparatorItem();
 
 	int32 before = menu->CountItems();
