@@ -74,6 +74,8 @@ private:
 	int				fWantedTheme;
 	std::string		fStatus;
 	std::multimap<bigtime_t, Pending>	fQueue;
+	std::map<int, int>	fHeld;			///< how many notes of a channel and pitch ring (the bass is played again before the last one ends: only the last end switches it off)
+	int				fProgram[6];	///< what each channel is to play
 	sem_id			fLock;			///< guards fStatus (the thread writes it)
 };
 

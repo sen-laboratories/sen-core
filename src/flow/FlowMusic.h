@@ -32,7 +32,7 @@ struct VoiceSound {
 	int		low, high;		///< the register (MIDI notes)
 	int		velocity;		///< the usual strength 1..127
 	float	duration;		///< seconds
-	float	cooldown;		///< the least time between two notes of the voice, seconds
+	float	cooldown;		///< the least time between two notes of the voice, seconds; for the Context (the bass) the time between two notes of the bed, so that it never stops
 	int		volume;			///< controller 7
 	int		reverbSend;		///< controller 91
 };
@@ -75,15 +75,21 @@ public:
 	/** the pitch class of the key (0 C .. 11 B) */
 	int				Root() const { return fRoot; }
 
-	/** the notes for the events of one step of the scene; @p now is the time of the flight in seconds */
+	/** the bed starts again with the next frame (after a mute or a change of the theme) */
+	void			Restart() { fBedNext = 0; }
+
+	/** the notes for the events of one step of the scene; @p now is a clock in seconds that goes on while the flight is paused (the bass does not stop) */
 	void			Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes);
 
 private:
-	void			_Context(const Item& item, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	void			_Bed(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
 
 	int				fTheme;
 	int				fRoot;
 	uint32_t		fContext;
+	bool			fBed;			///< a Context has been flown into: the bass goes on until the end
+	double			fBedNext;		///< when the bed is played again
+	int				fBedBeats;
 	double			fLast[6];
 	int				fLastNote[6];
 	std::deque<double>	fStarts;

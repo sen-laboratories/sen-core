@@ -24,7 +24,7 @@ const int kRootCount = 5;
 const SoundTheme kThemes[3] = {
 	// Classical: concert hall
 	{"Classical", kLydian, 7, kReverbBallroom, 1.0f, 1.0f, {
-		/* Context  Acoustic Bass     */ {32, 36, 47, 62, 9.0f, 0.0f, 100, 70},
+		/* Context  Contrabass (arco) */ {43, 36, 47, 46, 6.5f, 4.5f, 80, 70},
 		/* Topic    Cello             */ {42, 48, 65, 56, 5.0f, 3.0f, 96, 80},
 		/* Concept  Violin            */ {40, 60, 77, 50, 4.0f, 2.4f, 88, 85},
 		/* Label    Flute             */ {73, 72, 88, 46, 2.2f, 1.6f, 84, 90},
@@ -32,7 +32,7 @@ const SoundTheme kThemes[3] = {
 		/* Node     Acoustic Piano    */ {0, 55, 84, 60, 3.0f, 0.9f, 100, 80}}},
 	// Cathedral: stone, slow voices, longer notes that blend into chords
 	{"Cathedral", kDorian, 7, kReverbCavern, 1.6f, 1.25f, {
-		/* Context  Church Organ      */ {19, 36, 47, 56, 9.0f, 0.0f, 90, 100},
+		/* Context  Church Organ      */ {19, 36, 47, 44, 9.0f, 7.0f, 72, 100},
 		/* Topic    String Ensemble 2 */ {49, 48, 65, 50, 5.0f, 3.0f, 90, 105},
 		/* Concept  Reed Organ        */ {20, 60, 77, 42, 4.0f, 2.4f, 80, 105},
 		/* Label    Recorder          */ {74, 72, 88, 44, 2.2f, 1.6f, 80, 110},
@@ -40,7 +40,7 @@ const SoundTheme kThemes[3] = {
 		/* Node     Choir Aahs        */ {52, 55, 79, 52, 3.0f, 0.9f, 92, 105}}},
 	// Modern: pads, open space
 	{"Modern", kLydian, 7, kReverbGarage, 1.3f, 1.0f, {
-		/* Context  Warm Pad          */ {89, 36, 53, 58, 9.0f, 0.0f, 96, 95},
+		/* Context  Warm Pad          */ {89, 36, 53, 46, 9.0f, 8.0f, 78, 95},
 		/* Topic    Bowed Pad         */ {92, 48, 65, 50, 5.0f, 3.0f, 90, 100},
 		/* Concept  Halo Pad          */ {94, 60, 77, 46, 4.0f, 2.4f, 84, 105},
 		/* Label    Crystal           */ {98, 72, 88, 44, 2.2f, 1.6f, 80, 105},
@@ -101,7 +101,10 @@ Composer::Composer()
 	:
 	fTheme(0),
 	fRoot(0),
-	fContext(0)
+	fContext(0),
+	fBed(false),
+	fBedNext(0),
+	fBedBeats(0)
 {
 	for (int i = 0; i < 6; i++) {
 		fLast[i] = -1000;
@@ -110,17 +113,12 @@ Composer::Composer()
 }
 
 
+/** The basso continuo: the root of the key in the bass, again and again before the last note has died away, so that it is a ground that never stops; every second time with its fifth. */
 void
-Composer::_Context(const Item& item, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+Composer::_Bed(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
 {
-	const uint32_t hash = HashOf(item.id);
-	// the bed belongs to the Context that is flown through: it comes again only when the Context changes, or after a long time
-	if (hash == fContext && now - fLast[0] < 30.0)
-		return;
-	fContext = hash;
-	fRoot = kRoots[hash % kRootCount];
 	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Context)];
-	// the bed: the root (the lowest note of its pitch class in the register), and a little later its fifth
+	fBedNext = now + std::max(voice.cooldown, 1.0f);
 	int bottom = -1;
 	for (int note = voice.low; note <= voice.high && bottom < 0; note++) {
 		if (note % 12 == fRoot)
@@ -135,14 +133,16 @@ Composer::_Context(const Item& item, double now, const SoundTheme& sound, std::v
 	root.duration = voice.duration * sound.durationScale;
 	root.pan = 64;
 	notes->push_back(root);
-	NoteEvent fifth = root;
-	fifth.note = root.note + 7;
-	fifth.velocity = std::max(1, voice.velocity * 3 / 4);
-	fifth.delay = 0.7f;
-	notes->push_back(fifth);
+	if (fBedBeats % 2 == 0) {
+		NoteEvent fifth = root;
+		fifth.note = bottom + 7;
+		fifth.velocity = std::max(1, voice.velocity * 2 / 3);
+		fifth.delay = 0.7f;
+		notes->push_back(fifth);
+	}
+	fBedBeats++;
 	fLast[0] = now;
-	fLastNote[0] = root.note;
-	fStarts.push_back(now);
+	fLastNote[0] = bottom;
 }
 
 
@@ -161,7 +161,15 @@ Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapsho
 		if (layer < 0 || layer > 5)
 			continue;
 		if (event.layer == Layer::Context) {
-			_Context(item, now, sound, notes);
+			// a new Context is a new key and a new bed at once; the one that is flown through already goes on by itself
+			const uint32_t hash = HashOf(item.id);
+			if (fBed && hash == fContext)
+				continue;
+			fContext = hash;
+			fRoot = kRoots[hash % kRootCount];
+			fBed = true;
+			fBedBeats = 0;
+			_Bed(now, sound, notes);
 			continue;
 		}
 
@@ -198,6 +206,10 @@ Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapsho
 		fLastNote[layer] = note.note;
 		fStarts.push_back(now);
 	}
+
+	// the bass goes on, whatever happens (a new Context has just made its own bed: then it is not due)
+	if (fBed && now >= fBedNext)
+		_Bed(now, sound, notes);
 }
 
 }	// namespace flow

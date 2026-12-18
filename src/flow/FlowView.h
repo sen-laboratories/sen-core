@@ -64,7 +64,7 @@ public:
 private:
 	void			_NewBitmap();
 	void			_Frame();
-	void			_Labels(const std::vector<Projected>& nodes);
+	void			_Labels(const std::vector<Projected>& nodes, float seconds);
 	void			_OpenFocused();
 	void			_Hint(const std::string& text, float seconds);
 	void			_Dump();
@@ -78,6 +78,8 @@ private:
 	Composer		fComposer;
 	FlowSound		fSound;
 	bool			fStatusShown;
+	std::map<int, float>	fLabelAlpha;	///< how visible the label of a node is: it fades in and out, it never jumps
+	double			fClock;			///< seconds since the start, goes on while the flight is paused
 	std::string		fHint;			///< a line at the bottom for a moment (what a key did)
 	bigtime_t		fHintUntil;
 	int				fNotes;			///< the notes of the interval of the statistics

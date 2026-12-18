@@ -25,6 +25,7 @@ namespace flow {
 namespace {
 
 const uchar kAllNotesOff = 123;
+const uchar kBankSelect = 0;
 const uchar kVolume = 7;
 const uchar kPan = 10;
 const uchar kReverbSend = 91;
@@ -53,6 +54,8 @@ FlowSound::FlowSound()
 	fStatus("not started"),
 	fLock(create_sem(1, "flow sound"))
 {
+	for (int i = 0; i < 6; i++)
+		fProgram[i] = 0;
 }
 
 
@@ -173,6 +176,8 @@ FlowSound::ApplyTheme(int theme)
 	for (int layer = 0; layer < 6; layer++) {
 		const VoiceSound& voice = sound.voices[layer];
 		const uchar channel = static_cast<uchar>(layer + 1);
+		fProgram[layer] = voice.program;
+		fSynth->ControlChange(channel, kBankSelect, 0);
 		fSynth->ProgramChange(channel, static_cast<uchar>(voice.program));
 		fSynth->ControlChange(channel, kVolume, static_cast<uchar>(voice.volume));
 		fSynth->ControlChange(channel, kReverbSend, static_cast<uchar>(voice.reverbSend));
@@ -195,6 +200,7 @@ void
 FlowSound::_Silence()
 {
 	fQueue.clear();
+	fHeld.clear();
 	if (fSynth == NULL)
 		return;
 	for (int channel = 1; channel <= 6; channel++)
@@ -222,11 +228,25 @@ void
 FlowSound::_Send(const Pending& event)
 {
 	const uchar channel = static_cast<uchar>(event.channel);
+	const int key = event.channel * 128 + event.note;
 	if (event.velocity > 0) {
+		// (the instrument is set again with every note: a note must never sound with another voice than the one of the theme)
+		if (event.channel >= 1 && event.channel <= 6) {
+			fSynth->ControlChange(channel, kBankSelect, 0);
+			fSynth->ProgramChange(channel, static_cast<uchar>(fProgram[event.channel - 1]));
+		}
 		fSynth->ControlChange(channel, kPan, static_cast<uchar>(event.pan));
 		fSynth->NoteOn(channel, static_cast<uchar>(event.note), static_cast<uchar>(event.velocity));
-	} else
+		fHeld[key]++;
+	} else {
+		// the end of a note that has been played again belongs to the newer one
+		const auto held = fHeld.find(key);
+		if (held != fHeld.end() && --held->second > 0)
+			return;
+		if (held != fHeld.end())
+			fHeld.erase(held);
 		fSynth->NoteOff(channel, static_cast<uchar>(event.note), 0);
+	}
 }
 
 

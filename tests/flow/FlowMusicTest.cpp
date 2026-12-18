@@ -180,7 +180,17 @@ main()
 				kept = kept && times[i] - times[i - 1] >= voice.cooldown * theme.cooldownScale - 1e-6;
 			CHECK(kept);
 		}
-		CHECK(perLayer[0] >= 2);			// some beds
+		// the basso continuo never stops: from the first Context on, a note of the bed starts at least every `period` (and the key is that of the Context)
+		{
+			const std::vector<double>& bed = starts[1];
+			const double period = std::max(theme.voices[0].cooldown, 1.0f);
+			double widest = 0;
+			for (size_t i = 1; i < bed.size(); i++)
+				widest = std::max(widest, bed[i] - bed[i - 1]);
+			CHECK(bed.size() >= static_cast<size_t>(200 / period));
+			CHECK(widest <= period + 0.1);
+			CHECK(bed.back() >= 240 - period - 0.1);
+		}
 		CHECK(keyChanges >= 1);
 		// no more than seven notes within five seconds, apart from the beds
 		int worst = 0;
@@ -198,6 +208,28 @@ main()
 		if (getenv("FLOW_MUSIC_VERBOSE"))
 			printf("%s: %d notes in four minutes, key changes %d, per layer %d %d %d %d %d %d, most in five seconds %d\n", theme.name, total, keyChanges, perLayer[0],
 				perLayer[1], perLayer[2], perLayer[3], perLayer[4], perLayer[5], worst);
+	}
+
+	// paused: no events, the bed goes on all the same
+	{
+		Composer composer;
+		FocusEvent context;
+		context.item = snapshot.IndexOf("ctx2");
+		context.layer = Layer::Context;
+		std::vector<NoteEvent> notes;
+		composer.Compose({context}, snapshot, 0.0, &notes);
+		int beds = 0;
+		for (double now = 0.033; now < 60; now += 1.0 / 30) {
+			notes.clear();
+			composer.Compose({}, snapshot, now, &notes);
+			for (const NoteEvent& note : notes)
+				beds += note.channel == 1 && note.delay == 0;
+		}
+		CHECK(beds >= 5);
+		composer.Restart();
+		notes.clear();
+		composer.Compose({}, snapshot, 61, &notes);
+		CHECK(!notes.empty() && notes[0].channel == 1);
 	}
 
 	// the same flight gives the same music

@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include <sen/Sen.h>
 
@@ -42,6 +43,7 @@ FlowView::FlowView(const FlowOptions& options)
 	fOptions(options),
 	fBitmap(NULL),
 	fStatusShown(false),
+	fClock(0),
 	fHintUntil(0),
 	fNotes(0),
 	fBackdropTheme(-1),
@@ -59,6 +61,8 @@ FlowView::FlowView(const FlowOptions& options)
 	fStatsParts[0] = fStatsParts[1] = fStatsParts[2] = 0;
 	SetViewColor(B_TRANSPARENT_COLOR);
 	SetExplicitMinSize(BSize(320, 200));
+	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));	// (the window can be made larger and smaller, as the graph can)
+	SetExplicitPreferredSize(BSize(960, 560));
 	const Theme& theme = ThemeAt(options.theme);
 	fMessage = "Reading the objects" B_UTF8_ELLIPSIS;
 	(void) theme;
@@ -86,6 +90,7 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	fScene.reset(new Scene(&fSnapshot, seed));
 	fScene->SetTheme(fOptions.theme);
 	fComposer.SetTheme(fOptions.theme);
+	fLabelAlpha.clear();
 	fMessage = fSnapshot.Count() == 0 ? "There are no objects with relations to fly through." : "";
 	fLast = 0;
 	Invalidate();
@@ -212,7 +217,8 @@ FlowView::_Frame()
 	// the music: what passed the focal band, and the notes that are due
 	if (fOptions.sound) {
 		std::vector<NoteEvent> notes;
-		fComposer.Compose(events, fSnapshot, fScene->Time(), &notes);
+		fClock += seconds;
+		fComposer.Compose(events, fSnapshot, fClock, &notes);
 		fNotes += static_cast<int>(notes.size());
 		fSound.Play(notes);
 		fSound.Tick();
@@ -222,6 +228,8 @@ FlowView::_Frame()
 				fprintf(stderr, "flow: sound: %s\n", fSound.Status().c_str());
 			if (!fSound.Working())
 				_Hint("No sound: " + fSound.Status(), 9);
+			else
+				_Hint(fSound.Status(), 4);
 		}
 	}
 
@@ -276,7 +284,7 @@ FlowView::_Frame()
 		}
 	}
 	const bigtime_t partLabels = system_time();
-	_Labels(nodes);
+	_Labels(nodes, seconds);
 	fBitmap->Unlock();
 	fStatsParts[0] += partNodes - partStart;
 	fStatsParts[1] += partLabels - partNodes;
@@ -309,7 +317,7 @@ FlowView::_Frame()
 
 /** the names of the nodes in the focal band fade in: the name, and what kind of thing it is */
 void
-FlowView::_Labels(const std::vector<Projected>& nodes)
+FlowView::_Labels(const std::vector<Projected>& nodes, float seconds)
 {
 	if (fOffscreen == NULL)
 		return;
@@ -323,41 +331,90 @@ FlowView::_Labels(const std::vector<Projected>& nodes)
 	kind.SetSize(be_plain_font->Size() * 0.95f);
 	font_height nameHeight;
 	name.GetHeight(&nameHeight);
-	// the best in focus first; a name that would lie over one that is drawn is left out (at most three at a time)
-	std::vector<const Projected*> order;
+	// Which names are shown is decided with some stickiness, and how visible one is changes smoothly: a name fades in when its node comes into the focal band,
+	// and dissolves when the node leaves it, goes to the edge or is crowded out by another; nothing appears or disappears from one frame to the next.
+	const float width = fBitmap->Bounds().Width() + 1, height = fBitmap->Bounds().Height() + 1;
+	const float lineHeight = nameHeight.ascent + nameHeight.descent;
+	const float margin = 0.09f * std::min(width, height);
+	struct Candidate {
+		const Projected*	node;
+		float				target;		// 0..1, what the position and the focus ask for
+		float				current;
+		BRect				area;
+		float				y;
+		std::string			text, type;
+	};
+	std::vector<Candidate> candidates;
+	std::set<int> present;
 	for (const Projected& node : nodes) {
-		if (node.focus > 0.25f && node.alpha > 0.05f)
-			order.push_back(&node);
-	}
-	std::sort(order.begin(), order.end(), [](const Projected* a, const Projected* b) { return a->focus * a->alpha > b->focus * b->alpha; });
-	std::vector<BRect> placed;
-	for (const Projected* shown : order) {
-		if (placed.size() >= 3)
-			break;
-		const Projected& node = *shown;
-		const float alpha = std::min(1.0f, std::max(0.0f, (node.focus - 0.2f) / 0.5f)) * node.alpha;
-		if (alpha < 0.03f)
+		present.insert(node.item);
+		const auto known = fLabelAlpha.find(node.item);
+		const float current = known == fLabelAlpha.end() ? 0.0f : known->second;
+		if (node.focus <= 0.2f && current <= 0.01f)
 			continue;
 		const Item& item = fSnapshot.At(node.item);
-		const std::string text = graph::ShownName(item.label);
-		const std::string type = _TypeName(item.type);
-		const float lineHeight = nameHeight.ascent + nameHeight.descent;
-		const float y = node.y + std::max(node.radius, 4.0f) + 8 + nameHeight.ascent;
-		const float width = std::max(name.StringWidth(text.c_str()), type.empty() ? 0.0f : kind.StringWidth(type.c_str()));
-		const BRect area(node.x - width / 2 - 6, y - nameHeight.ascent - 4, node.x + width / 2 + 6, y + lineHeight * 2 + 6);
+		Candidate c;
+		c.node = &node;
+		c.current = current;
+		c.text = graph::ShownName(item.label);
+		c.type = _TypeName(item.type);
+		c.y = node.y + std::max(node.radius, 4.0f) + 8 + nameHeight.ascent;
+		const float w = std::max(name.StringWidth(c.text.c_str()), c.type.empty() ? 0.0f : kind.StringWidth(c.type.c_str()));
+		c.area = BRect(node.x - w / 2 - 6, c.y - nameHeight.ascent - 4, node.x + w / 2 + 6, c.y + lineHeight * 2 + 6);
+		// the way to the edge: the name dissolves before it would be cut off
+		const float room = std::min(std::min(c.area.left, width - c.area.right), std::min(c.area.top, height - c.area.bottom));
+		const float edge = std::max(0.0f, std::min(1.0f, room / margin));
+		const float inFocus = std::min(1.0f, std::max(0.0f, (node.focus - 0.2f) / 0.5f));
+		c.target = inFocus * node.alpha * (edge * edge * (3 - 2 * edge));
+		candidates.push_back(c);
+	}
+	// the ones that are visible already keep their place, then the best in focus; a name never lies over another (at most three that are asked for)
+	std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+		const float ka = a.current > 0.1f ? 2.0f + a.current : a.target, kb = b.current > 0.1f ? 2.0f + b.current : b.target;
+		return ka > kb;
+	});
+	std::vector<BRect> placed;
+	int asked = 0;
+	for (Candidate& c : candidates) {
 		bool free = true;
 		for (const BRect& other : placed)
-			free = free && !area.Intersects(other);
-		if (!free)
+			free = free && !c.area.Intersects(other);
+		if (!free || asked >= 3)
+			c.target = 0;
+		else if (c.target > 0.02f)
+			asked++;
+		if (free && c.current > 0.02f)
+			placed.push_back(c.area);
+		else if (free && c.target > 0.02f)
+			placed.push_back(c.area);
+	}
+	// the new values: quick enough to be there when the node is, slow to go (about a second)
+	const float dt = std::max(0.0f, std::min(seconds, 0.2f));
+	for (auto it = fLabelAlpha.begin(); it != fLabelAlpha.end();) {
+		if (present.find(it->first) == present.end())
+			it = fLabelAlpha.erase(it);
+		else
+			++it;
+	}
+	std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.current < b.current; });
+	for (Candidate& c : candidates) {
+		const float tau = c.target > c.current ? 0.35f : 0.9f;
+		float alpha = c.current + (c.target - c.current) * (1.0f - std::exp(-dt / tau));
+		if (alpha < 0.01f && c.target <= 0.0f) {
+			fLabelAlpha.erase(c.node->item);
 			continue;
-		placed.push_back(area);
+		}
+		fLabelAlpha[c.node->item] = alpha;
+		if (alpha < 0.02f)
+			continue;
+		const Projected& node = *c.node;
 		fOffscreen->SetFont(&name);
 		fOffscreen->SetHighColor(232, 240, 242, static_cast<uint8>(255 * alpha));
-		fOffscreen->DrawString(text.c_str(), BPoint(node.x - name.StringWidth(text.c_str()) / 2, y));
-		if (!type.empty()) {
+		fOffscreen->DrawString(c.text.c_str(), BPoint(node.x - name.StringWidth(c.text.c_str()) / 2, c.y));
+		if (!c.type.empty()) {
 			fOffscreen->SetFont(&kind);
 			fOffscreen->SetHighColor(theme.accentSoft.r, theme.accentSoft.g, theme.accentSoft.b, static_cast<uint8>(220 * alpha));
-			fOffscreen->DrawString(type.c_str(), BPoint(node.x - kind.StringWidth(type.c_str()) / 2, y + lineHeight + 2));
+			fOffscreen->DrawString(c.type.c_str(), BPoint(node.x - kind.StringWidth(c.type.c_str()) / 2, c.y + lineHeight + 2));
 		}
 	}
 	// what a key did, at the bottom, and fading out
@@ -430,12 +487,15 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 				fScene->SetTheme(fScene->ThemeIndex() + 1);
 				fComposer.SetTheme(fScene->ThemeIndex());
 				fSound.ApplyTheme(fScene->ThemeIndex());
+				fComposer.Restart();		// (the bass of the new theme comes in at once, the old one rings out)
 				_Hint(SoundThemeAt(fScene->ThemeIndex()).name, 2.5f);
 			}
 			break;
 		case 'm':
 		case 'M':
 			fSound.SetMuted(!fSound.Muted());
+			if (!fSound.Muted())
+				fComposer.Restart();
 			_Hint(fSound.Muted() ? "Sound off" : (fSound.Working() || !fSound.Ready() ? "Sound on" : "Sound on, but there is no synthesiser"), 2.5f);
 			break;
 		case 'f':
