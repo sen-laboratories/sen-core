@@ -1,0 +1,209 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+
+/** Tests of the model of SEN Flow (src/flow/FlowScene.h). Plain C++, no Haiku API. */
+
+#include <stdio.h>
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+#include "FlowScene.h"
+
+static int sChecks = 0, sFailed = 0;
+
+#define CHECK(cond) \
+	do { \
+		sChecks++; \
+		if (!(cond)) { \
+			sFailed++; \
+			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		} \
+	} while (0)
+
+using namespace sen::flow;
+
+static const char* kContext = "classification/x-vnd.sen-labs.entity.context";
+static const char* kTopic = "classification/x-vnd.sen-labs.entity.topic";
+static const char* kLabel = "classification/x-vnd.sen-labs.entity.label";
+
+/** three contexts with 24 members each (topics and files), a few shared members as bridges, an ontology file and a node without relations */
+static sen::graph::Graph
+MakeGraph()
+{
+	sen::graph::Graph graph;
+	for (int c = 0; c < 3; c++) {
+		const std::string context = "ctx" + std::to_string(c);
+		graph.AddNode(context, "Context " + std::to_string(c), kContext);
+		for (int i = 0; i < 24; i++) {
+			const std::string id = context + "-" + std::to_string(i);
+			graph.AddNode(id, "Node " + id, i % 6 == 0 ? kTopic : (i % 6 == 1 ? kLabel : "text/markdown"));
+			graph.AddEdge(context, id, "contains", "relation/contains", true);
+			if (i > 0)
+				graph.AddEdge(context + "-" + std::to_string(i - 1), id, "next", "relation/next");
+		}
+	}
+	graph.AddEdge("ctx0-3", "ctx1-5", "see", "relation/see");		// a bridge
+	graph.AddEdge("ctx1-7", "ctx2-2", "see", "relation/see");
+	graph.AddNode("onto", "An ontology", "ontology", true);
+	graph.AddEdge("onto", "ctx0", "defines", "relation/defines");
+	graph.AddNode("alone", "No relations", "text/plain");
+	return graph;
+}
+
+int
+main()
+{
+	const sen::graph::Graph graph = MakeGraph();
+	const Snapshot snapshot(graph);
+
+	// the snapshot: no ontologies, nobody without a relation, layers from the types
+	CHECK(snapshot.Count() == 3 * 25);
+	CHECK(snapshot.IndexOf("onto") < 0 && snapshot.IndexOf("alone") < 0);
+	CHECK(snapshot.Contexts().size() == 3);
+	CHECK(snapshot.At(snapshot.IndexOf("ctx1")).layer == Layer::Context);
+	CHECK(snapshot.At(snapshot.IndexOf("ctx1-0")).layer == Layer::Topic);
+	CHECK(snapshot.At(snapshot.IndexOf("ctx1-1")).layer == Layer::Label);
+	CHECK(snapshot.At(snapshot.IndexOf("ctx1-2")).layer == Layer::Node);
+	CHECK(snapshot.At(snapshot.IndexOf("ctx0")).degree == 24);
+	CHECK(LayerOfType("classification/x-vnd.sen-labs.entity.concept") == Layer::Concept);
+	CHECK(LayerOfType("classification/x-vnd.sen-labs.entity.collection") == Layer::Tag);
+	CHECK(LayerOfType("text/plain") == Layer::Node);
+	// (a graph with almost no relations still gives a journey)
+	sen::graph::Graph sparse;
+	for (int i = 0; i < 5; i++)
+		sparse.AddNode("n" + std::to_string(i), "n", "text/plain");
+	CHECK(Snapshot(sparse).Count() == 5);
+
+	// the walk: the same for the same seed, neighbours first, chapters that begin with their Context
+	Walker one(&snapshot, 7), same(&snapshot, 7), other(&snapshot, 8);
+	std::vector<int> walk, again, different;
+	for (int i = 0; i < 300; i++) {
+		walk.push_back(one.Next());
+		again.push_back(same.Next());
+		different.push_back(other.Next());
+	}
+	CHECK(walk == again);
+	CHECK(walk != different);
+	CHECK(one.Chapters() >= 5);
+	int linked = 0, steps = 0, repeats = 0, announced = 0;
+	for (size_t i = 1; i < walk.size(); i++) {
+		const auto& neighbors = snapshot.Neighbors(walk[i - 1]);
+		steps++;
+		linked += std::find(neighbors.begin(), neighbors.end(), walk[i]) != neighbors.end();
+		for (size_t back = 1; back <= 12 && back <= i; back++)
+			repeats += walk[i - back] == walk[i];
+		announced += snapshot.At(walk[i]).layer == Layer::Context;
+	}
+	CHECK(linked * 10 >= steps * 7);	// mostly from one node to a neighbour of it
+	CHECK(repeats == 0);				// nothing twice within a short time
+	CHECK(announced >= 5);
+	CHECK(snapshot.At(walk[0]).layer == Layer::Context);
+	Walker empty(new Snapshot(), 1);
+	CHECK(empty.Next() == -1);
+
+	// a chapter keeps to its Context: inside one, most nodes belong to the same context (their id says which)
+	Walker chapters(&snapshot, 3);
+	chapters.SetChapterLength(30);
+	std::string context;
+	int inside = 0, total = 0;
+	for (int i = 0; i < 400; i++) {
+		const std::string id = snapshot.At(chapters.Next()).id;
+		if (id.size() == 4)
+			context = id;	// "ctxN": a chapter begins
+		else if (!context.empty()) {
+			total++;
+			inside += id.compare(0, 4, context) == 0;
+		}
+	}
+	CHECK(total > 200 && inside * 10 >= total * 8);
+
+	// the flight: 2 minutes at 30 frames, always a world to see, recycled, the events once each
+	Scene scene(&snapshot, 11);
+	CHECK(!scene.Slots().empty());
+	std::vector<FocusEvent> events;
+	std::set<int> shown;
+	int counted = 0;
+	float maxRoll = 0;
+	bool bounded = true, ahead = true;
+	for (int frame = 0; frame < 30 * 120; frame++) {
+		scene.Step(1.0f / 30, &events);
+		maxRoll = std::max(maxRoll, std::fabs(scene.Roll()));
+		bounded = bounded && !scene.Slots().empty() && static_cast<int>(scene.Slots().size()) <= scene.Params().slots;
+		for (const Slot& slot : scene.Slots())
+			ahead = ahead && slot.z - scene.Travelled() >= scene.Params().nearClip - 1e-3f;
+	}
+	CHECK(bounded && ahead);
+	CHECK(maxRoll > 0.02f && maxRoll <= 0.18f);	// it rolls, and not by more than about 10 degrees
+	CHECK(scene.Travelled() > 50);
+	counted = static_cast<int>(events.size());
+	CHECK(counted > 40 && counted < 30 * 120 / 4);	// the focal band is entered now and then, not all the time
+	bool panOk = true;
+	for (const FocusEvent& event : events) {
+		panOk = panOk && event.pan >= -1.0f && event.pan <= 1.0f && event.item >= 0 && event.degree == snapshot.At(event.item).degree;
+		shown.insert(event.item);
+	}
+	CHECK(panOk);
+	CHECK(shown.size() > 25);						// the journey goes through the graph
+	CHECK(scene.GetWalker().Chapters() >= 2);		// ... and from one context to the next
+
+	// the picture: far first, haze between 0 and 1, bigger when nearer, what is in the band is in focus
+	std::vector<Projected> nodes;
+	std::vector<EdgeLine> lines;
+	scene.Project(1280, 800, &nodes, &lines);
+	CHECK(nodes.size() > 10);
+	bool sorted = true, alphas = true;
+	float focused = 0;
+	for (size_t i = 0; i < nodes.size(); i++) {
+		alphas = alphas && nodes[i].alpha >= 0 && nodes[i].alpha <= 1 && nodes[i].focus >= 0 && nodes[i].focus <= 1;
+		sorted = sorted && (i == 0 || nodes[i - 1].depth >= nodes[i].depth);
+		focused = std::max(focused, nodes[i].focus);
+	}
+	CHECK(sorted && alphas);
+	CHECK(!lines.empty());
+	for (const EdgeLine& line : lines)
+		CHECK(line.a >= 0 && line.b >= 0 && line.a < static_cast<int>(nodes.size()) && line.b < static_cast<int>(nodes.size()) && line.strength > 0 && line.strength <= 1);
+	const Projected& far = nodes.front();
+	const Projected& near = nodes.back();
+	CHECK(far.depth > near.depth);
+	CHECK(far.alpha <= 1 && near.depth > scene.Params().nearClip - 0.01f);
+	CHECK(focused > 0);
+
+	// paused: it stands still (after it was eased down), and goes on when asked
+	scene.SetPaused(true);
+	for (int frame = 0; frame < 30 * 10; frame++)
+		scene.Step(1.0f / 30, nullptr);
+	const float stopped = scene.Travelled();
+	for (int frame = 0; frame < 30 * 5; frame++)
+		scene.Step(1.0f / 30, nullptr);
+	CHECK(std::fabs(scene.Travelled() - stopped) < 0.01f);
+	scene.SetPaused(false);
+	for (int frame = 0; frame < 30 * 5; frame++)
+		scene.Step(1.0f / 30, nullptr);
+	CHECK(scene.Travelled() > stopped + 1.0f);
+
+	// the themes set the pace
+	Scene classical(&snapshot, 5), cathedral(&snapshot, 5), modern(&snapshot, 5);
+	cathedral.SetTheme(1);
+	modern.SetTheme(2);
+	for (int frame = 0; frame < 30 * 60; frame++) {
+		classical.Step(1.0f / 30);
+		cathedral.Step(1.0f / 30);
+		modern.Step(1.0f / 30);
+	}
+	CHECK(cathedral.Travelled() < classical.Travelled() && classical.Travelled() < modern.Travelled());
+	CHECK(std::string(ThemeAt(0).name) == "Classical" && std::string(ThemeAt(2).name) == "Modern" && std::string(ThemeAt(4).name) == "Cathedral");
+
+	// nothing to show: nothing happens
+	const Snapshot nothing;
+	Scene blank(&nothing, 1);
+	blank.Step(0.5f);
+	blank.Project(100, 100, &nodes, &lines);
+	CHECK(blank.Slots().empty() && nodes.empty());
+
+	printf("%d checks, %d failed\n", sChecks, sFailed);
+	return sFailed == 0 ? 0 : 1;
+}

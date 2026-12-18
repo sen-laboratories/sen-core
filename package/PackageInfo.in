@@ -27,6 +27,7 @@ provides		{
 	sen_core = @VERSION@
 	cmd:sen_server = @VERSION@
 	cmd:sen_settings = @VERSION@
+	cmd:sen_flow = @VERSION@
 	cmd:sen = @VERSION@
 }
 requires		{

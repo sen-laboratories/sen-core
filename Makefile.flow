@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+#
+# SEN Flow: the slow flight through the graph (bin/sen_flow), a program of its own so that it never burdens or endangers the server.
+
+NAME = sen_flow
+ARCH = $(shell getarch)
+
+TARGET_DIR := ./bin
+TYPE = APP
+APP_MIME_SIG = application/x-vnd.sen-labs.sen-flow
+
+SRCS := src/flow/FlowApp.cpp \
+	src/flow/FlowView.cpp \
+	src/flow/FlowPictures.cpp \
+	src/flow/FlowRaster.cpp \
+	src/flow/FlowScene.cpp \
+	src/graph/GraphData.cpp
+
+RDEFS = src/resources/sen_flow.rdef
+
+LIBS = be translation spdlog fmt $(STDCPPLIBS)
+LIBPATHS =
+SYSTEM_INCLUDE_PATHS = $(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY)
+LOCAL_INCLUDE_PATHS =
+OPTIMIZE =
+LOCALES =
+DEFINES = HAIKU_TARGET_PLATFORM_HAIKU SPDLOG_COMPILED_LIB SPDLOG_FMT_EXTERNAL
+WARNINGS =
+SYMBOLS := TRUE
+DEBUGGER := TRUE
+COMPILER_FLAGS = -std=gnu++17
+LINKER_FLAGS =
+
+DEVEL_DIRECTORY = \
+	$(shell findpaths -e B_FIND_PATH_DEVELOP_DIRECTORY etc/makefile-engine)
+include $(DEVEL_DIRECTORY)
+
+ifeq ($(DEBUGGER),TRUE)
+	DEFINES += DEBUGGING TRACING
+endif
+
+distclean:
+	-rm $(TARGET_DIR)/$(NAME)

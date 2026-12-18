@@ -1,0 +1,210 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+#pragma once
+
+/**
+ * @file FlowScene.h
+ * @brief SEN Flow: the model of the slow flight through the graph. Plain C++, no Haiku API (tests run on any machine).
+ *
+ * A Snapshot of the graph (the nodes with their layer and neighbours) is walked by a Walker (neighbours first, one Context after the other as a chapter), and a
+ * Scene places what the walker finds in depth ahead of a camera that drifts forward: perspective, haze, roll and sway, the focal band. What enters the focal band is
+ * reported as FocusEvent (the music of Flow listens to them). The renderer only draws what Scene::Project() says.
+ */
+
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <sen/SenGraph.h>
+
+namespace sen {
+namespace flow {
+
+/** The role of a node in the music and in the look: what kind of thing it is. */
+enum class Layer { Context, Topic, Concept, Label, Tag, Node };
+
+/** The layer of a node from its type (`classification/x-vnd.sen-labs.entity.topic`); anything that is not a classification is a Node. */
+Layer LayerOfType(const std::string& type);
+
+/** A node of the snapshot. */
+struct Item {
+	std::string	id;
+	std::string	label;
+	std::string	type;
+	Layer		layer = Layer::Node;
+	int			degree = 0;
+};
+
+/** The graph as Flow sees it: a copy that the render loop reads without ever asking the disk. The files of ontologies are left out, nodes without a relation too (unless nothing else is left). */
+class Snapshot {
+public:
+					Snapshot() {}
+	explicit		Snapshot(const graph::Graph& graph);
+
+	int				Count() const { return static_cast<int>(fItems.size()); }
+	const Item&		At(int index) const { return fItems[index]; }
+	const std::vector<int>&	Neighbors(int index) const { return fNeighbors[index]; }
+	const std::vector<int>&	Contexts() const { return fContexts; }
+	/** the index of the item of a node id, -1 if it is not in the snapshot */
+	int				IndexOf(const std::string& id) const;
+
+private:
+	std::vector<Item>				fItems;
+	std::vector<std::vector<int>>	fNeighbors;
+	std::vector<int>				fContexts;
+};
+
+/**
+ * The guided, semi-random walk: from the node it is at to one of its neighbours (the better connected ones more often), within a chapter, which is a Context and what is
+ * around it, for some tens of nodes; then the next chapter begins with its Context and the journey goes on there. Without Contexts the whole graph is one chapter.
+ */
+class Walker {
+public:
+					Walker(const Snapshot* snapshot, uint32_t seed);
+
+	/** the next node to show (an index of the snapshot), -1 if the snapshot is empty */
+	int				Next();
+	/** the Context of the chapter that is on, -1 without one */
+	int				Chapter() const { return fChapter; }
+	/** how many chapters have begun */
+	int				Chapters() const { return fChapterCount; }
+	/** the length of a chapter (nodes); the first chapter is not cut short by this */
+	void			SetChapterLength(int nodes) { fChapterLength = nodes; }
+
+private:
+	void			_StartChapter();
+	bool			_Recent(int item) const;
+
+	const Snapshot*	fSnapshot;
+	std::mt19937	fRandom;
+	std::deque<int>	fRecent;
+	std::vector<int>	fMembers;		///< what the chapter is made of
+	std::vector<char>	fMember;
+	int				fAnchor;
+	int				fChapter;
+	int				fChapterCount;
+	int				fChapterLength;
+	int				fLeft;			///< nodes left in this chapter
+	bool			fAnnounce;		///< the next node is the Context of the new chapter
+};
+
+/** The colours and the pace of a theme (the music of the themes is in FlowMusic). */
+struct Rgb {
+	uint8_t	r, g, b;
+};
+
+struct Theme {
+	const char*	name;
+	Rgb			backdropTop;
+	Rgb			backdropBottom;
+	Rgb			accent;			///< the highlight of the focal node and its edges
+	Rgb			accentSoft;
+	float		speed;			///< the drift, 1 = balanced
+	float		sway;			///< how much roll and sway
+};
+
+inline constexpr int kThemeCount = 3;
+const Theme& ThemeAt(int index);	///< 0 Classical, 1 Cathedral, 2 Modern
+
+/** The colour of a node by its layer: the main colours of SEN only (petrol-teal, terracotta, cyan). */
+Rgb LayerColor(Layer layer);
+
+/** What is in the world: a node at a place and a depth. */
+struct Slot {
+	int		item = -1;
+	float	x = 0, y = 0;		///< world, from the axis of flight
+	float	z = 0;				///< world depth
+	bool	triggered = false;	///< it was in the focal band
+};
+
+/** A node as it is drawn now. */
+struct Projected {
+	int		item = -1;
+	float	x = 0, y = 0;		///< screen pixels
+	float	radius = 0;			///< screen pixels
+	float	depth = 0;			///< distance from the camera
+	float	alpha = 0;			///< 0 haze .. 1 clear
+	float	focus = 0;			///< 0 .. 1, how much it is in the focal band
+};
+
+/** A line between two nodes that are both in the world: indices into the list of Projected. */
+struct EdgeLine {
+	int		a = 0, b = 0;
+	float	strength = 0;		///< 0 .. 1
+};
+
+/** A node that entered the focal band. */
+struct FocusEvent {
+	int		item = -1;
+	Layer	layer = Layer::Node;
+	int		degree = 0;
+	float	pan = 0;			///< -1 left .. 1 right, where it is on the screen
+};
+
+/** The numbers of the world. */
+struct SceneParams {
+	int		slots = 34;				///< at most so many nodes in the world
+	float	nearClip = 1.0f;		///< the camera is here (distance), nodes dissolve before it
+	float	farClip = 13.0f;		///< nodes appear at this distance
+	float	fadeIn = 4.5f;			///< they emerge from the haze over this depth
+	float	fadeOut = 0.9f;			///< and dissolve over this depth before the camera
+	float	bandCentre = 5.0f;		///< the focal band along the depth
+	float	bandHalf = 1.7f;
+	float	spread = 3.4f;			///< the half width of the world to the sides (and 0.6 of it up and down)
+	float	speed = 0.7f;			///< units of depth per second at the speed 1
+	float	trigger = 0.5f;			///< the focus from which a node is reported
+};
+
+/** The flight. Step() moves it on, Project() says what is to be seen. */
+class Scene {
+public:
+					Scene(const Snapshot* snapshot, uint32_t seed, const SceneParams& params = SceneParams());
+
+	/** moves on by @p seconds; the nodes that came into the focal band are added to @p events (if given) */
+	void			Step(float seconds, std::vector<FocusEvent>* events = nullptr);
+	/** the nodes of the world as they are drawn at this size, far ones first (so that the near ones cover them) */
+	void			Project(float width, float height, std::vector<Projected>* nodes, std::vector<EdgeLine>* edges) const;
+
+	void			SetPaused(bool paused) { fPaused = paused; }
+	bool			Paused() const { return fPaused; }
+	/** the theme sets the pace and the sway (the change is eased in) */
+	void			SetTheme(int theme) { fTheme = theme % kThemeCount; }
+	int				ThemeIndex() const { return fTheme; }
+
+	float			Time() const { return fTime; }
+	float			Roll() const { return fRoll; }			///< radians
+	float			Travelled() const { return fCamera; }
+	const std::vector<Slot>&	Slots() const { return fSlots; }
+	const Walker&	GetWalker() const { return fWalker; }
+	const SceneParams&	Params() const { return fParams; }
+
+private:
+	void			_Fill();
+	float			_Haze(float depth) const;
+	/** how much a node at this depth and this place (from the axis, as seen: world x and y) is in the focal band; the same wherever the screen ends */
+	float			_Focus(float depth, float x, float y) const;
+
+	const Snapshot*	fSnapshot;
+	SceneParams		fParams;
+	Walker			fWalker;
+	std::mt19937	fRandom;
+	std::vector<Slot>	fSlots;
+	float			fCamera;		///< how far the camera has flown
+	float			fSpeed;			///< the current speed (eased towards the wanted one)
+	float			fTime;
+	float			fRoll;
+	float			fSwayX, fSwayY;
+	float			fLastZ;			///< where the last node was put
+	float			fCursorX, fCursorY;	///< the path of the nodes (a slow wandering line, so that they form a corridor)
+	float			fSway;			///< eased
+	bool			fPaused;
+	int				fTheme;
+};
+
+}	// namespace flow
+}	// namespace sen
