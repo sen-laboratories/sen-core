@@ -115,6 +115,8 @@ public:
 				fOptions.seed = static_cast<uint32_t>(atol(argv[++i]));
 			else if (strcmp(argv[i], "--stats") == 0)
 				fOptions.stats = true;
+			else if (strcmp(argv[i], "--no-sound") == 0)
+				fOptions.sound = false;
 			else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
 				fOptions.theme = atoi(argv[++i]);
 			else if (strcmp(argv[i], "--dump") == 0 && i + 3 < argc) {

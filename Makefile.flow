@@ -13,13 +13,15 @@ APP_MIME_SIG = application/x-vnd.sen-labs.sen-flow
 SRCS := src/flow/FlowApp.cpp \
 	src/flow/FlowView.cpp \
 	src/flow/FlowPictures.cpp \
+	src/flow/FlowMusic.cpp \
+	src/flow/FlowSound.cpp \
 	src/flow/FlowRaster.cpp \
 	src/flow/FlowScene.cpp \
 	src/graph/GraphData.cpp
 
 RDEFS = src/resources/sen_flow.rdef
 
-LIBS = be translation spdlog fmt $(STDCPPLIBS)
+LIBS = be translation midi spdlog fmt $(STDCPPLIBS)
 LIBPATHS =
 SYSTEM_INCLUDE_PATHS = $(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY)
 LOCAL_INCLUDE_PATHS =

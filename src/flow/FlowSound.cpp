@@ -1,0 +1,248 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+
+#include "FlowSound.h"
+
+#include <Directory.h>
+#include <Entry.h>
+#include <MidiSynth.h>
+#include <Path.h>
+#include <PathFinder.h>
+#include <StringList.h>
+#include <Synth.h>
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <algorithm>
+
+namespace sen {
+namespace flow {
+
+namespace {
+
+const uchar kAllNotesOff = 123;
+const uchar kVolume = 7;
+const uchar kPan = 10;
+const uchar kReverbSend = 91;
+
+bool
+LooksLikeSoundFont(const char* name)
+{
+	std::string text(name);
+	std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
+	return text.rfind("generaluser", 0) == 0 && text.size() > 4 && text.compare(text.size() - 4, 4, ".sf2") == 0;
+}
+
+}	// namespace
+
+
+FlowSound::FlowSound()
+	:
+	fSynth(NULL),
+	fThread(-1),
+	fReady(false),
+	fWorking(false),
+	fQuit(false),
+	fMuted(false),
+	fTheme(0),
+	fWantedTheme(0),
+	fStatus("not started"),
+	fLock(create_sem(1, "flow sound"))
+{
+}
+
+
+FlowSound::~FlowSound()
+{
+	fQuit = true;
+	if (fThread >= 0) {
+		status_t result;
+		wait_for_thread(fThread, &result);
+	}
+	if (fSynth != NULL) {
+		_Silence();
+		delete fSynth;
+	}
+	delete_sem(fLock);
+}
+
+
+void
+FlowSound::Start(int theme)
+{
+	fWantedTheme = theme;
+	fTheme = theme;
+	if (fThread >= 0)
+		return;
+	fThread = spawn_thread(_Run, "flow sound", B_NORMAL_PRIORITY, this);
+	if (fThread >= 0)
+		resume_thread(fThread);
+}
+
+
+int32
+FlowSound::_Run(void* self)
+{
+	static_cast<FlowSound*>(self)->_Init();
+	return 0;
+}
+
+
+/** looks for GeneralUser GS in the synth folders of the data directories; empty if there is none */
+std::string
+FlowSound::_FindSoundFont()
+{
+	BStringList folders;
+	if (BPathFinder::FindPaths(B_FIND_PATH_DATA_DIRECTORY, "synth", folders) != B_OK)
+		return "";
+	for (int32 i = 0; i < folders.CountStrings(); i++) {
+		BDirectory directory(folders.StringAt(i).String());
+		BEntry entry;
+		while (directory.InitCheck() == B_OK && directory.GetNextEntry(&entry) == B_OK) {
+			char name[B_FILE_NAME_LENGTH];
+			if (entry.GetName(name) == B_OK && LooksLikeSoundFont(name)) {
+				BPath path(&entry);
+				return path.Path() != NULL ? path.Path() : "";
+			}
+		}
+	}
+	return "";
+}
+
+
+void
+FlowSound::_Init()
+{
+	BMidiSynth* synth = new BMidiSynth();
+	std::string status;
+	const std::string soundFont = _FindSoundFont();
+	if (!soundFont.empty() && be_synth != NULL) {
+		entry_ref ref;
+		if (get_ref_for_path(soundFont.c_str(), &ref) == B_OK && be_synth->LoadSynthData(&ref) == B_OK)
+			status = "SoundFont " + soundFont;
+		else
+			status = "SoundFont " + soundFont + " could not be loaded; ";
+	}
+	// (this opens the sound player and loads the default SoundFont of Haiku if no other was given)
+	const status_t result = synth->EnableInput(true, true);
+	if (result != B_OK)
+		status += std::string("the synthesiser could not start: ") + strerror(result);
+	else if (be_synth == NULL || !be_synth->IsLoaded())
+		status += "no SoundFont found (install timgmsoundfont or GeneralUser GS): silent";
+	else if (status.empty())
+		status = "the SoundFont of Haiku";
+	fWorking = result == B_OK && be_synth != NULL && be_synth->IsLoaded();
+	acquire_sem(fLock);
+	fStatus = status;
+	release_sem(fLock);
+	if (fQuit) {
+		delete synth;
+		return;
+	}
+	fSynth = synth;
+	be_synth->SetSynthVolume(0.7);
+	be_synth->EnableReverb(true);
+	ApplyTheme(fWantedTheme);
+	fReady = true;
+}
+
+
+std::string
+FlowSound::Status()
+{
+	acquire_sem(fLock);
+	const std::string status = fStatus;
+	release_sem(fLock);
+	return status;
+}
+
+
+void
+FlowSound::ApplyTheme(int theme)
+{
+	fWantedTheme = theme;
+	if (fSynth == NULL)
+		return;
+	fTheme = theme;
+	const SoundTheme& sound = SoundThemeAt(theme);
+	be_synth->SetReverb(static_cast<reverb_mode>(sound.reverb));
+	for (int layer = 0; layer < 6; layer++) {
+		const VoiceSound& voice = sound.voices[layer];
+		const uchar channel = static_cast<uchar>(layer + 1);
+		fSynth->ProgramChange(channel, static_cast<uchar>(voice.program));
+		fSynth->ControlChange(channel, kVolume, static_cast<uchar>(voice.volume));
+		fSynth->ControlChange(channel, kReverbSend, static_cast<uchar>(voice.reverbSend));
+		fSynth->ControlChange(channel, kPan, 64);
+	}
+}
+
+
+void
+FlowSound::SetMuted(bool muted)
+{
+	fMuted = muted;
+	if (muted)
+		_Silence();
+}
+
+
+/** everything that rings is switched off, and what was waiting is dropped */
+void
+FlowSound::_Silence()
+{
+	fQueue.clear();
+	if (fSynth == NULL)
+		return;
+	for (int channel = 1; channel <= 6; channel++)
+		fSynth->ControlChange(static_cast<uchar>(channel), kAllNotesOff, 0);
+}
+
+
+void
+FlowSound::Play(const std::vector<NoteEvent>& notes)
+{
+	if (!fReady || fMuted || notes.empty())
+		return;
+	const bigtime_t now = system_time();
+	for (const NoteEvent& note : notes) {
+		Pending on = {note.channel, note.note, note.velocity, note.pan};
+		Pending off = {note.channel, note.note, 0, note.pan};
+		const bigtime_t start = now + static_cast<bigtime_t>(note.delay * 1000000.0f);
+		fQueue.insert(std::make_pair(start, on));
+		fQueue.insert(std::make_pair(start + static_cast<bigtime_t>(note.duration * 1000000.0f), off));
+	}
+}
+
+
+void
+FlowSound::_Send(const Pending& event)
+{
+	const uchar channel = static_cast<uchar>(event.channel);
+	if (event.velocity > 0) {
+		fSynth->ControlChange(channel, kPan, static_cast<uchar>(event.pan));
+		fSynth->NoteOn(channel, static_cast<uchar>(event.note), static_cast<uchar>(event.velocity));
+	} else
+		fSynth->NoteOff(channel, static_cast<uchar>(event.note), 0);
+}
+
+
+void
+FlowSound::Tick()
+{
+	if (!fReady)
+		return;
+	const bigtime_t now = system_time();
+	while (!fQueue.empty() && fQueue.begin()->first <= now) {
+		const Pending event = fQueue.begin()->second;
+		fQueue.erase(fQueue.begin());
+		if (!fMuted)
+			_Send(event);
+	}
+}
+
+}	// namespace flow
+}	// namespace sen

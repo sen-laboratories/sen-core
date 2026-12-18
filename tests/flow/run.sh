@@ -12,3 +12,5 @@ trap 'rm -rf "$headers"' EXIT
 ln -s "$(cd ../sento/src/cpp/include && pwd)" "$headers/sen"
 ${CXX:-c++} -std=c++17 -Wall -Wextra -Isrc/flow -I"$headers" -o "$out" tests/flow/FlowSceneTest.cpp src/flow/FlowScene.cpp
 "$out"
+${CXX:-c++} -std=c++17 -Wall -Wextra -Isrc/flow -I"$headers" -o "$out-music" tests/flow/FlowMusicTest.cpp src/flow/FlowMusic.cpp src/flow/FlowScene.cpp
+"$out-music"

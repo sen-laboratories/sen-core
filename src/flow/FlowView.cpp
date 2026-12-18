@@ -12,6 +12,7 @@
 #include <BitmapStream.h>
 #include <File.h>
 #include <Font.h>
+#include <String.h>
 #include <Message.h>
 #include <MessageQueue.h>
 #include <MessageRunner.h>
@@ -40,6 +41,9 @@ FlowView::FlowView(const FlowOptions& options)
 	BView("flow", B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE | B_NAVIGABLE),
 	fOptions(options),
 	fBitmap(NULL),
+	fStatusShown(false),
+	fHintUntil(0),
+	fNotes(0),
 	fBackdropTheme(-1),
 	fOffscreen(NULL),
 	fRunner(NULL),
@@ -81,6 +85,7 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 		seed = static_cast<uint32_t>(system_time() & 0x7fffffff) | 1;
 	fScene.reset(new Scene(&fSnapshot, seed));
 	fScene->SetTheme(fOptions.theme);
+	fComposer.SetTheme(fOptions.theme);
 	fMessage = fSnapshot.Count() == 0 ? "There are no objects with relations to fly through." : "";
 	fLast = 0;
 	Invalidate();
@@ -101,6 +106,9 @@ FlowView::AttachedToWindow()
 	BView::AttachedToWindow();
 	MakeFocus(true);
 	_NewBitmap();
+	// (the synthesiser starts while the graph is read)
+	if (fOptions.sound)
+		fSound.Start(fOptions.theme);
 	fRunner = new BMessageRunner(BMessenger(this), new BMessage(kFlowTick), kFrameTime);
 }
 
@@ -201,6 +209,22 @@ FlowView::_Frame()
 	std::vector<FocusEvent> events;
 	fScene->Step(seconds, &events);
 
+	// the music: what passed the focal band, and the notes that are due
+	if (fOptions.sound) {
+		std::vector<NoteEvent> notes;
+		fComposer.Compose(events, fSnapshot, fScene->Time(), &notes);
+		fNotes += static_cast<int>(notes.size());
+		fSound.Play(notes);
+		fSound.Tick();
+		if (!fStatusShown && fSound.Ready()) {
+			fStatusShown = true;
+			if (fOptions.stats)
+				fprintf(stderr, "flow: sound: %s\n", fSound.Status().c_str());
+			if (!fSound.Working())
+				_Hint("No sound: " + fSound.Status(), 9);
+		}
+	}
+
 	const float width = fBitmap->Bounds().Width() + 1, height = fBitmap->Bounds().Height() + 1;
 	std::vector<Projected> nodes;
 	std::vector<EdgeLine> lines;
@@ -266,13 +290,14 @@ FlowView::_Frame()
 	if (fStatsSince == 0)
 		fStatsSince = start;
 	if (fOptions.stats && start - fStatsSince >= 5000000) {
-		printf("flow: %d frames in %.1f s, %.1f ms a frame at the average (backdrop %.1f, nodes %.1f, labels %.1f), %.1f ms at the most, %d nodes, %d lines\n", fStatsFrames,
+		printf("flow: %d frames in %.1f s, %.1f ms a frame at the average (backdrop %.1f, nodes %.1f, labels %.1f), %.1f ms at the most, %d nodes, %d lines, %d notes\n", fStatsFrames,
 			(start - fStatsSince) / 1e6, fStatsWork / 1000.0 / fStatsFrames, fStatsParts[0] / 1000.0 / fStatsFrames, fStatsParts[1] / 1000.0 / fStatsFrames,
-			fStatsParts[2] / 1000.0 / fStatsFrames, fStatsWorst / 1000.0, static_cast<int>(nodes.size()), static_cast<int>(lines.size()));
+			fStatsParts[2] / 1000.0 / fStatsFrames, fStatsWorst / 1000.0, static_cast<int>(nodes.size()), static_cast<int>(lines.size()), fNotes);
 		fflush(stdout);
 		fStatsSince = start;
 		fStatsFrames = 0;
 		fStatsWork = fStatsWorst = 0;
+		fNotes = 0;
 		fStatsParts[0] = fStatsParts[1] = fStatsParts[2] = 0;
 	}
 	if (!fOptions.dump.empty() && fScene->Time() >= fNextDump) {
@@ -335,7 +360,34 @@ FlowView::_Labels(const std::vector<Projected>& nodes)
 			fOffscreen->DrawString(type.c_str(), BPoint(node.x - kind.StringWidth(type.c_str()) / 2, y + lineHeight + 2));
 		}
 	}
+	// what a key did, at the bottom, and fading out
+	const bigtime_t left = fHintUntil - system_time();
+	if (left > 0 && !fHint.empty()) {
+		const float alpha = std::min(1.0f, static_cast<float>(left) / 600000.0f);
+		BFont hint(be_plain_font);
+		hint.SetSize(be_plain_font->Size() * 1.1f);
+		font_height hintHeight;
+		hint.GetHeight(&hintHeight);
+		fOffscreen->SetFont(&hint);
+		fOffscreen->SetHighColor(200, 220, 224, static_cast<uint8>(200 * alpha));
+		std::string shown = fHint;
+		const float room = fBitmap->Bounds().Width() - 40;
+		if (hint.StringWidth(shown.c_str()) > room) {
+			BString truncated(shown.c_str());
+			hint.TruncateString(&truncated, B_TRUNCATE_END, room);
+			shown = truncated.String();
+		}
+		fOffscreen->DrawString(shown.c_str(), BPoint((fBitmap->Bounds().Width() - hint.StringWidth(shown.c_str())) / 2, fBitmap->Bounds().Height() - 28 - hintHeight.descent));
+	}
 	fOffscreen->Sync();
+}
+
+
+void
+FlowView::_Hint(const std::string& text, float seconds)
+{
+	fHint = text;
+	fHintUntil = system_time() + static_cast<bigtime_t>(seconds * 1000000.0f);
 }
 
 
@@ -374,8 +426,17 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 			break;
 		case 't':
 		case 'T':
-			if (fScene)
+			if (fScene) {
 				fScene->SetTheme(fScene->ThemeIndex() + 1);
+				fComposer.SetTheme(fScene->ThemeIndex());
+				fSound.ApplyTheme(fScene->ThemeIndex());
+				_Hint(SoundThemeAt(fScene->ThemeIndex()).name, 2.5f);
+			}
+			break;
+		case 'm':
+		case 'M':
+			fSound.SetMuted(!fSound.Muted());
+			_Hint(fSound.Muted() ? "Sound off" : (fSound.Working() || !fSound.Ready() ? "Sound on" : "Sound on, but there is no synthesiser"), 2.5f);
 			break;
 		case 'f':
 		case 'F':

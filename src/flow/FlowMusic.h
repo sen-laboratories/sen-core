@@ -1,0 +1,93 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+#pragma once
+
+/**
+ * @file FlowMusic.h
+ * @brief SEN Flow: turns the nodes that pass the focal band into a few quiet notes. Plain C++, no Haiku API (FlowSound.h plays them).
+ *
+ * The rules (specification, 4.2 and 4.3): every layer of the graph has a voice and a register; all notes are of one scale (Lydian or Dorian), whose key comes from
+ * the Context that is flown through; the pitch of a node comes from the hash of its id and its degree (a hub low, a leaf high), the pan from its place on the screen;
+ * a voice has a cooldown and the velocity is lowered when many notes sound, so that a dense cluster gives a calm swell and not a wall. No brass in any theme.
+ * The instruments are numbers of General MIDI (programs 0..127), which GeneralUser GS and the TimGM6mb of Haiku both have.
+ */
+
+#include <cstdint>
+#include <deque>
+#include <vector>
+
+#include "FlowScene.h"
+
+namespace sen {
+namespace flow {
+
+/** the reverbs, with the numbers of `reverb_mode` of the MIDI Kit (B_REVERB_NONE is 1) */
+enum Reverb { kReverbNone = 1, kReverbCloset, kReverbGarage, kReverbBallroom, kReverbCavern, kReverbDungeon };
+
+/** one voice of a theme: the channel of a layer (MIDI channel 1 to 6, the one of the layer index + 1) */
+struct VoiceSound {
+	int		program;		///< General MIDI, 0 based
+	int		low, high;		///< the register (MIDI notes)
+	int		velocity;		///< the usual strength 1..127
+	float	duration;		///< seconds
+	float	cooldown;		///< the least time between two notes of the voice, seconds
+	int		volume;			///< controller 7
+	int		reverbSend;		///< controller 91
+};
+
+struct SoundTheme {
+	const char*		name;
+	const int*		scale;				///< the intervals above the root
+	int				scaleSize;
+	int				reverb;				///< a Reverb
+	float			durationScale;
+	float			cooldownScale;
+	VoiceSound		voices[6];			///< by Layer
+};
+
+const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern
+
+/** a note that is to sound `delay` seconds from now, for `duration` seconds */
+struct NoteEvent {
+	int		channel = 1;		///< 1..16
+	int		note = 60;
+	int		velocity = 64;
+	float	delay = 0;
+	float	duration = 1;
+	int		pan = 64;			///< controller 10, 0..127
+};
+
+/** the notes of a scale (root: a pitch class 0..11) between low and high, both included, ascending */
+std::vector<int> ScaleNotes(int root, const int* scale, int size, int low, int high);
+
+/** a stable 32 bit hash of a text (FNV 1a) */
+uint32_t HashOf(const std::string& text);
+
+/** The musician: remembers the key, when a voice sounded last and how many notes sounded lately. */
+class Composer {
+public:
+					Composer();
+
+	void			SetTheme(int theme) { fTheme = theme % kThemeCount; }
+	int				ThemeIndex() const { return fTheme; }
+	/** the pitch class of the key (0 C .. 11 B) */
+	int				Root() const { return fRoot; }
+
+	/** the notes for the events of one step of the scene; @p now is the time of the flight in seconds */
+	void			Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes);
+
+private:
+	void			_Context(const Item& item, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+
+	int				fTheme;
+	int				fRoot;
+	uint32_t		fContext;
+	double			fLast[6];
+	int				fLastNote[6];
+	std::deque<double>	fStarts;
+};
+
+}	// namespace flow
+}	// namespace sen

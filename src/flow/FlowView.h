@@ -12,7 +12,9 @@
 #include <string>
 #include <vector>
 
+#include "FlowMusic.h"
 #include "FlowPictures.h"
+#include "FlowSound.h"
 #include "FlowScene.h"
 
 class BBitmap;
@@ -35,6 +37,7 @@ struct FlowOptions {
 	int			dumpCount = 0;
 	float		dumpEvery = 5;		///< seconds of the journey between two pictures
 	int			theme = 0;
+	bool		sound = true;		///< --no-sound switches the music off
 };
 
 /**
@@ -63,6 +66,7 @@ private:
 	void			_Frame();
 	void			_Labels(const std::vector<Projected>& nodes);
 	void			_OpenFocused();
+	void			_Hint(const std::string& text, float seconds);
 	void			_Dump();
 	std::string		_TypeName(const std::string& type);
 
@@ -71,6 +75,12 @@ private:
 	std::unique_ptr<Scene>	fScene;
 	std::map<std::string, entry_ref>	fFiles;
 	PictureCache	fPictures;
+	Composer		fComposer;
+	FlowSound		fSound;
+	bool			fStatusShown;
+	std::string		fHint;			///< a line at the bottom for a moment (what a key did)
+	bigtime_t		fHintUntil;
+	int				fNotes;			///< the notes of the interval of the statistics
 	BBitmap*		fBitmap;
 	std::vector<uint8_t>	fBackdrop;		///< the backdrop of the theme at the size of the bitmap, made once
 	int				fBackdropTheme;
