@@ -6,11 +6,14 @@
 #include "FlowView.h"
 
 #include "FlowRaster.h"
+#include "FlowWave.h"
 
 #include <Application.h>
 #include <Bitmap.h>
 #include <BitmapStream.h>
 #include <File.h>
+#include <FindDirectory.h>
+#include <Path.h>
 #include <Font.h>
 #include <String.h>
 #include <Message.h>
@@ -28,6 +31,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <stdlib.h>
 
 #include <algorithm>
@@ -54,6 +58,7 @@ FlowView::FlowView(const FlowOptions& options)
 	fInfo(options.info),
 	fMovie(NULL),
 	fTrack(NULL),
+	fAudioFrames(0),
 	fRenderBitmap(NULL),
 	fRenderPaint(NULL),
 	fRenderFrame(0),
@@ -334,14 +339,18 @@ FlowView::_Frame()
 	}
 
 	// the music: what passed the focal band, and the notes that are due
-	if (fOptions.sound) {
+	if (fOptions.sound || fAudio) {
 		std::vector<NoteEvent> notes;
 		fClock += seconds;
 		fComposer.Compose(events, fSnapshot, fClock, &notes);
 		fNotes += static_cast<int>(notes.size());
-		fSound.Play(notes);
-		fSound.Tick();
-		if (!fStatusShown && fSound.Ready()) {
+		if (fAudio)
+			fAudio->Play(notes);		// (the film: they are played by the synthesiser of the film, when the frame is written)
+		else {
+			fSound.Play(notes);
+			fSound.Tick();
+		}
+		if (fOptions.sound && !fStatusShown && fSound.Ready()) {
 			fStatusShown = true;
 			if (fOptions.stats)
 				fprintf(stderr, "flow: sound: %s\n", fSound.Status().c_str());
@@ -710,6 +719,8 @@ FlowView::_NextTheme()
 	fScene->SetTheme(fScene->ThemeIndex() + 1);
 	fComposer.SetTheme(fScene->ThemeIndex());
 	fSound.ApplyTheme(fScene->ThemeIndex());
+	if (fAudio)
+		fAudio->ApplyTheme(fScene->ThemeIndex());
 	fComposer.Restart();
 	if (fOptions.stats)
 		fprintf(stderr, "flow: theme %s\n", ThemeAt(fScene->ThemeIndex()).name);
@@ -729,7 +740,9 @@ FlowView::_DrawHelp(BView* target)
 		{"A", "a new theme with every new Context, on or off"},
 		{"M", "sound on or off"},
 		{"I", "technical information: frames, times, size"},
-		{"F, Esc", "full screen on or off"},
+		{"F", "full screen on or off"},
+		{"Esc", "leave the full screen"},
+		{"S", "save a picture of the frame on the Desktop"},
 		{"Enter", "open the item in focus"},
 		{"H", "this help"},
 	};
@@ -871,9 +884,16 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 			break;
 		case 'f':
 		case 'F':
-		case B_ESCAPE:
 			if (Window() != NULL)
 				Window()->PostMessage(kFlowFullScreen);
+			break;
+		case B_ESCAPE:
+			if (Window() != NULL)
+				Window()->PostMessage(kFlowLeaveFullScreen);
+			break;
+		case 's':
+		case 'S':
+			_Screenshot();
 			break;
 		case B_ENTER:
 			_OpenFocused();
@@ -937,23 +957,7 @@ FlowView::_Dump()
 		return;
 	char name[1024];
 	snprintf(name, sizeof(name), "%s-%03d.png", fOptions.dump.c_str(), fDumped);
-	BFile file(name, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	// (a copy with a view of its own, to put the text over the picture: the picture of the window has none)
-	BBitmap copy(fBitmap->Bounds(), B_RGB32, true);
-	if (file.InitCheck() == B_OK && copy.IsValid()) {
-		memcpy(copy.Bits(), fBitmap->Bits(), std::min(copy.BitsLength(), fBitmap->BitsLength()));
-		BView* paint = new BView(copy.Bounds(), "dump", B_FOLLOW_NONE, B_WILL_DRAW);
-		copy.AddChild(paint);
-		if (copy.Lock()) {
-			_DrawText(paint);
-			paint->Sync();
-			copy.Unlock();
-		}
-		BBitmapStream stream(&copy);
-		BTranslatorRoster::Default()->Translate(&stream, NULL, NULL, &file, B_PNG_FORMAT);
-		BBitmap* back = NULL;
-		stream.DetachBitmap(&back);	// (it is the copy on the stack: it stays)
-	}
+	_SavePicture(name);
 	if (++fDumped >= fOptions.dumpCount && fOptions.dumpCount > 0)
 		be_app->PostMessage(B_QUIT_REQUESTED);
 }
@@ -1038,6 +1042,25 @@ FlowView::_StartMovie()
 		return false;
 	}
 	fTrack->SetQuality(0.9f);
+
+	// the music goes into a WAV file beside the film (the ffmpeg plugin cannot write an audio track, see OfflineSynth): film.mkv -> film.wav
+	if (fOptions.renderSound) {
+		std::unique_ptr<OfflineSynth> audio(new OfflineSynth());
+		const int rate = 44100;
+		const size_t dot = path.rfind('.');
+		const std::string wavePath = (dot == std::string::npos ? path : path.substr(0, dot)) + ".wav";
+		std::unique_ptr<WaveWriter> wave(new WaveWriter());
+		if (!audio->Load("", rate))
+			fprintf(stderr, "flow: no music: %s\n", audio->Error().c_str());
+		else if (!wave->Open(wavePath, rate))
+			fprintf(stderr, "flow: no music: cannot write %s\n", wavePath.c_str());
+		else {
+			fAudio = std::move(audio);
+			fWave = std::move(wave);
+			fAudio->ApplyTheme(fScene->ThemeIndex());
+			fprintf(stderr, "flow: music: %s with the SoundFont %s\n", wavePath.c_str(), fAudio->SoundFont().c_str());
+		}
+	}
 	if (fMovie->CommitHeader() != B_OK) {
 		fprintf(stderr, "flow: cannot write the header\n");
 		return false;
@@ -1055,6 +1078,14 @@ FlowView::_StartMovie()
 void
 FlowView::_FinishMovie()
 {
+	if (fWave) {
+		// (the music is made as loud as the sound of the MIDI Kit is asked for, which is quiet in a file: the loudest sample goes to 0.9)
+		const float peak = fAudio ? fAudio->Peak() : 0.0f;
+		const float gain = peak > 0.002f ? std::min(16.0f, 0.9f / peak) : 1.0f;
+		if (!fWave->Close(gain))
+			fprintf(stderr, "flow: the music file could not be written\n");
+		fWave.reset();
+	}
 	if (fTrack != NULL) {
 		fTrack->Flush();
 		fMovie->ReleaseTrack(fTrack);
@@ -1114,18 +1145,81 @@ FlowView::_RenderTick()
 		be_app->PostMessage(B_QUIT_REQUESTED);
 		return;
 	}
+	if (fAudio && fWave) {
+		// (the sound of this frame: as many sample frames as bring the music to the end of the frame, so that the rounding does not drift)
+		const long long wanted = static_cast<long long>(fRenderFrame + 1) * fAudio->SampleRate() / fOptions.renderFps;
+		const int frames = static_cast<int>(wanted - fAudioFrames);
+		std::vector<int16_t> samples;
+		fAudio->Advance(fFixedStep, frames, &samples);
+		fAudioFrames = wanted;
+		if (!fWave->Write(samples.data(), frames)) {
+			fprintf(stderr, "flow: the music could not be written\n");
+			_FinishMovie();
+			be_app->PostMessage(B_QUIT_REQUESTED);
+			return;
+		}
+	}
 	fRenderFrame++;
 	if (fRenderFrame % fOptions.renderFps == 0) {
 		fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, fOptions.renderSeconds);
 		Invalidate();		// (a look at what is being made)
 	}
 	if (fRenderFrame >= fOptions.renderSeconds * fOptions.renderFps) {
+		if (fAudio)
+			fprintf(stderr, "flow: loudest sample %.2f\n", fAudio->Peak());
 		_FinishMovie();
 		fprintf(stderr, "flow: done, %s\n", fOptions.render.c_str());
 		be_app->PostMessage(B_QUIT_REQUESTED);
 		return;
 	}
 	BMessenger(this).SendMessage(kFlowTick);
+}
+
+/** the frame as it is, with its text, as a PNG file (a copy with a view of its own: the picture of the window has none) */
+bool
+FlowView::_SavePicture(const char* path)
+{
+	if (fBitmap == NULL)
+		return false;
+	BFile file(path, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	BBitmap copy(fBitmap->Bounds(), B_RGB32, true);
+	if (file.InitCheck() != B_OK || !copy.IsValid())
+		return false;
+	memcpy(copy.Bits(), fBitmap->Bits(), std::min(copy.BitsLength(), fBitmap->BitsLength()));
+	BView* paint = new BView(copy.Bounds(), "dump", B_FOLLOW_NONE, B_WILL_DRAW);
+	copy.AddChild(paint);
+	if (copy.Lock()) {
+		_DrawText(paint);
+		paint->Sync();
+		copy.Unlock();
+	}
+	BBitmapStream stream(&copy);
+	const status_t result = BTranslatorRoster::Default()->Translate(&stream, NULL, NULL, &file, B_PNG_FORMAT);
+	BBitmap* back = NULL;
+	stream.DetachBitmap(&back);	// (it is the copy on the stack: it stays)
+	return result == B_OK;
+}
+
+
+/** S: a picture of what is on the screen, in a file on the Desktop that is named by the time */
+void
+FlowView::_Screenshot()
+{
+	BPath desktop;
+	if (find_directory(B_DESKTOP_DIRECTORY, &desktop) != B_OK) {
+		_Hint("No picture: there is no Desktop folder", 3.0f);
+		return;
+	}
+	const time_t now = time(NULL);
+	struct tm local;
+	localtime_r(&now, &local);
+	char name[64];
+	strftime(name, sizeof(name), "SEN Flow %Y-%m-%d %H.%M.%S.png", &local);
+	BPath path(desktop.Path(), name);
+	if (_SavePicture(path.Path()))
+		_Hint(std::string("Picture saved on the Desktop: ") + name, 3.0f);
+	else
+		_Hint("The picture could not be saved", 3.0f);
 }
 
 }	// namespace flow

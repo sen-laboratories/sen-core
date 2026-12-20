@@ -80,7 +80,7 @@ private:
 	// the menu "Show": what the graph shows besides the objects and their relations (the items are marked while they are on)
 	BMenuItem*		fMeta;
 	BMenuItem*		fUnconnected;
-	BMenuItem*		fHidePrivate;
+	BMenuItem*		fShowPrivate;
 	BCheckBox*		fSync;
 	BCheckBox*		fPreview;
 	BCheckBox*		fDark;

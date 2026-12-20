@@ -35,6 +35,7 @@ requires		{
 	haiku >= r1~beta6_hrev60402
 	lib:libspdlog
 	lib:libfmt
+	lib:libfluidlite
 	cmd:zip
 	cmd:sen_oni
 	shoji >= 1.0.0~beta5

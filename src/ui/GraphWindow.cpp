@@ -1213,7 +1213,7 @@ struct WorkRequest {
 	bool								withMeta;
 	bool								withUnconnected;
 	bool								withOntologies;
-	bool								hidePrivate;
+	bool								showPrivate;		///< off: what is marked private is left out
 	sen::graph::Graph					all;
 	std::map<std::string, entry_ref>	refs;
 	bool								truncated;
@@ -1254,12 +1254,12 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	fView->SetPictureLoader([this](const std::string& id) { return _LoadPicture(id); });
 	fMeta = new BMenuItem("Classifications and contexts", new BMessage(kShowMeta));
 	fUnconnected = new BMenuItem("Objects without relations", new BMessage(kShowUnconnected));
-	fHidePrivate = new BMenuItem("Hide private", new BMessage(kShowPrivate));
+	fShowPrivate = new BMenuItem("Private objects", new BMessage(kShowPrivate));
 	BPopUpMenu* show = new BPopUpMenu("Show", false, false);
 	show->AddItem(fMeta);
 	show->AddItem(fUnconnected);
 	show->AddSeparatorItem();
-	show->AddItem(fHidePrivate);
+	show->AddItem(fShowPrivate);
 	BMenuField* showField = new BMenuField("show", NULL, show);
 	fSync = new BCheckBox("sync", "Sync with Akita", new BMessage(kSyncToggled));
 	fDark = new BCheckBox("dark", "Dark", new BMessage(kDark));
@@ -1498,7 +1498,7 @@ GraphWindow::MessageReceived(BMessage* message)
 		case kShowUnconnected:
 		case kShowPrivate:
 		{
-			BMenuItem* item = message->what == kShowMeta ? fMeta : message->what == kShowUnconnected ? fUnconnected : fHidePrivate;
+			BMenuItem* item = message->what == kShowMeta ? fMeta : message->what == kShowUnconnected ? fUnconnected : fShowPrivate;
 			item->SetMarked(!item->IsMarked());
 			_Start(false);
 			break;
@@ -1747,7 +1747,7 @@ RunWork(WorkRequest* request)
 	}
 
 	result->shown = result->all.Filtered(request->withMeta, request->withUnconnected, request->withOntologies);
-	// (request->hidePrivate: the objects, relations and classifications that are marked private are left out here, as soon as the flag exists in the data: see the private flag of the planning notes)
+	// (without request->showPrivate: the objects, relations and classifications that are marked private are left out here, as soon as the flag exists in the data: see the private flag of the planning notes)
 	result->shown.Layout();
 
 	BMessage* done = new BMessage(kWorkDone);
@@ -1773,7 +1773,7 @@ GraphWindow::_Start(bool collect, bool live)
 	request->collect = collect;
 	request->withMeta = fMeta->IsMarked();
 	request->withUnconnected = fUnconnected->IsMarked();
-	request->hidePrivate = fHidePrivate->IsMarked();
+	request->showPrivate = fShowPrivate->IsMarked();
 	request->withOntologies = false;	// (what defines the types is the meta level of SEN: not part of the graph of the objects)
 	request->truncated = fTruncated;
 	request->objects = fObjects;

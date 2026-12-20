@@ -14,3 +14,5 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -Isrc/flow -I"$headers" -o "$out" tests/flo
 "$out"
 ${CXX:-c++} -std=c++17 -Wall -Wextra -Isrc/flow -I"$headers" -o "$out-music" tests/flow/FlowMusicTest.cpp src/flow/FlowMusic.cpp src/flow/FlowScene.cpp
 "$out-music"
+${CXX:-c++} -std=c++17 -Wall -Wextra -Isrc/flow -o "$out-wave" tests/flow/FlowWaveTest.cpp src/flow/FlowWave.cpp
+"$out-wave"

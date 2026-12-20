@@ -64,6 +64,9 @@ public:
 			case kFlowFullScreen:
 				_Full(!fFull);
 				break;
+			case kFlowLeaveFullScreen:
+				_Full(false);
+				break;
 			default:
 				BWindow::MessageReceived(message);
 		}
@@ -124,11 +127,11 @@ public:
 			else if (strcmp(argv[i], "--cycle") == 0)
 				fOptions.cycle = true;
 			else if (strcmp(argv[i], "--no-sound") == 0)
-				fOptions.sound = false;
+				fOptions.sound = fOptions.renderSound = false;
 			else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
 				fOptions.theme = atoi(argv[++i]);
 			else if (strcmp(argv[i], "--render") == 0 && i + 2 < argc) {
-				// --render <file.mkv|.avi|.ogv> <seconds> [<width>x<height> [<frames a second>]]: a video of the flight, made as fast as the machine can (the picture only, no music yet)
+				// --render <file.mkv|.avi|.ogv> <seconds> [<width>x<height> [<frames a second>]]: a video of the flight with its music, made as fast as the machine can (--no-sound: the picture only)
 				fOptions.render = argv[++i];
 				fOptions.renderSeconds = std::max(1, atoi(argv[++i]));
 				fOptions.renderWidth = 1280;

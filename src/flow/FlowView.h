@@ -15,6 +15,8 @@
 
 #include "FlowMusic.h"
 #include "FlowPictures.h"
+#include "FlowAudio.h"
+#include "FlowWave.h"
 #include "FlowSound.h"
 #include "FlowScene.h"
 
@@ -32,6 +34,9 @@ static const uint32 kFlowTick = 'FLtk';
 /** to the window: the full screen on or off */
 static const uint32 kFlowFullScreen = 'FLfs';
 
+/** to the window: leave the full screen (Esc does nothing in a window) */
+static const uint32 kFlowLeaveFullScreen = 'FLlf';
+
 /** What the command line asks for. */
 struct FlowOptions {
 	uint32_t	seed = 0;			///< 0: a different journey every time
@@ -39,10 +44,11 @@ struct FlowOptions {
 	bool		info = false;		///< --info: start with the technical information shown (key I)
 	bool		keys = false;		///< --keys: start with the list of the keys shown (key H)
 	bool		cycle = false;		///< --cycle: start with a new theme for every new Context (key A)
-	std::string	render;				///< --render <file> <seconds> [<width>x<height> [<fps>]]: no window to look at, a video file (a prototype: the video only)
+	std::string	render;				///< --render <file> <seconds> [<width>x<height> [<fps>]]: no window to look at, a video file (a prototype)
 	int			renderSeconds = 0;
 	int			renderWidth = 0, renderHeight = 0;
 	int			renderFps = 30;
+	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the film (--no-sound: the picture only)
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
 	float		dumpEvery = 5;		///< seconds of the journey between two pictures
@@ -53,7 +59,7 @@ struct FlowOptions {
 /**
  * The picture of Flow: a frame is drawn into a bitmap of its own (FlowRaster.h for the nodes and the lines, the labels with the fonts of the system) and shown with
  * one unscaled DrawBitmap(). A timer asks for the next frame about 30 times a second; the clock, not the number of frames, says how far the flight has gone.
- * Keys: Space pauses, T changes the theme, A changes it with every new Context, M the sound, I the technical information, F (or Esc) the full screen, Enter opens the node in
+ * Keys: Space pauses, T changes the theme, A changes it with every new Context, M the sound, I the technical information, F the full screen (Esc leaves it), S a picture on the Desktop, Enter opens the node in
  * focus, H shows the keys.
  */
 class FlowView : public BView {
@@ -94,6 +100,8 @@ private:
 	void			_OpenFocused();
 	void			_Hint(const std::string& text, float seconds);
 	void			_Dump();
+	bool			_SavePicture(const char* path);
+	void			_Screenshot();
 	void			_RenderTick();
 	bool			_StartMovie();
 	void			_FinishMovie();
@@ -107,6 +115,9 @@ private:
 	PictureCache	fPictures;
 	Composer		fComposer;
 	FlowSound		fSound;
+	std::unique_ptr<OfflineSynth>	fAudio;		///< the music of a video (--render)
+	std::unique_ptr<WaveWriter>	fWave;		///< the music of the film, a file beside it
+	long long		fAudioFrames;		///< sample frames written so far
 	bool			fStatusShown;
 	std::map<int, float>	fLabelAlpha;	///< how visible the label of a node is: it fades in and out, it never jumps
 	double			fClock;			///< seconds since the start, goes on while the flight is paused
