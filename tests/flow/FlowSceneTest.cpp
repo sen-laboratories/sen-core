@@ -195,8 +195,9 @@ main()
 		modern.Step(1.0f / 30);
 	}
 	CHECK(cathedral.Travelled() < classical.Travelled() && classical.Travelled() < modern.Travelled());
-	CHECK(std::string(ThemeAt(0).name) == "Classical" && std::string(ThemeAt(2).name) == "Modern" && std::string(ThemeAt(6).name) == "Cathedral");
-	CHECK(std::string(ThemeAt(3).name) == "Asian (Zen)" && std::string(ThemeAt(4).name) == "Deep Space" && kThemeCount == 5);
+	CHECK(std::string(ThemeAt(0).name) == "Classical" && std::string(ThemeAt(2).name) == "Modern" && std::string(ThemeAt(7).name) == "Cathedral");
+	CHECK(std::string(ThemeAt(3).name) == "Asian (Zen)" && std::string(ThemeAt(4).name) == "Deep Space" && kThemeCount == 6);
+	CHECK(std::string(ThemeAt(5).name) == "Warm Groove" && ThemeAt(5).speed > ThemeAt(2).speed);		// (the upbeat one drives forward fastest)
 	// the new themes keep to the pace of the specification (0.85 and 0.8) and have the widest sway in Deep Space
 	CHECK(ThemeAt(3).speed < 1.0f && ThemeAt(4).speed < ThemeAt(3).speed && ThemeAt(4).sway > ThemeAt(2).sway);
 	// the look between two themes: the ends are the themes, the middle is between

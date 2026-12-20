@@ -60,6 +60,7 @@ struct SoundTheme {
 	float			cooldownScale;
 	VoiceSound		voices[6];			///< by Layer
 	Accompaniment	bed2;				///< what plays with the bass of the Context, if anything
+	float			bpm;				///< 0, or the tempo of a groove: the bass is a pattern on the beat, and the notes of the other voices snap to the eighth notes
 };
 
 const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space
@@ -91,13 +92,17 @@ public:
 	int				Root() const { return fRoot; }
 
 	/** the bed starts again with the next frame (after a mute or a change of the theme) */
-	void			Restart() { fBedNext = 0; }
+	void			Restart() { fBedNext = 0; fGroovePos = 0; }
 
 	/** the notes for the events of one step of the scene; @p now is a clock in seconds that goes on while the flight is paused (the bass does not stop) */
 	void			Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes);
 
 private:
 	void			_Bed(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes);
+	/** one note of the voice of a layer for an item, if the voice is not resting; true if it sounds */
+	/** the bass pattern of a groove: the next piece of it (a half bar), played ahead of time so that it stays on the beat */
+	void			_Groove(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes);
+	bool			_Voice(const Item& item, int layer, int degree, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
 
 	int				fTheme;
 	int				fRoot;
@@ -105,6 +110,9 @@ private:
 	bool			fBed;			///< a Context has been flown into: the bass goes on until the end
 	double			fBedNext;		///< when the bed is played again
 	int				fBedBeats;
+	double			fGroovePos = 0;		///< the time of the next piece of the groove, 0 = not started (the beat is origin + k eighth notes)
+	double			fGrooveOrigin = 0;
+	int				fGrooveSlot = 0;	///< the eighth note of the two bars that comes next (0..15)
 	double			fLast[6];
 	int				fLastNote[6];
 	std::deque<double>	fStarts;

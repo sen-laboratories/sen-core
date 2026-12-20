@@ -15,6 +15,7 @@ namespace {
 
 const int kLydian[] = {0, 2, 4, 6, 7, 9, 11};
 const int kDorian[] = {0, 2, 3, 5, 7, 9, 10};
+const int kMixolydian[] = {0, 2, 4, 5, 7, 9, 10};		// the sunny scale of the groove
 const int kHirajoshi[] = {0, 2, 3, 7, 8};		// the Japanese pentatonic scale of the Asian theme: no dissonant neighbours
 
 /** the keys that a Context may have: a chain of fifths (B flat, F, C, G, D), so that the change from one to the next shares nearly all notes */
@@ -31,7 +32,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Flute             */ {73, 72, 88, 46, 2.2f, 1.6f, 84, 90},
 		/* Tag      Orchestral Harp   */ {46, 79, 96, 44, 1.4f, 1.2f, 80, 90},
 		/* Node     Acoustic Piano    */ {0, 55, 84, 60, 3.0f, 0.9f, 100, 80}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 0.0f},
 	// Cathedral: stone, slow voices, longer notes that blend into chords
 	{"Cathedral", kDorian, 7, kReverbCavern, 1.6f, 1.25f, {
 		/* Context  Church Organ      */ {19, 36, 47, 44, 9.0f, 7.0f, 72, 100},
@@ -40,7 +41,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Recorder          */ {74, 72, 88, 44, 2.2f, 1.6f, 80, 110},
 		/* Tag      Celesta           */ {8, 79, 96, 42, 1.4f, 1.2f, 80, 110},
 		/* Node     Choir Aahs        */ {52, 55, 79, 52, 3.0f, 0.9f, 92, 105}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 0.0f},
 	// Modern: pads, open space
 	{"Modern", kLydian, 7, kReverbGarage, 1.3f, 1.0f, {
 		/* Context  Warm Pad          */ {89, 36, 53, 46, 9.0f, 8.0f, 78, 95},
@@ -49,7 +50,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Crystal           */ {98, 72, 88, 44, 2.2f, 1.6f, 80, 105},
 		/* Tag      Kalimba           */ {108, 79, 96, 44, 1.4f, 1.2f, 82, 100},
 		/* Node     Electric Piano 1  */ {4, 55, 84, 58, 3.0f, 0.9f, 98, 95}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 0.0f},
 	// Asian (Zen): East Asian instruments of General MIDI on a pentatonic scale; sparse, with a deep Taiko stroke when a Context is entered
 	// (the plucked strings and the woodblock are kept soft: the small SoundFont has sharp attacks there)
 	{"Asian (Zen)", kHirajoshi, 5, kReverbBallroom, 1.3f, 1.5f, {
@@ -59,7 +60,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Tinkle Bell       */ {112, 74, 90, 42, 2.2f, 1.6f, 72, 105},
 		/* Tag      Woodblock         */ {115, 72, 90, 40, 1.4f, 1.2f, 70, 90},
 		/* Node     Koto              */ {107, 55, 84, 52, 3.0f, 0.9f, 90, 100}},
-		/* Taiko, once */ {116, Accompaniment::kOnEntering, 36, 47, 40, 2.5f, 80, 90}},
+		/* Taiko, once */ {116, Accompaniment::kOnEntering, 36, 47, 40, 2.5f, 112, 110}, 0.0f},
 	// Deep Space: synthesizer pads and a round sub-bass with hushed piano keys; a vast reverb, slow notes that cross-fade
 	{"Deep Space", kLydian, 7, kReverbDungeon, 1.2f, 1.4f, {
 		/* Context  Synth Bass 2      */ {39, 36, 47, 46, 6.0f, 5.0f, 78, 80},
@@ -68,7 +69,16 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Echoes            */ {102, 72, 88, 40, 2.2f, 1.6f, 74, 110},
 		/* Tag      Rain              */ {96, 79, 96, 38, 1.4f, 1.2f, 74, 100},
 		/* Node     Piano, hushed     */ {0, 55, 84, 50, 3.0f, 0.9f, 84, 80}},
-		/* Sweep Pad, with the bed */ {95, Accompaniment::kWithBed, 48, 59, 40, 7.0f, 80, 110}},
+		/* Sweep Pad, with the bed */ {95, Accompaniment::kWithBed, 48, 59, 40, 7.0f, 80, 110}, 0.0f},
+	// Warm Groove: a pulsing bass on the beat (98 beats a minute), a Rhodes and a vibraphone, organ swells, a jazz guitar and marimba plucks; a tight room
+	{"Warm Groove", kMixolydian, 7, kReverbBallroom, 1.0f, 0.9f, {
+		/* Context  Electric Bass (Finger) */ {33, 36, 47, 90, 1.0f, 4.0f, 84, 40},
+		/* Topic    Drawbar Organ          */ {16, 48, 65, 46, 4.0f, 3.0f, 84, 65},
+		/* Concept  Jazz Guitar            */ {26, 60, 77, 62, 1.4f, 2.4f, 88, 50},
+		/* Label    Vibraphone             */ {11, 72, 88, 62, 1.8f, 1.6f, 90, 65},
+		/* Tag      Marimba                */ {12, 72, 90, 58, 0.9f, 1.2f, 86, 45},
+		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 98.0f},
 };
 
 float
@@ -140,6 +150,10 @@ Composer::Composer()
 void
 Composer::_Bed(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes)
 {
+	if (sound.bpm > 0) {
+		_Groove(now, sound, entering, notes);
+		return;
+	}
 	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Context)];
 	fBedNext = now + std::max(voice.cooldown, 1.0f);
 	int bottom = -1;
@@ -185,6 +199,118 @@ Composer::_Bed(double now, const SoundTheme& sound, bool entering, std::vector<N
 }
 
 
+namespace {
+
+/** two bars of eighth notes: the slot (0..15), the interval above the root, the strength (percent of the voice), the length in eighth notes */
+struct GrooveStep {
+	int		slot;
+	int		interval;
+	int		strength;
+	float	length;
+};
+
+const GrooveStep kGroove[] = {
+	{0, 0, 100, 1.6f}, {3, 0, 78, 1.0f}, {5, 7, 84, 1.0f}, {7, 0, 72, 0.8f},
+	{8, 0, 96, 1.6f}, {11, 0, 78, 1.0f}, {13, 7, 84, 1.0f}, {14, 10, 76, 0.9f},		// (the 10 is the flat seventh, or the sixth every other round: see _Groove)
+};
+
+}	// namespace
+
+
+/** The groove: the bass is a syncopated pattern of two bars on the root and fifth of the Context (now and then with the flat seventh or the sixth as a passing note), played
+ * a half bar at a time and a little ahead, so that its time is its own and not the one of the frames. Everything else snaps to the eighth notes of this pattern. */
+void
+Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes)
+{
+	if (entering && fGroovePos > 0)
+		return;		// (the pattern goes on; the next piece is in the key of the new Context)
+	const double eighth = 30.0 / sound.bpm;
+	if (fGroovePos <= 0 || fGroovePos < now - 0.5) {
+		fGroovePos = now + 0.1;
+		fGrooveOrigin = fGroovePos;
+		fGrooveSlot = 0;
+		fBedBeats = 0;
+	}
+	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Context)];
+	int bottom = -1;
+	for (int note = voice.low; note <= voice.high && bottom < 0; note++) {
+		if (note % 12 == fRoot)
+			bottom = note;
+	}
+	const int piece = 4;
+	if (bottom >= 0) {
+		for (const GrooveStep& step : kGroove) {
+			if (step.slot < fGrooveSlot || step.slot >= fGrooveSlot + piece)
+				continue;
+			int interval = step.interval;
+			if (interval == 10 && fBedBeats % 2 == 1)
+				interval = 9;
+			NoteEvent note;
+			note.channel = static_cast<int>(Layer::Context) + 1;
+			note.note = bottom + interval;
+			note.velocity = std::max(1, voice.velocity * step.strength / 100);
+			note.delay = static_cast<float>(std::max(0.0, fGroovePos + (step.slot - fGrooveSlot) * eighth - now));
+			note.duration = static_cast<float>(step.length * eighth * 0.9);
+			note.pan = 64;
+			notes->push_back(note);
+		}
+	}
+	fGroovePos += piece * eighth;
+	fGrooveSlot += piece;
+	if (fGrooveSlot >= 16) {
+		fGrooveSlot = 0;
+		fBedBeats++;
+	}
+	fBedNext = fGroovePos - 0.3;
+}
+
+
+bool
+Composer::_Voice(const Item& item, int layer, int degree, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+{
+	const VoiceSound& voice = sound.voices[layer];
+	// breathing room: the cooldown of the voice, and no more than seven notes in five seconds
+	if (now - fLast[layer] < voice.cooldown * sound.cooldownScale)
+		return false;
+	const int busy = static_cast<int>(fStarts.size());
+	if (busy >= 7)
+		return false;
+
+	const std::vector<int> pitches = ScaleNotes(fRoot, sound.scale, sound.scaleSize, voice.low, voice.high);
+	if (pitches.empty())
+		return false;
+	// a hub low and full, a leaf light and high; the hash of the id decides the rest
+	const uint32_t hash = HashOf(item.id);
+	const float weight = std::min(std::log2(1.0f + std::max(degree, 0)) / 6.0f, 1.0f);
+	const float t = 0.55f * Fraction(hash, 4) + 0.45f * (1.0f - weight);
+	int index = static_cast<int>(std::lround(t * (pitches.size() - 1)));
+	if (pitches[index] == fLastNote[layer] && pitches.size() > 1)
+		index += index + 1 < static_cast<int>(pitches.size()) ? 1 : -1;
+
+	NoteEvent note;
+	note.channel = layer + 1;
+	note.note = pitches[index];
+	const float strength = std::max(0.55f, 1.0f - 0.07f * busy);
+	note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(voice.velocity * strength * (0.9f + 0.2f * Fraction(hash, 12))))));
+	if (sound.bpm > 0 && fGroovePos > 0) {
+		// in the pocket: on the next eighth note of the bass pattern
+		const double eighth = 30.0 / sound.bpm;
+		const double on = fGrooveOrigin + std::ceil((now + delay - fGrooveOrigin) / eighth - 1e-6) * eighth;
+		delay = static_cast<float>(std::max(0.0, on - now));
+	}
+	note.delay = delay;
+	note.duration = voice.duration * sound.durationScale * (0.85f + 0.3f * Fraction(hash, 20));
+	const float across = std::max(-1.0f, std::min(1.0f, pan));
+	note.pan = 64 + static_cast<int>(std::lround(across * 48));
+	notes->push_back(note);
+
+	fLast[layer] = now;
+	fLastNote[layer] = note.note;
+	fStarts.push_back(now);
+	return true;
+}
+
+
 void
 Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes)
 {
@@ -192,11 +318,20 @@ Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapsho
 	while (!fStarts.empty() && now - fStarts.front() > 5.0)
 		fStarts.pop_front();
 
+	// there is always a Context (the default one, if there is no other): the bass is there from the first moment, in the key of C until the flight enters a Context of its own
+	if (!fBed) {
+		fRoot = 0;
+		fContext = 0;
+		fBed = true;
+		fBedBeats = 0;
+		_Bed(now, sound, true, notes);
+	}
+
 	for (const FocusEvent& event : events) {
 		if (event.item < 0 || event.item >= snapshot.Count())
 			continue;
 		const Item& item = snapshot.At(event.item);
-		const int layer = static_cast<int>(event.layer);
+		int layer = static_cast<int>(event.layer);
 		if (layer < 0 || layer > 5)
 			continue;
 		if (event.layer == Layer::Context) {
@@ -212,38 +347,24 @@ Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapsho
 			continue;
 		}
 
-		const VoiceSound& voice = sound.voices[layer];
-		// breathing room: the cooldown of the voice, and no more than seven notes in five seconds
-		if (now - fLast[layer] < voice.cooldown * sound.cooldownScale)
-			continue;
-		const int busy = static_cast<int>(fStarts.size());
-		if (busy >= 7)
-			continue;
+		_Voice(item, layer, event.degree, event.pan, 0, now, sound, notes);
 
-		const std::vector<int> pitches = ScaleNotes(fRoot, sound.scale, sound.scaleSize, voice.low, voice.high);
-		if (pitches.empty())
-			continue;
-		// a hub low and full, a leaf light and high; the hash of the id decides the rest
-		const uint32_t hash = HashOf(item.id);
-		const float degree = std::min(std::log2(1.0f + std::max(event.degree, 0)) / 6.0f, 1.0f);
-		const float t = 0.55f * Fraction(hash, 4) + 0.45f * (1.0f - degree);
-		int index = static_cast<int>(std::lround(t * (pitches.size() - 1)));
-		if (pitches[index] == fLastNote[layer] && pitches.size() > 1)
-			index += index + 1 < static_cast<int>(pitches.size()) ? 1 : -1;
-
-		NoteEvent note;
-		note.channel = layer + 1;
-		note.note = pitches[index];
-		const float strength = std::max(0.55f, 1.0f - 0.07f * busy);
-		note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(voice.velocity * strength * (0.9f + 0.2f * Fraction(hash, 12))))));
-		note.duration = voice.duration * sound.durationScale * (0.85f + 0.3f * Fraction(hash, 20));
-		const float pan = std::max(-1.0f, std::min(1.0f, event.pan));
-		note.pan = 64 + static_cast<int>(std::lround(pan * 48));
-		notes->push_back(note);
-
-		fLast[layer] = now;
-		fLastNote[layer] = note.note;
-		fStarts.push_back(now);
+		if (event.layer == Layer::Node) {
+			// what the Node is filed under sounds with it, one after the other like a short run: its Topic, Concept, Label and Tag (the best connected one of each, if there is any)
+			float delay = 0;
+			for (Layer wanted : {Layer::Topic, Layer::Concept, Layer::Label, Layer::Tag}) {
+				int best = -1;
+				for (int neighbor : snapshot.Neighbors(event.item)) {
+					const Item& other = snapshot.At(neighbor);
+					if (other.layer == wanted && (best < 0 || other.degree > snapshot.At(best).degree))
+						best = neighbor;
+				}
+				if (best < 0)
+					continue;
+				delay += 0.45f;
+				_Voice(snapshot.At(best), static_cast<int>(wanted), snapshot.At(best).degree, event.pan, delay, now, sound, notes);
+			}
+		}
 	}
 
 	// the bass goes on, whatever happens (a new Context has just made its own bed: then it is not due)

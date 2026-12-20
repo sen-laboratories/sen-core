@@ -35,18 +35,20 @@ struct FlowOptions {
 	uint32_t	seed = 0;			///< 0: a different journey every time
 	bool		stats = false;		///< print the time of the frames
 	bool		info = false;		///< --info: start with the technical information shown (key I)
+	bool		keys = false;		///< --keys: start with the list of the keys shown (key H)
+	bool		cycle = false;		///< --cycle: start with a new theme for every new Context (key A)
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
 	float		dumpEvery = 5;		///< seconds of the journey between two pictures
 	int			theme = 0;
 	bool		sound = true;		///< --no-sound switches the music off
-	float		scale = 0;			///< --scale N: the size of a pixel of the picture, 2 to 16 (or 0.5 to 0.0625 as a part of the window); 0 = 1
 };
 
 /**
  * The picture of Flow: a frame is drawn into a bitmap of its own (FlowRaster.h for the nodes and the lines, the labels with the fonts of the system) and shown with
  * one unscaled DrawBitmap(). A timer asks for the next frame about 30 times a second; the clock, not the number of frames, says how far the flight has gone.
- * Keys: Space pauses, T changes the theme, F (or Esc) the full screen, Enter opens the node in focus.
+ * Keys: Space pauses, T changes the theme, A changes it with every new Context, M the sound, I the technical information, F (or Esc) the full screen, Enter opens the node in
+ * focus, H shows the keys.
  */
 class FlowView : public BView {
 public:
@@ -81,10 +83,11 @@ private:
 	void			_DrawText(BView* target);
 	void			_MarkTiles(float left, float top, float right, float bottom);
 	void			_ShowThemes(float seconds);
+	void			_NextTheme();
+	void			_DrawHelp(BView* target);
 	void			_OpenFocused();
 	void			_Hint(const std::string& text, float seconds);
 	void			_Dump();
-	void			_SetPixel(int pixel);
 	void			_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height);
 	std::string		_TypeName(const std::string& type);
 
@@ -101,12 +104,13 @@ private:
 	std::string		fHint;			///< a line at the bottom for a moment (what a key did)
 	bigtime_t		fHintUntil;
 	int				fNotes;			///< the notes of the interval of the statistics
-	BBitmap*		fBitmap;			///< the picture: the size of the view times fScale, stretched into the view when it is shown
+	BBitmap*		fBitmap;			///< the picture: the size of the view
 	bool			fBitmapDirty;		///< the size of the view changed: a new bitmap with the next frame
 	bigtime_t		fBitmapMade;
-	int				fPixel;				///< the size of a pixel of the picture in pixels of the view: 1, 2, 4, 8 or 16 (keys S, + and -, 1 2 4 8; the option --scale). More than 1 makes the picture
-										///< smaller than the view and enlarges it, with whole pixels, when it is shown (the machine has less to compute, and the look is coarse)
 	bool			fInfo;				///< the technical information is shown (key I)
+	bool			fHelp;				///< the list of the keys is shown (key H)
+	bool			fCycle;				///< the theme changes with every new Context (key A)
+	int				fCycleContext;		///< the Context of the flight (an item of the snapshot) that the theme was last changed for
 	bigtime_t		fInfoSince;
 	int				fInfoFrames;
 	bigtime_t		fInfoWork, fInfoDraw, fInfoParts[3];

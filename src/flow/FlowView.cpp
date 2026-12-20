@@ -47,8 +47,10 @@ FlowView::FlowView(const FlowOptions& options)
 	fAllDirty(true),
 	fBitmapDirty(true),
 	fBitmapMade(0),
-	fPixel(1),
 	fInfo(options.info),
+	fHelp(options.keys),
+	fCycle(options.cycle),
+	fCycleContext(-1),
 	fInfoSince(0),
 	fInfoFrames(0),
 	fInfoWork(0),
@@ -79,11 +81,6 @@ FlowView::FlowView(const FlowOptions& options)
 	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));	// (the window can be made larger and smaller, as the graph can)
 	SetExplicitPreferredSize(BSize(960, 560));
 	fLook = fLookFrom = ThemeAt(options.theme);
-	if (options.scale > 0) {
-		// --scale 2 or 4: the pixels of the picture are that large; 0.5 and 0.25 say the same as a part of the window
-		const float asked = options.scale >= 1 ? options.scale : 1.0f / options.scale;
-		fPixel = std::max(1, std::min(16, static_cast<int>(std::lround(asked))));
-	}
 	fInfoParts[0] = fInfoParts[1] = fInfoParts[2] = 0;
 	fMessage = "Reading the objects" B_UTF8_ELLIPSIS;
 	// the fonts of the text over the picture
@@ -115,6 +112,20 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	fSnapshot = Snapshot(graph);
 	if (fOptions.stats)
 		fprintf(stderr, "flow: graph with %d nodes (%d in the snapshot), %d files\n", static_cast<int>(graph.Nodes().size()), fSnapshot.Count(), static_cast<int>(files.size()));
+	if (fOptions.stats) {
+		// (what the flight is made of: the number of items in each layer, and the types that make a Node of the graph)
+		int layers[6] = {0, 0, 0, 0, 0, 0};
+		std::map<std::string, int> types;
+		for (int i = 0; i < fSnapshot.Count(); i++) {
+			layers[static_cast<int>(fSnapshot.At(i).layer)]++;
+			types[fSnapshot.At(i).type]++;
+		}
+		fprintf(stderr, "flow: layers: Context %d, Topic %d, Concept %d, Label %d, Tag %d, Node %d\n", layers[0], layers[1], layers[2], layers[3], layers[4], layers[5]);
+		for (const auto& type : types) {
+			if (type.second >= 3)
+				fprintf(stderr, "flow:   %5d  %s\n", type.second, type.first.c_str());
+		}
+	}
 	fFiles = files;
 	fPictures.SetFiles(files);
 	uint32_t seed = fOptions.seed;
@@ -179,11 +190,10 @@ FlowView::_NewBitmap()
 		return;
 	fBitmapDirty = false;
 	fBitmapMade = system_time();
-	// The picture is the size of the view divided by the size of a pixel (rounded up, so that it covers the view). At 1 it is exactly the size of the view: it is drawn as it is
-	// and only where it changed. A larger pixel is enlarged by the server with whole pixels (no bilinear scaler: app_server crashed in it, see sento/docs/haiku-issues.md).
-	const int pixel = fOptions.dump.empty() ? fPixel : 1;
-	const int width = std::max(16, (bounds.IntegerWidth() + pixel) / pixel);
-	const int height = std::max(16, (bounds.IntegerHeight() + pixel) / pixel);
+	// The picture is exactly the size of the view: it is drawn as it is and only where it changed (a stretched bitmap is drawn whole and without a filter, see
+	// sento/docs/haiku-issues.md: app_server crashed in its bilinear scaler with parts of one).
+	const int width = std::max(16, bounds.IntegerWidth() + 1);
+	const int height = std::max(16, bounds.IntegerHeight() + 1);
 	if (fBitmap != NULL && fBitmap->Bounds().IntegerWidth() == width - 1 && fBitmap->Bounds().IntegerHeight() == height - 1)
 		return;
 	// (no view in it: the text is drawn by the view over the stretched picture, in the resolution of the screen)
@@ -251,7 +261,7 @@ FlowView::MessageReceived(BMessage* message)
 			}
 			_Frame();
 			const bigtime_t drawStart = system_time();
-			if (fAllDirty || fBitmap == NULL || fPixel != 1 || fBitmap->Bounds().IntegerWidth() != Bounds().IntegerWidth()
+			if (fAllDirty || fBitmap == NULL || fBitmap->Bounds().IntegerWidth() != Bounds().IntegerWidth()
 				|| fBitmap->Bounds().IntegerHeight() != Bounds().IntegerHeight()) {
 				Invalidate();
 				fAllDirty = false;
@@ -295,6 +305,16 @@ FlowView::_Frame()
 
 	std::vector<FocusEvent> events;
 	fScene->Step(seconds, &events);
+	if (fCycle) {
+		// the theme goes on to the next one when the flight enters a Context that is not the one it began with
+		for (const FocusEvent& event : events) {
+			if (event.layer != Layer::Context || event.item == fCycleContext)
+				continue;
+			if (fCycleContext >= 0)
+				_NextTheme();
+			fCycleContext = event.item;
+		}
+	}
 
 	// the music: what passed the focal band, and the notes that are due
 	if (fOptions.sound) {
@@ -309,9 +329,9 @@ FlowView::_Frame()
 			if (fOptions.stats)
 				fprintf(stderr, "flow: sound: %s\n", fSound.Status().c_str());
 			if (!fSound.Working())
-				_Hint("No sound: " + fSound.Status(), 9);
+				_Hint("No sound: " + fSound.Status() + "   (H: help)", 9);
 			else
-				_Hint(fSound.Status(), 4);
+				_Hint(fSound.Status() + "   (H: help)", 4);
 		}
 	}
 
@@ -479,8 +499,8 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 		return;
 	const Theme& theme = fLook;
 	const float width = Bounds().Width() + 1, height = Bounds().Height() + 1;
-	const float sx = fPixel > 1 ? static_cast<float>(fPixel) : width / (fBitmap->Bounds().Width() + 1);
-	const float sy = fPixel > 1 ? static_cast<float>(fPixel) : height / (fBitmap->Bounds().Height() + 1);
+	const float sx = width / (fBitmap->Bounds().Width() + 1);
+	const float sy = height / (fBitmap->Bounds().Height() + 1);
 	const BFont& name = fFonts[TextOp::kName];
 	const BFont& kind = fFonts[TextOp::kKind];
 	const float lineHeight = fNameHeight.ascent + fNameHeight.descent;
@@ -490,6 +510,7 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 		float				target;		// 0..1, what the position and the focus ask for
 		float				current;
 		BRect				area;
+		bool				context = false;
 		float				x, y;
 		std::string			text, type;
 	};
@@ -499,10 +520,13 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 		present.insert(node.item);
 		const auto known = fLabelAlpha.find(node.item);
 		const float current = known == fLabelAlpha.end() ? 0.0f : known->second;
-		if (node.focus <= 0.2f && current <= 0.01f)
-			continue;
 		const Item& item = fSnapshot.At(node.item);
+		// a Context is named whenever it is in the picture and clear enough (it is the key of the music, and the place that the flight is in), not only in the focus
+		const bool context = item.layer == Layer::Context && node.alpha > 0.3f && node.radius * sx >= 6;
+		if (node.focus <= 0.2f && current <= 0.01f && !context)
+			continue;
 		Candidate c;
+		c.context = context;
 		c.node = &node;
 		c.current = current;
 		c.text = graph::ShownName(item.label);
@@ -514,13 +538,16 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 		// the way to the edge: the name dissolves before it would be cut off
 		const float room = std::min(std::min(c.area.left, width - c.area.right), std::min(c.area.top, height - c.area.bottom));
 		const float edge = std::max(0.0f, std::min(1.0f, room / margin));
-		const float inFocus = std::min(1.0f, std::max(0.0f, (node.focus - 0.2f) / 0.5f));
+		float inFocus = std::min(1.0f, std::max(0.0f, (node.focus - 0.2f) / 0.5f));
+		if (context)
+			inFocus = std::max(inFocus, std::min(1.0f, (node.alpha - 0.3f) / 0.4f));
 		c.target = inFocus * node.alpha * (edge * edge * (3 - 2 * edge));
 		candidates.push_back(c);
 	}
 	// the ones that are visible already keep their place, then the best in focus; a name never lies over another (at most three that are asked for)
 	std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
-		const float ka = a.current > 0.1f ? 2.0f + a.current : a.target, kb = b.current > 0.1f ? 2.0f + b.current : b.target;
+		const float ka = (a.current > 0.1f ? 2.0f + a.current : a.target) + (a.context ? 4.0f : 0.0f);
+		const float kb = (b.current > 0.1f ? 2.0f + b.current : b.target) + (b.context ? 4.0f : 0.0f);
 		return ka > kb;
 	});
 	std::vector<BRect> placed;
@@ -531,7 +558,7 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 			free = free && !c.area.Intersects(other);
 		if (!free || asked >= 3)
 			c.target = 0;
-		else if (c.target > 0.02f)
+		else if (c.target > 0.02f && !c.context)
 			asked++;
 		if (free && (c.current > 0.02f || c.target > 0.02f))
 			placed.push_back(c.area);
@@ -657,6 +684,81 @@ FlowView::_DrawText(BView* target)
 }
 
 
+/** the next theme: the colours, the speed and the music change over (the bass of the new theme comes in at once, the old note rings out) */
+void
+FlowView::_NextTheme()
+{
+	if (!fScene)
+		return;
+	fScene->SetTheme(fScene->ThemeIndex() + 1);
+	fComposer.SetTheme(fScene->ThemeIndex());
+	fSound.ApplyTheme(fScene->ThemeIndex());
+	fComposer.Restart();
+	if (fOptions.stats)
+		fprintf(stderr, "flow: theme %s\n", ThemeAt(fScene->ThemeIndex()).name);
+	fLookFrom = fLook;			// (the colours go over from what they are now)
+	fBlend = 0;
+	_ShowThemes(4.0f);
+}
+
+
+/** the keys, on a panel over the picture (the view draws it, a window cannot be translucent) */
+void
+FlowView::_DrawHelp(BView* target)
+{
+	static const char* const kLines[][2] = {
+		{"Space", "pause and go on flying"},
+		{"T", "the next theme: colours, speed and music"},
+		{"A", "a new theme with every new Context, on or off"},
+		{"M", "sound on or off"},
+		{"I", "technical information: frames, times, size"},
+		{"F, Esc", "full screen on or off"},
+		{"Enter", "open the item in focus"},
+		{"H", "this help"},
+	};
+	const int count = sizeof(kLines) / sizeof(kLines[0]);
+	const BFont& text = fFonts[TextOp::kBar];
+	const BFont& title = fFonts[TextOp::kBarSelected];
+	font_height height;
+	text.GetHeight(&height);
+	const float line = height.ascent + height.descent + height.leading + 6;
+	float keyWidth = 0, textWidth = title.StringWidth("SEN Flow");
+	for (int i = 0; i < count; i++) {
+		keyWidth = std::max(keyWidth, title.StringWidth(kLines[i][0]));
+		textWidth = std::max(textWidth, text.StringWidth(kLines[i][1]));
+	}
+	const float pad = 18, gap = 18;
+	const float width = pad * 2 + keyWidth + gap + textWidth, panelHeight = pad * 2 + line * (count + 1);
+	const BRect bounds = Bounds();
+	const float left = floorf((bounds.Width() - width) / 2), top = floorf((bounds.Height() - panelHeight) / 2);
+	const BRect box(left, top, left + width, top + panelHeight);
+	if (!box.Intersects(target->Bounds()))
+		return;
+	target->PushState();
+	target->SetDrawingMode(B_OP_ALPHA);
+	target->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	target->SetHighColor(4, 12, 16, 195);
+	target->FillRoundRect(box, 10, 10);
+	target->SetHighColor(150, 190, 198, 90);
+	target->StrokeRoundRect(box, 10, 10);
+	float y = box.top + pad + height.ascent;
+	target->SetFont(&title);
+	target->SetHighColor(240, 246, 248, 240);
+	target->DrawString("SEN Flow", BPoint(box.left + pad, y));
+	y += line;
+	for (int i = 0; i < count; i++) {
+		target->SetFont(&title);
+		target->SetHighColor(fLook.accent.r, fLook.accent.g, fLook.accent.b, 245);
+		target->DrawString(kLines[i][0], BPoint(box.left + pad, y));
+		target->SetFont(&text);
+		target->SetHighColor(214, 226, 230, 240);
+		target->DrawString(kLines[i][1], BPoint(box.left + pad + keyWidth + gap, y));
+		y += line;
+	}
+	target->PopState();
+}
+
+
 /** the line of the themes is shown for a while (it also says what T does) */
 void
 FlowView::_ShowThemes(float seconds)
@@ -666,10 +768,6 @@ FlowView::_ShowThemes(float seconds)
 }
 
 
-/**
- * A large window may be more than a machine can draw 30 times a second with software rendering: the picture is then made smaller (down to 40 %) and stretched into the window,
- * and made larger again when there is time to spare. The text stays sharp, it is drawn by the view in the resolution of the screen.
- */
 void
 FlowView::_Hint(const std::string& text, float seconds)
 {
@@ -691,12 +789,13 @@ FlowView::Draw(BRect updateRect)
 			if (part.IsValid())
 				DrawBitmap(fBitmap, part, part);
 		} else {
-			// Larger pixels: the whole picture, enlarged with whole pixels (no filter: app_server crashed in its bilinear scaler with parts of a scaled bitmap, see
-			// sento/docs/haiku-issues.md); the picture is not smaller than the view, so the part that is too much falls outside of it.
-			const BRect to = fPixel > 1 ? BRect(0, 0, (bitmap.IntegerWidth() + 1) * fPixel - 1, (bitmap.IntegerHeight() + 1) * fPixel - 1) : view;
-			DrawBitmap(fBitmap, bitmap, to);
+			// the window has just been resized (the picture follows within a moment): the whole picture, stretched, without a filter (app_server crashed in its
+			// bilinear scaler with parts of a scaled bitmap, see sento/docs/haiku-issues.md)
+			DrawBitmap(fBitmap, bitmap, view);
 		}
 		_DrawText(this);
+		if (fHelp)
+			_DrawHelp(this);
 		return;
 	}
 	// (nothing to fly through yet)
@@ -725,32 +824,18 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 			break;
 		case 't':
 		case 'T':
-			if (fScene) {
-				fScene->SetTheme(fScene->ThemeIndex() + 1);
-				fComposer.SetTheme(fScene->ThemeIndex());
-				fSound.ApplyTheme(fScene->ThemeIndex());
-				fComposer.Restart();		// (the bass of the new theme comes in at once, the old one rings out)
-				fLookFrom = fLook;			// (the colours go over from what they are now)
-				fBlend = 0;
-				_ShowThemes(4.0f);
-			}
+			_NextTheme();
 			break;
-		case 's':
-		case 'S':
-			_SetPixel(fPixel >= 16 ? 1 : fPixel * 2);		// 1, 2, 4, 8, 16 and round again
+		case 'a':
+		case 'A':
+			fCycle = !fCycle;
+			fCycleContext = -1;
+			_Hint(fCycle ? "A new theme with every new Context" : "The theme stays", 2.5f);
 			break;
-		case '+':
-		case '=':
-			_SetPixel(std::min(16, fPixel * 2));
-			break;
-		case '-':
-			_SetPixel(std::max(1, fPixel / 2));
-			break;
-		case '1':
-		case '2':
-		case '4':
-		case '8':
-			_SetPixel(bytes[0] - '0');
+		case 'h':
+		case 'H':
+			fHelp = !fHelp;
+			Invalidate();
 			break;
 		case 'i':
 		case 'I':
@@ -780,22 +865,6 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 }
 
 
-/** the size of the pixels of the picture (1, 2, 4): a larger one is cheaper to make and looks coarser; the picture is made again at once */
-void
-FlowView::_SetPixel(int pixel)
-{
-	if (pixel == fPixel)
-		return;
-	fPixel = pixel;
-	fBitmapDirty = true;
-	fBitmapMade = 0;
-	fAllDirty = true;
-	char text[64];
-	snprintf(text, sizeof(text), "Pixels %d" "\xc3\x97", pixel);
-	_Hint(text, 2.5f);
-}
-
-
 /** the lines of the technical information, made from the frames of the last half second */
 void
 FlowView::_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height)
@@ -817,8 +886,7 @@ FlowView::_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height
 	fInfoLines[0] = text;
 	snprintf(text, sizeof(text), "backdrop %.1f, nodes %.1f, text %.1f ms", fInfoParts[0] / 1000.0 / frames, fInfoParts[1] / 1000.0 / frames, fInfoParts[2] / 1000.0 / frames);
 	fInfoLines[1] = text;
-	snprintf(text, sizeof(text), "picture %d" "\xc3\x97" "%d, pixels %d" "\xc3\x97" ", view %d" "\xc3\x97" "%d, %d nodes, %d lines", width, height, fPixel,
-		static_cast<int>(Bounds().Width()) + 1, static_cast<int>(Bounds().Height()) + 1, nodes, lines);
+	snprintf(text, sizeof(text), "picture %d" "\xc3\x97" "%d, %d nodes, %d lines", width, height, nodes, lines);
 	fInfoLines[2] = text;
 	fInfoSince = now;
 	fInfoFrames = 0;

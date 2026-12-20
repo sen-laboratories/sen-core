@@ -93,7 +93,7 @@ main()
 	}
 	CHECK(SoundThemeAt(0).voices[5].program == 0);		// Classical: the piano
 	CHECK(SoundThemeAt(1).reverb == kReverbCavern);
-	CHECK(SoundThemeAt(6).reverb == SoundThemeAt(1).reverb);	// (the index wraps)
+	CHECK(SoundThemeAt(7).reverb == SoundThemeAt(1).reverb);	// (the index wraps)
 	// the two themes of the second kind: pentatonic Asian with the Taiko stroke, Deep Space with a pad that goes with the bed and the deepest reverb
 	CHECK(std::string(SoundThemeAt(3).name) == "Asian (Zen)" && SoundThemeAt(3).scaleSize == 5 && SoundThemeAt(3).bed2.program == 116);
 	CHECK(SoundThemeAt(3).bed2.mode == Accompaniment::kOnEntering && SoundThemeAt(4).bed2.mode == Accompaniment::kWithBed);
@@ -109,6 +109,10 @@ main()
 	// (the plucked strings and percussion of the Asian theme are soft, 70 at the most)
 	for (int v = 0; v < 6; v++)
 		CHECK(SoundThemeAt(3).voices[v].velocity <= 70);
+	// Warm Groove: a tempo of its own (98), the sunny Mixolydian scale, no brass, the bass is the Electric Bass (Finger)
+	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 98.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
+	for (int t = 0; t < 5; t++)
+		CHECK(SoundThemeAt(t).bpm == 0.0f);
 	// Deep Space: the piano is hushed
 	CHECK(SoundThemeAt(4).voices[5].program == 0 && SoundThemeAt(4).voices[5].velocity <= 55);
 
@@ -126,7 +130,9 @@ main()
 			FocusEvent event;
 			event.item = snapshot.IndexOf("ctx" + std::to_string(c));
 			event.layer = Layer::Context;
-			std::vector<NoteEvent> a, b;
+			std::vector<NoteEvent> a, b, ignored;
+			one.Compose({}, snapshot, 10.0 * c - 1, &ignored);		// (the default Context is there before the first real one)
+			two.Compose({}, snapshot, 98.0 + c, &ignored);
 			one.Compose({event}, snapshot, 10.0 * c, &a);
 			two.Compose({event}, snapshot, 99.0 + c, &b);
 			CHECK(one.Root() == two.Root());
@@ -197,8 +203,9 @@ main()
 		CHECK(panBad == 0);
 		CHECK(brass == 0);
 		// the density: calm, not silent, not a wall (the flight is four minutes)
-		CHECK(total > 40 && total < 600);
-		for (int layer = 1; layer < 6; layer++) {
+		CHECK(total > 40 && total < (theme.bpm > 0 ? 1200 : 600));		// (a groove has a bass note about every two thirds of a second)
+		for (int layer = 1; layer < 6 && theme.bpm == 0; layer++) {
+			// (the notes of a groove wait for the beat, so their start is not the time of the event: tested with the groove)
 			// the cooldown of the voice is kept
 			const VoiceSound& voice = theme.voices[layer];
 			const std::vector<double>& times = starts[layer + 1];
@@ -208,7 +215,7 @@ main()
 			CHECK(kept);
 		}
 		// the basso continuo never stops: from the first Context on, a note of the bed starts at least every `period` (and the key is that of the Context)
-		{
+		if (theme.bpm == 0) {
 			const std::vector<double>& bed = starts[1];
 			const double period = std::max(theme.voices[0].cooldown, 1.0f);
 			double widest = 0;
@@ -302,7 +309,9 @@ main()
 			hub.degree = 60;
 			leaf.degree = 1;
 			Composer a, b;
-			std::vector<NoteEvent> na, nb;
+			std::vector<NoteEvent> na, nb, ignored;
+			a.Compose({}, snapshot, 99, &ignored);		// (the bed of the default Context has started)
+			b.Compose({}, snapshot, 99, &ignored);
 			a.Compose({hub}, snapshot, 100, &na);
 			b.Compose({leaf}, snapshot, 100, &nb);
 			if (!na.empty() && !nb.empty()) {
@@ -318,7 +327,9 @@ main()
 		left.pan = -1;
 		right.pan = 1;
 		Composer a, b;
-		std::vector<NoteEvent> na, nb;
+		std::vector<NoteEvent> na, nb, ignored;
+		a.Compose({}, snapshot, 99, &ignored);
+		b.Compose({}, snapshot, 99, &ignored);
 		a.Compose({left}, snapshot, 100, &na);
 		b.Compose({right}, snapshot, 100, &nb);
 		CHECK(!na.empty() && !nb.empty() && na[0].pan < 30 && nb[0].pan > 98);
@@ -327,11 +338,159 @@ main()
 	// events that cannot be played are ignored
 	{
 		Composer composer;
-		std::vector<NoteEvent> notes;
+		std::vector<NoteEvent> notes, ignored;
 		FocusEvent bad;
 		bad.item = 100000;
+		composer.Compose({}, snapshot, 0, &ignored);
 		composer.Compose({bad}, snapshot, 1, &notes);
 		CHECK(notes.empty());
+	}
+
+	// a Node sounds with what it is filed under: its Topic, Concept, Label and Tag play after it, each with the voice of its layer, one after the other
+	{
+		bool found = false;
+		for (int i = 0; i < snapshot.Count() && !found; i++) {
+			if (snapshot.At(i).layer != Layer::Node)
+				continue;
+			std::set<Layer> around;
+			for (int neighbor : snapshot.Neighbors(i)) {
+				const Layer layer = snapshot.At(neighbor).layer;
+				if (layer == Layer::Topic || layer == Layer::Concept || layer == Layer::Label || layer == Layer::Tag)
+					around.insert(layer);
+			}
+			if (around.size() < 2)
+				continue;
+			found = true;
+			Composer composer;
+			composer.SetTheme(3);
+			std::vector<NoteEvent> ignored, notes;
+			composer.Compose({}, snapshot, 99, &ignored);
+			FocusEvent event;
+			event.item = i;
+			event.layer = Layer::Node;
+			composer.Compose({event}, snapshot, 100, &notes);
+			CHECK(notes.size() == 1 + around.size());
+			CHECK(notes[0].channel == 6 && notes[0].delay == 0);
+			std::set<int> channels;
+			float last = 0;
+			for (size_t n = 1; n < notes.size(); n++) {
+				channels.insert(notes[n].channel);
+				CHECK(notes[n].delay > last);		// (one after the other)
+				last = notes[n].delay;
+			}
+			for (Layer layer : around)
+				CHECK(channels.count(static_cast<int>(layer) + 1) == 1);
+			// (the same Node again at once: the voices rest, nothing sounds twice)
+			std::vector<NoteEvent> again;
+			composer.Compose({event}, snapshot, 100.1, &again);
+			CHECK(again.empty());
+		}
+		CHECK(found);
+		// a Node with nothing around it sounds alone
+		for (int i = 0; i < snapshot.Count(); i++) {
+			if (snapshot.At(i).layer != Layer::Node)
+				continue;
+			bool alone = true;
+			for (int neighbor : snapshot.Neighbors(i))
+				alone = alone && snapshot.At(neighbor).layer != Layer::Topic && snapshot.At(neighbor).layer != Layer::Concept && snapshot.At(neighbor).layer != Layer::Label
+					&& snapshot.At(neighbor).layer != Layer::Tag;
+			if (!alone)
+				continue;
+			Composer composer;
+			std::vector<NoteEvent> ignored, notes;
+			composer.Compose({}, snapshot, 99, &ignored);
+			FocusEvent event;
+			event.item = i;
+			event.layer = Layer::Node;
+			composer.Compose({event}, snapshot, 100, &notes);
+			CHECK(notes.size() == 1 && notes[0].channel == 6);
+			break;
+		}
+	}
+
+	// the groove: the bass is a pattern on the beat (98 a minute), played a piece at a time and ahead, and everything else snaps to its eighth notes
+	{
+		const double eighth = 30.0 / 98.0;
+		Composer composer;
+		composer.SetTheme(5);
+		std::vector<NoteEvent> all;			// (the bass, as they come: the time of each note is when it was made plus its delay)
+		std::vector<double> times;
+		double now = 0;
+		for (int frame = 0; frame < 30 * 20; frame++, now += 1.0 / 30) {
+			std::vector<NoteEvent> notes;
+			composer.Compose({}, snapshot, now, &notes);
+			for (const NoteEvent& note : notes) {
+				CHECK(note.channel == 1);
+				all.push_back(note);
+				times.push_back(now + note.delay);
+			}
+		}
+		CHECK(all.size() > 28);		// (eight notes in two bars, 4.9 s: 20 s have about 33)
+		// every note is on the grid of eighth notes from the first one
+		bool onGrid = true, ascending = true;
+		for (size_t n = 0; n < times.size(); n++) {
+			const double k = (times[n] - times[0]) / eighth;
+			onGrid = onGrid && std::fabs(k - std::round(k)) < 0.02;
+			ascending = ascending && (n == 0 || times[n] >= times[n - 1] - 1e-9);
+		}
+		CHECK(onGrid && ascending);
+		// the notes are the root, the fifth, the flat seventh or the sixth of the key
+		bool inKey = true;
+		for (const NoteEvent& note : all) {
+			const int interval = ((note.note - composer.Root()) % 12 + 12) % 12;
+			inKey = inKey && (interval == 0 || interval == 7 || interval == 10 || interval == 9);
+		}
+		CHECK(inKey);
+		// the other voices wait for the next eighth note
+		FocusEvent event;
+		event.item = 0;
+		for (int i = 0; i < snapshot.Count(); i++) {
+			if (snapshot.At(i).layer == Layer::Node) {
+				event.item = i;
+				break;
+			}
+		}
+		event.layer = Layer::Node;
+		std::vector<NoteEvent> notes;
+		composer.Compose({event}, snapshot, now + 0.05, &notes);
+		bool found = false;
+		for (const NoteEvent& note : notes) {
+			if (note.channel != 6)
+				continue;
+			found = true;
+			const double k = (now + 0.05 + note.delay - times[0]) / eighth;
+			CHECK(std::fabs(k - std::round(k)) < 0.02 && note.delay <= eighth + 1e-6);
+		}
+		CHECK(found);
+		// the key follows a new Context after the piece that is on its way (about a second), and the grid goes on
+		FocusEvent context;
+		context.item = snapshot.IndexOf("ctx1");
+		context.layer = Layer::Context;
+		std::vector<NoteEvent> ignored;
+		composer.Compose({context}, snapshot, now + 0.1, &ignored);
+		CHECK(ignored.empty());		// (nothing of its own: the pattern goes on)
+		bool newKey = false;
+		for (double t = now + 0.2; t < now + 3.0; t += 1.0 / 30) {
+			std::vector<NoteEvent> later;
+			composer.Compose({}, snapshot, t, &later);
+			for (const NoteEvent& note : later)
+				newKey = newKey || (note.channel == 1 && note.note % 12 == composer.Root());
+		}
+		CHECK(newKey);
+	}
+
+	// there is always a Context: the bass begins with the very first frame, before any event, in every theme, and a Context that is entered then changes the key
+	for (int theme = 0; theme < kThemeCount; theme++) {
+		Composer composer;
+		composer.SetTheme(theme);
+		std::vector<NoteEvent> notes;
+		composer.Compose({}, snapshot, 0, &notes);
+		CHECK(!notes.empty() && notes[0].channel == 1 && notes[0].note % 12 == composer.Root());
+		std::vector<NoteEvent> later;
+		composer.Compose({}, snapshot, 0.2, &later);
+		CHECK(later.empty());		// (not due yet)
+		composer.Compose({}, snapshot, 30, &later);
+		CHECK(!later.empty() && later[0].channel == 1);		// (and it goes on)
 	}
 
 	printf("%d checks, %d failed\n", sChecks, sFailed);
