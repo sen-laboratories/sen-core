@@ -20,6 +20,7 @@ class BBitmap;
 class BButton;
 class BCheckBox;
 class BFilePanel;
+class BMenuItem;
 class BMessageRunner;
 class BQuery;
 class BStringView;
@@ -76,8 +77,10 @@ private:
 	void			_ShowInAkita(const char* id);
 
 	GraphView*		fView;
-	BCheckBox*		fMeta;
-	BCheckBox*		fUnconnected;
+	// the menu "Show": what the graph shows besides the objects and their relations (the items are marked while they are on)
+	BMenuItem*		fMeta;
+	BMenuItem*		fUnconnected;
+	BMenuItem*		fHidePrivate;
 	BCheckBox*		fSync;
 	BCheckBox*		fPreview;
 	BCheckBox*		fDark;

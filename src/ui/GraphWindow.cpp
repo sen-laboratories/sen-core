@@ -19,6 +19,9 @@
 #include <FilePanel.h>
 #include <Font.h>
 #include <LayoutBuilder.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <PopUpMenu.h>
 #include <Messenger.h>
 #include <MessageRunner.h>
 #include <NodeInfo.h>
@@ -56,7 +59,9 @@ using sen::graph::Edge;
 using sen::graph::Node;
 
 static const uint32 kRefresh = 'GWrf';
-static const uint32 kFilter = 'GWfl';
+static const uint32 kShowMeta = 'GWsm';			///< an item of the menu "Show": the marks are the state
+static const uint32 kShowUnconnected = 'GWsu';
+static const uint32 kShowPrivate = 'GWsp';
 static const uint32 kSave = 'GWsv';
 static const uint32 kSaveSelection = 'GWss';
 static const uint32 kFlow = 'GWfw';
@@ -1208,6 +1213,7 @@ struct WorkRequest {
 	bool								withMeta;
 	bool								withUnconnected;
 	bool								withOntologies;
+	bool								hidePrivate;
 	sen::graph::Graph					all;
 	std::map<std::string, entry_ref>	refs;
 	bool								truncated;
@@ -1246,8 +1252,15 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	fView = new GraphView();
 	fView->SetCardLoader([this](const std::string& id) { return _LoadCard(id); });
 	fView->SetPictureLoader([this](const std::string& id) { return _LoadPicture(id); });
-	fMeta = new BCheckBox("meta", "Classifications and contexts", new BMessage(kFilter));
-	fUnconnected = new BCheckBox("unconnected", "Objects without relations", new BMessage(kFilter));
+	fMeta = new BMenuItem("Classifications and contexts", new BMessage(kShowMeta));
+	fUnconnected = new BMenuItem("Objects without relations", new BMessage(kShowUnconnected));
+	fHidePrivate = new BMenuItem("Hide private", new BMessage(kShowPrivate));
+	BPopUpMenu* show = new BPopUpMenu("Show", false, false);
+	show->AddItem(fMeta);
+	show->AddItem(fUnconnected);
+	show->AddSeparatorItem();
+	show->AddItem(fHidePrivate);
+	BMenuField* showField = new BMenuField("show", NULL, show);
 	fSync = new BCheckBox("sync", "Sync with Akita", new BMessage(kSyncToggled));
 	fDark = new BCheckBox("dark", "Dark", new BMessage(kDark));
 	fPreview = new BCheckBox("preview", "Preview", new BMessage(kPreviewToggled));
@@ -1274,8 +1287,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
 		.AddGroup(B_HORIZONTAL)
-			.Add(fMeta)
-			.Add(fUnconnected)
+			.Add(showField)
 			.Add(fPreview)
 			.Add(fDark)
 			.Add(fSync)
@@ -1482,9 +1494,15 @@ GraphWindow::MessageReceived(BMessage* message)
 			// (a program of its own: a fault of the picture or of the music must not take the server down; a second start brings the window forward)
 			be_roster->Launch("application/x-vnd.sen-labs.sen-flow");
 			break;
-		case kFilter:
+		case kShowMeta:
+		case kShowUnconnected:
+		case kShowPrivate:
+		{
+			BMenuItem* item = message->what == kShowMeta ? fMeta : message->what == kShowUnconnected ? fUnconnected : fHidePrivate;
+			item->SetMarked(!item->IsMarked());
 			_Start(false);
 			break;
+		}
 		case kSyncToggled:
 		{
 			const bool on = _Syncing();
@@ -1729,6 +1747,7 @@ RunWork(WorkRequest* request)
 	}
 
 	result->shown = result->all.Filtered(request->withMeta, request->withUnconnected, request->withOntologies);
+	// (request->hidePrivate: the objects, relations and classifications that are marked private are left out here, as soon as the flag exists in the data: see the private flag of the planning notes)
 	result->shown.Layout();
 
 	BMessage* done = new BMessage(kWorkDone);
@@ -1752,8 +1771,9 @@ GraphWindow::_Start(bool collect, bool live)
 
 	WorkRequest* request = new WorkRequest;
 	request->collect = collect;
-	request->withMeta = fMeta->Value() == B_CONTROL_ON;
-	request->withUnconnected = fUnconnected->Value() == B_CONTROL_ON;
+	request->withMeta = fMeta->IsMarked();
+	request->withUnconnected = fUnconnected->IsMarked();
+	request->hidePrivate = fHidePrivate->IsMarked();
 	request->withOntologies = false;	// (what defines the types is the meta level of SEN: not part of the graph of the objects)
 	request->truncated = fTruncated;
 	request->objects = fObjects;
@@ -1856,9 +1876,9 @@ GraphWindow::_ApplyFocus()
 	}
 	if (fView->Graph().IndexOf(id) < 0) {
 		// it is in the graph but not shown (no relations, only the classifications and contexts, or it is an ontology): show everything, then centre on it
-		if (fAll.IndexOf(id) >= 0 && (fMeta->Value() != B_CONTROL_ON || fUnconnected->Value() != B_CONTROL_ON)) {
-			fMeta->SetValue(B_CONTROL_ON);
-			fUnconnected->SetValue(B_CONTROL_ON);
+		if (fAll.IndexOf(id) >= 0 && (!fMeta->IsMarked() || !fUnconnected->IsMarked())) {
+			fMeta->SetMarked(true);
+			fUnconnected->SetMarked(true);
 			_Start(false);
 			return;
 		}
