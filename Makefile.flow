@@ -21,7 +21,7 @@ SRCS := src/flow/FlowApp.cpp \
 
 RDEFS = src/resources/sen_flow.rdef
 
-LIBS = be translation midi spdlog fmt $(STDCPPLIBS)
+LIBS = be translation media midi spdlog fmt $(STDCPPLIBS)
 LIBPATHS =
 SYSTEM_INCLUDE_PATHS = $(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY)
 LOCAL_INCLUDE_PATHS =

@@ -17,6 +17,10 @@
 #include <MessageQueue.h>
 #include <MessageRunner.h>
 #include <MimeType.h>
+#include <MediaDefs.h>
+#include <MediaFile.h>
+#include <MediaFormats.h>
+#include <MediaTrack.h>
 #include <Messenger.h>
 #include <TranslatorRoster.h>
 #include <TranslatorFormats.h>
@@ -48,6 +52,14 @@ FlowView::FlowView(const FlowOptions& options)
 	fBitmapDirty(true),
 	fBitmapMade(0),
 	fInfo(options.info),
+	fMovie(NULL),
+	fTrack(NULL),
+	fRenderBitmap(NULL),
+	fRenderPaint(NULL),
+	fRenderFrame(0),
+	fRenderTries(0),
+	fRenderStarted(false),
+	fFixedStep(options.render.empty() || options.renderFps <= 0 ? 0.0f : 1.0f / options.renderFps),
 	fHelp(options.keys),
 	fCycle(options.cycle),
 	fCycleContext(-1),
@@ -102,6 +114,7 @@ FlowView::FlowView(const FlowOptions& options)
 FlowView::~FlowView()
 {
 	delete fRunner;
+	_FinishMovie();
 	delete fBitmap;
 }
 
@@ -249,6 +262,10 @@ FlowView::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kFlowTick:
 		{
+			if (!fOptions.render.empty()) {
+				_RenderTick();
+				break;
+			}
 			// (one frame at a time: when one took long, the ticks that piled up are dropped)
 			if (BMessageQueue* queue = Window()->MessageQueue()) {
 				BMessage* more;
@@ -297,11 +314,11 @@ FlowView::_Frame()
 	const bigtime_t start = system_time();
 	// The motion uses a smoothed step, not the time of each frame: frames come at uneven times (drawing, the machine), and a node that is near flies several
 	// pixels in a frame, so every difference in the step shows as a jitter. The smoothed step follows the average, so the flight keeps its pace; a long stop is not caught up.
-	const float raw = fLast == 0 ? 0.0f : std::min(0.25f, static_cast<float>(start - fLast) / 1000000.0f);
+	const float raw = fFixedStep > 0 ? 0.0f : fLast == 0 ? 0.0f : std::min(0.25f, static_cast<float>(start - fLast) / 1000000.0f);
 	fLast = start;
 	if (raw > 0)
 		fFrameTime = fFrameTime <= 0 ? raw : fFrameTime + (raw - fFrameTime) * 0.08f;
-	const float seconds = raw > 0 ? fFrameTime : 0.0f;
+	const float seconds = fFixedStep > 0 ? fFixedStep : (raw > 0 ? fFrameTime : 0.0f);
 
 	std::vector<FocusEvent> events;
 	fScene->Step(seconds, &events);
@@ -763,6 +780,8 @@ FlowView::_DrawHelp(BView* target)
 void
 FlowView::_ShowThemes(float seconds)
 {
+	if (!fOptions.render.empty())
+		return;		// (the video has no line of themes: it would last as long as the machine takes, not as the film)
 	fBarFrom = system_time();
 	fBarUntil = fBarFrom + static_cast<bigtime_t>(seconds * 1000000.0f);
 }
@@ -937,6 +956,176 @@ FlowView::_Dump()
 	}
 	if (++fDumped >= fOptions.dumpCount && fOptions.dumpCount > 0)
 		be_app->PostMessage(B_QUIT_REQUESTED);
+}
+
+
+// #pragma mark - the video (a prototype)
+
+
+/** the file format of the extension of the file, and the encoder that suits it (MPEG-4 video for AVI, Matroska and MPEG, Theora for Ogg), then the track and the header of the file */
+bool
+FlowView::_StartMovie()
+{
+	const std::string& path = fOptions.render;
+	const size_t dot = path.rfind('.');
+	const std::string extension = dot == std::string::npos ? "" : path.substr(dot + 1);
+	media_format raw;
+	memset(&raw, 0, sizeof(raw));
+	raw.type = B_MEDIA_RAW_VIDEO;
+	raw.u.raw_video = media_raw_video_format::wildcard;
+	raw.u.raw_video.display.format = B_RGB32;
+	raw.u.raw_video.display.line_width = fBitmap->Bounds().IntegerWidth() + 1;
+	raw.u.raw_video.display.line_count = fBitmap->Bounds().IntegerHeight() + 1;
+	raw.u.raw_video.display.bytes_per_row = fBitmap->BytesPerRow();
+	raw.u.raw_video.field_rate = static_cast<float>(fOptions.renderFps);
+	raw.u.raw_video.orientation = B_VIDEO_TOP_LEFT_RIGHT;
+	raw.u.raw_video.pixel_width_aspect = 1;
+	raw.u.raw_video.pixel_height_aspect = 1;
+	raw.u.raw_video.last_active = raw.u.raw_video.display.line_count - 1;
+
+	int32 cookie = 0;
+	media_file_format format;
+	bool found = false;
+	while (get_next_file_format(&cookie, &format) == B_OK) {
+		if ((format.capabilities & media_file_format::B_WRITABLE) != 0 && (format.capabilities & media_file_format::B_KNOWS_ENCODED_VIDEO) != 0
+			&& extension == format.file_extension) {
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		fprintf(stderr, "flow: no file format for .%s that takes video (try .mkv, .avi or .ogv)\n", extension.c_str());
+		return false;
+	}
+	const char* wanted = extension == "ogv" ? "theora" : "mpeg4";
+	media_codec_info codec;
+	bool haveCodec = false;
+	int32 encoders = 0;
+	media_format out, acceptedIn, acceptedOut;
+	memset(&out, 0, sizeof(out));
+	out.type = B_MEDIA_ENCODED_VIDEO;
+	media_codec_info candidate;
+	while (get_next_encoder(&encoders, &format, &raw, &out, &candidate, &acceptedIn, &acceptedOut) == B_OK) {
+		if (!haveCodec || strcmp(candidate.short_name, wanted) == 0) {
+			codec = candidate;
+			haveCodec = true;
+		}
+		if (strcmp(candidate.short_name, wanted) == 0)
+			break;
+	}
+	if (!haveCodec) {
+		fprintf(stderr, "flow: no video encoder for %s\n", format.pretty_name);
+		return false;
+	}
+	BEntry entry(path.c_str());
+	entry_ref ref;
+	if (entry.GetRef(&ref) != B_OK) {
+		// (a file that does not exist yet has no ref: make it)
+		BFile(path.c_str(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+		entry.SetTo(path.c_str());
+		if (entry.GetRef(&ref) != B_OK)
+			return false;
+	}
+	fMovie = new BMediaFile(&ref, &format);
+	if (fMovie->InitCheck() != B_OK) {
+		fprintf(stderr, "flow: cannot write %s: %s\n", path.c_str(), strerror(fMovie->InitCheck()));
+		return false;
+	}
+	media_format input = raw;
+	fTrack = fMovie->CreateTrack(&input, &codec);
+	if (fTrack == NULL) {
+		fprintf(stderr, "flow: cannot make a video track with %s\n", codec.pretty_name);
+		return false;
+	}
+	fTrack->SetQuality(0.9f);
+	if (fMovie->CommitHeader() != B_OK) {
+		fprintf(stderr, "flow: cannot write the header\n");
+		return false;
+	}
+	fprintf(stderr, "flow: video %s, %s in %s, %d" "\xc3\x97" "%d, %d a second, %d seconds\n", path.c_str(), codec.pretty_name, format.pretty_name,
+		static_cast<int>(raw.u.raw_video.display.line_width), static_cast<int>(raw.u.raw_video.display.line_count), fOptions.renderFps, fOptions.renderSeconds);
+	// (the frame with its text: a bitmap with a view of its own, the text is drawn over a copy of the picture)
+	fRenderBitmap = new BBitmap(fBitmap->Bounds(), B_RGB32, true);
+	fRenderPaint = new BView(fRenderBitmap->Bounds(), "render", B_FOLLOW_NONE, B_WILL_DRAW);
+	fRenderBitmap->AddChild(fRenderPaint);
+	return fRenderBitmap->IsValid();
+}
+
+
+void
+FlowView::_FinishMovie()
+{
+	if (fTrack != NULL) {
+		fTrack->Flush();
+		fMovie->ReleaseTrack(fTrack);
+		fTrack = NULL;
+	}
+	if (fMovie != NULL) {
+		fMovie->CloseFile();
+		delete fMovie;
+		fMovie = NULL;
+	}
+	delete fRenderBitmap;		// (with its view)
+	fRenderBitmap = NULL;
+	fRenderPaint = NULL;
+}
+
+
+/** one frame of the video: the flight goes on by 1 / fps, the picture and its text are written, and the next one is asked for at once */
+void
+FlowView::_RenderTick()
+{
+	if (fRenderStarted && fTrack == NULL)
+		return;		// (the video is finished or failed: a frame that was still asked for is dropped)
+	if (!fScene || !fMessage.empty())
+		return;		// (the objects are still being read: the timer asks again)
+	if (!fRenderStarted) {
+		_Frame();		// (makes the picture of the size of the view)
+		if (fBitmap == NULL)
+			return;
+		const int width = fBitmap->Bounds().IntegerWidth() + 1, height = fBitmap->Bounds().IntegerHeight() + 1;
+		if (width != fOptions.renderWidth || height != fOptions.renderHeight) {
+			if (++fRenderTries < 100)
+				return;		// (the window is not of the size yet)
+			fprintf(stderr, "flow: the window is %d" "\xc3\x97" "%d, not %d" "\xc3\x97" "%d\n", width, height, fOptions.renderWidth, fOptions.renderHeight);
+			be_app->PostMessage(B_QUIT_REQUESTED);
+			return;
+		}
+		fRenderStarted = true;
+		if (!_StartMovie()) {
+			_FinishMovie();
+			be_app->PostMessage(B_QUIT_REQUESTED);
+			return;
+		}
+		// (from here on the frames come as fast as they are made, not by the timer)
+		delete fRunner;
+		fRunner = NULL;
+	}
+	_Frame();
+	memcpy(fRenderBitmap->Bits(), fBitmap->Bits(), std::min(fRenderBitmap->BitsLength(), fBitmap->BitsLength()));
+	if (fRenderBitmap->Lock()) {
+		_DrawText(fRenderPaint);
+		fRenderPaint->Sync();
+		fRenderBitmap->Unlock();
+	}
+	if (fTrack->WriteFrames(fRenderBitmap->Bits(), 1) != B_OK) {
+		fprintf(stderr, "flow: a frame could not be written\n");
+		_FinishMovie();
+		be_app->PostMessage(B_QUIT_REQUESTED);
+		return;
+	}
+	fRenderFrame++;
+	if (fRenderFrame % fOptions.renderFps == 0) {
+		fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, fOptions.renderSeconds);
+		Invalidate();		// (a look at what is being made)
+	}
+	if (fRenderFrame >= fOptions.renderSeconds * fOptions.renderFps) {
+		_FinishMovie();
+		fprintf(stderr, "flow: done, %s\n", fOptions.render.c_str());
+		be_app->PostMessage(B_QUIT_REQUESTED);
+		return;
+	}
+	BMessenger(this).SendMessage(kFlowTick);
 }
 
 }	// namespace flow

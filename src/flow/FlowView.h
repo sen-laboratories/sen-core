@@ -19,6 +19,8 @@
 #include "FlowScene.h"
 
 class BBitmap;
+class BMediaFile;
+class BMediaTrack;
 class BMessageRunner;
 
 namespace sen {
@@ -37,6 +39,10 @@ struct FlowOptions {
 	bool		info = false;		///< --info: start with the technical information shown (key I)
 	bool		keys = false;		///< --keys: start with the list of the keys shown (key H)
 	bool		cycle = false;		///< --cycle: start with a new theme for every new Context (key A)
+	std::string	render;				///< --render <file> <seconds> [<width>x<height> [<fps>]]: no window to look at, a video file (a prototype: the video only)
+	int			renderSeconds = 0;
+	int			renderWidth = 0, renderHeight = 0;
+	int			renderFps = 30;
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
 	float		dumpEvery = 5;		///< seconds of the journey between two pictures
@@ -88,6 +94,9 @@ private:
 	void			_OpenFocused();
 	void			_Hint(const std::string& text, float seconds);
 	void			_Dump();
+	void			_RenderTick();
+	bool			_StartMovie();
+	void			_FinishMovie();
 	void			_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height);
 	std::string		_TypeName(const std::string& type);
 
@@ -108,6 +117,15 @@ private:
 	bool			fBitmapDirty;		///< the size of the view changed: a new bitmap with the next frame
 	bigtime_t		fBitmapMade;
 	bool			fInfo;				///< the technical information is shown (key I)
+	// the video (--render): a media file with one track, the frames are made one after the other with a fixed step, as fast as the machine can
+	BMediaFile*		fMovie;
+	BMediaTrack*	fTrack;
+	BBitmap*		fRenderBitmap;		///< the frame with its text, the one that is written
+	BView*			fRenderPaint;
+	int				fRenderFrame;
+	int				fRenderTries;
+	bool			fRenderStarted;
+	float			fFixedStep;			///< seconds that a frame advances the flight, 0 = by the clock
 	bool			fHelp;				///< the list of the keys is shown (key H)
 	bool			fCycle;				///< the theme changes with every new Context (key A)
 	int				fCycleContext;		///< the Context of the flight (an item of the snapshot) that the theme was last changed for

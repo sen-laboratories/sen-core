@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+
 #include <spdlog/spdlog.h>
 
 using namespace sen::flow;
@@ -29,7 +31,7 @@ class FlowWindow : public BWindow {
 public:
 	FlowWindow(const FlowOptions& options)
 		:
-		BWindow(BRect(60, 60, 1019, 619), "SEN Flow", B_TITLED_WINDOW, B_QUIT_ON_WINDOW_CLOSE | B_AUTO_UPDATE_SIZE_LIMITS),
+		BWindow(options.render.empty() ? BRect(60, 60, 1019, 619) : BRect(10, 30, 10 + options.renderWidth - 1, 30 + options.renderHeight - 1), "SEN Flow", B_TITLED_WINDOW, B_QUIT_ON_WINDOW_CLOSE | B_AUTO_UPDATE_SIZE_LIMITS),
 		fView(new FlowView(options)),
 		fFull(false),
 		fCursorHidden(false)
@@ -125,6 +127,22 @@ public:
 				fOptions.sound = false;
 			else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
 				fOptions.theme = atoi(argv[++i]);
+			else if (strcmp(argv[i], "--render") == 0 && i + 2 < argc) {
+				// --render <file.mkv|.avi|.ogv> <seconds> [<width>x<height> [<frames a second>]]: a video of the flight, made as fast as the machine can (the picture only, no music yet)
+				fOptions.render = argv[++i];
+				fOptions.renderSeconds = std::max(1, atoi(argv[++i]));
+				fOptions.renderWidth = 1280;
+				fOptions.renderHeight = 720;
+				int width = 0, height = 0;
+				if (i + 1 < argc && sscanf(argv[i + 1], "%dx%d", &width, &height) == 2 && width >= 320 && height >= 200) {
+					fOptions.renderWidth = width;
+					fOptions.renderHeight = height;
+					i++;
+					if (i + 1 < argc && atoi(argv[i + 1]) > 0)
+						fOptions.renderFps = std::min(60, atoi(argv[++i]));
+				}
+				fOptions.sound = false;
+			}
 			else if (strcmp(argv[i], "--dump") == 0 && i + 3 < argc) {
 				// --dump <files> <count> <seconds between two>
 				fOptions.dump = argv[++i];
