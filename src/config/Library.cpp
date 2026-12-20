@@ -18,6 +18,7 @@
 #include <fs_attr.h>
 #include <String.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -204,6 +205,39 @@ Root(const BMessage& settings, BPath* root)
 	if (result == B_OK)
 		result = root->SetTo(home.Path(), libraryName.c_str());
 	return result;
+}
+
+
+status_t
+Rename(const BMessage& settings, const char* from, const char* to)
+{
+	const std::string oldName = from != NULL ? from : "";
+	const std::string newName = to != NULL ? to : "";
+	if (oldName.empty() || newName.empty() || oldName == newName || oldName == sen::config::kContextDefault || newName == sen::config::kContextDefault
+			|| FolderName(oldName) != oldName || FolderName(newName) != newName)
+		return B_BAD_VALUE;
+
+	// a context that names its Library keeps it where it is
+	BPath contextFolder;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &contextFolder) != B_OK || contextFolder.Append("sen") != B_OK
+			|| contextFolder.Append(sen::config::kContextsDir) != B_OK || contextFolder.Append(newName.c_str()) != B_OK)
+		return B_ERROR;
+	if (!StringAttribute(contextFolder, sen::attr::kLibraryPath).empty())
+		return B_ENTRY_NOT_FOUND;
+
+	BPath root, from_, to_;
+	status_t result = Root(settings, &root);
+	if (result == B_OK)
+		result = from_.SetTo(root.Path(), oldName.c_str());
+	if (result == B_OK)
+		result = to_.SetTo(root.Path(), newName.c_str());
+	if (result != B_OK)
+		return result;
+	if (!BEntry(from_.Path()).Exists())
+		return B_ENTRY_NOT_FOUND;
+	if (BEntry(to_.Path()).Exists())
+		return B_FILE_EXISTS;
+	return rename(from_.Path(), to_.Path()) == 0 ? B_OK : errno;
 }
 
 

@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#include <map>
+#include <string>
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <Node.h>
@@ -43,6 +45,8 @@ public:
 
 	/** A node monitor message `B_ENTRY_MOVED`: a renamed current context stays the current one. */
 	void			ContextEntryMoved(const BMessage* monitor);
+	/** A node monitor message `B_ENTRY_CREATED`: a context that was made is known by its name from now on, so that its rename can be told. */
+	void			ContextEntryCreated(const BMessage* monitor);
 
 private:
 	void			_Show(BMessenger* window, BWindow* (SenUi::*make)(), uint32 activate);
@@ -85,6 +89,9 @@ private:
 	BMessenger			fTypeApps;
 	BMessenger			fGraph;
 	node_ref			fCurrentContext;
+	/** the contexts by the node of their folder: a rename tells the new name only, the old one is found here */
+	std::map<ino_t, std::string>	fContextNames;
+	void			_ScanContextNames();
 	/** @brief When the server was asked to stop but is no service of the launch daemon, it quits by itself after a moment. */
 	BMessageRunner*		fQuitFallback;
 };

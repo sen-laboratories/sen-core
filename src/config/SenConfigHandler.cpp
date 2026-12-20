@@ -4,6 +4,7 @@
  */
 #include <sen/SenOntoCore.h>
 #include "../server/Dump.h"
+#include "Library.h"
 #include "SenConfigHandler.h"
 #include <sen/Sen.h>
 
@@ -787,6 +788,15 @@ status_t SenConfigHandler::CreateContext(const char* name, entry_ref* ref)
     const status_t folders = EnsureClassificationFolders(name);
     if (folders != B_OK)
         spdlog::warn("could not make the folders of the classifications of context '{}': {}", name, strerror(folders));
+    // and its Library, so that the context has a place for what is made in it from the start (a rename of the context moves it, see SenUi::ContextEntryMoved)
+    {
+        BMessage settings;
+        GetConfig(&settings);
+        BPath library;
+        const status_t made = sen::library::Resolve(settings, name, NULL, true, &library, NULL);
+        if (made != B_OK)
+            spdlog::warn("could not make the Library of context '{}': {}", name, strerror(made));
+    }
 
     // optionally return the ref to the newly created context
     if (ref != NULL)

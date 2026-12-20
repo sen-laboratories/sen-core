@@ -822,6 +822,7 @@ void SenServer::MessageReceived(BMessage* message)
                         break;
                     }
                     case B_ENTRY_CREATED: {
+                        fUi->ContextEntryCreated(message);
                         entry_ref ref;
                         BString name;
 

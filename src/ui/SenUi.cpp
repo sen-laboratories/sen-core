@@ -15,6 +15,7 @@
 #include "../stats/SenStats.h"
 
 #include "../config/SenConfigHandler.h"
+#include "../config/Library.h"
 #include "../relations/IdListAttr.h"
 #include "../relations/RelationHandler.h"
 #include "../server/ProblemReport.h"
@@ -528,6 +529,33 @@ SenUi::RememberCurrentContext()
 		fCurrentContext.device = st.st_dev;
 		fCurrentContext.node = st.st_ino;
 	}
+	_ScanContextNames();
+}
+
+
+/** The names of the context folders by their nodes. */
+void
+SenUi::_ScanContextNames()
+{
+	fContextNames.clear();
+	BDirectory contexts(ContextPath("").Path());
+	entry_ref ref;
+	while (contexts.GetNextRef(&ref) == B_OK) {
+		struct stat st;
+		BPath path = ContextPath(ref.name);
+		if (path.InitCheck() == B_OK && stat(path.Path(), &st) == 0 && S_ISDIR(st.st_mode))
+			fContextNames[st.st_ino] = ref.name;
+	}
+}
+
+
+void
+SenUi::ContextEntryCreated(const BMessage* monitor)
+{
+	BPath folder = ContextPath("");
+	struct stat st;
+	if (folder.InitCheck() == B_OK && stat(folder.Path(), &st) == 0 && monitor->GetInt64("directory", -1) == (int64) st.st_ino)
+		_ScanContextNames();
 }
 
 
@@ -537,7 +565,29 @@ SenUi::ContextEntryMoved(const BMessage* monitor)
 {
 	BPath folder = ContextPath("");
 	struct stat st;
-	if (fCurrentContext.node < 0 || folder.InitCheck() != B_OK || stat(folder.Path(), &st) != 0)
+	if (folder.InitCheck() != B_OK || stat(folder.Path(), &st) != 0)
+		return;
+
+	// any context: its Library follows the name (the Library of a context is the folder that has the name of the context)
+	if (monitor->GetInt64("from directory", -1) == (int64) st.st_ino && monitor->GetInt64("to directory", -1) == (int64) st.st_ino) {
+		const ino_t node = (ino_t) monitor->GetInt64("node", -1);
+		const char* newName = monitor->GetString("name", "");
+		const auto known = fContextNames.find(node);
+		if (known != fContextNames.end() && newName[0] != '\0' && known->second != newName) {
+			BMessage settings;
+			fConfig->GetConfig(&settings);
+			const status_t moved = sen::library::Rename(settings, known->second.c_str(), newName);
+			if (moved == B_OK)
+				spdlog::info("the Library of context \"{}\" was renamed to \"{}\"", known->second, newName);
+			else if (moved == B_FILE_EXISTS)
+				spdlog::warn("the Library of context \"{}\" stays: there is a folder \"{}\" in the Libraries already", known->second, newName);
+			else if (moved != B_ENTRY_NOT_FOUND)
+				spdlog::warn("could not rename the Library of context \"{}\": {}", known->second, strerror(moved));
+		}
+		_ScanContextNames();
+	}
+
+	if (fCurrentContext.node < 0)
 		return;
 	if (monitor->GetInt32("device", -1) != fCurrentContext.device || monitor->GetInt64("node", -1) != fCurrentContext.node
 			|| monitor->GetInt64("from directory", -1) != (int64) st.st_ino || monitor->GetInt64("to directory", -1) != (int64) st.st_ino)

@@ -33,6 +33,14 @@ std::string FolderNameOf(const char* mimeType);
 status_t Root(const BMessage& settings, BPath* root);
 
 /**
+ * A context was renamed: its Library, the folder with the old name in the root of the Libraries, gets the new name (the files in it stay what they are: the folder is moved, nothing is copied).
+ * Nothing is moved for the default context (its Library is the root), for a context whose folder names its Library (`SEN:libraryPath`), or if the context had no Library.
+ * @return B_OK if it was moved, B_ENTRY_NOT_FOUND if there was nothing to move, B_FILE_EXISTS if a folder with the new name is there already (nothing is touched), B_BAD_VALUE for names
+ *         that are no names of contexts, else the error of moving the folder
+ */
+status_t Rename(const BMessage& settings, const char* from, const char* to);
+
+/**
  * Finds (and makes) the Library of a context, or the folder of a type in it.
  * @param settings the settings of SEN (the current context is in them)
  * @param context the name of the context, NULL or empty: the current one
