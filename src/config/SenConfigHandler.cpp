@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  * SPDX-FileCopyrightText: 2020-2026 SEN Labs e.U.
  */
+#include <sen/SenOntoCore.h>
 #include "../server/Dump.h"
 #include "SenConfigHandler.h"
 #include <sen/Sen.h>
@@ -721,6 +722,35 @@ status_t SenConfigHandler::GetClassificationDir(const char* context, const char*
 
 }
 
+status_t SenConfigHandler::EnsureClassificationFolders(const char* context)
+{
+    entry_ref contextRef;
+    status_t status = GetContextDir(context, &contextRef);
+    if (status != B_OK)
+        return status;
+    if (!BEntry(&contextRef).IsDirectory())
+        return B_ENTRY_NOT_FOUND;
+
+    // (a context that was made by hand or by an older version may have no folder for the classifications yet)
+    BPath classifications(&contextRef);
+    if (classifications.Append(sen::config::kClassificationsDir) != B_OK)
+        return B_ERROR;
+    status = create_directory(classifications.Path(), 0755);
+    if (status != B_OK && status != B_FILE_EXISTS)
+        return status;
+
+    static const char* const kKinds[] = {
+        sen::onto::core::mime::kLabel, sen::onto::core::mime::kTopic, sen::onto::core::mime::kConcept, sen::onto::core::mime::kCollection};
+    status_t result = B_OK;
+    for (const char* kind : kKinds) {
+        entry_ref folder;
+        status = GetClassificationDir(context, kind, &folder, true);
+        if (status != B_OK && status != B_FILE_EXISTS)
+            result = status;
+    }
+    return result;
+}
+
 status_t SenConfigHandler::CreateContext(const char* name, entry_ref* ref)
 {
     if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL || name[0] == '.')
@@ -753,6 +783,10 @@ status_t SenConfigHandler::CreateContext(const char* name, entry_ref* ref)
         spdlog::error("could not create the folder of context '{}': {}", name, strerror(status));
         return status;
     }
+    // the folders of the kinds of classifications, as the default context has them (not fatal: they are made when they are needed)
+    const status_t folders = EnsureClassificationFolders(name);
+    if (folders != B_OK)
+        spdlog::warn("could not make the folders of the classifications of context '{}': {}", name, strerror(folders));
 
     // optionally return the ref to the newly created context
     if (ref != NULL)

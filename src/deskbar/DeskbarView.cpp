@@ -11,6 +11,7 @@
 #include <sen/Sen.h>
 #include <sen/SenLookup.h>
 #include <sen/SenContexts.h>
+#include <sen/SenLibrary.h>
 #include <sen/SenKey.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoJournal.h>
@@ -482,6 +483,13 @@ public:
 		BMenu::AttachedToWindow();
 	}
 
+	/** the first item of the menu opens this folder (with a separator after it): the root of all Libraries, in the menu of the Library of a context */
+	void SetBrowseRoot(const entry_ref& root)
+	{
+		fRoot = root;
+		fHasRoot = true;
+	}
+
 	/** the item for a folder or a file: the icon of the entry, a menu for a folder. The message opens the entry. */
 	static BMenuItem* ItemFor(const entry_ref& ref, bool isFolder, BHandler* target)
 	{
@@ -501,6 +509,14 @@ private:
 	void _Fill()
 	{
 		fFilled = true;
+		if (fHasRoot) {
+			BMessage* browse = new BMessage(B_REFS_RECEIVED);
+			browse->AddRef("refs", &fRoot);
+			BMenuItem* root = new BMenuItem((BString("Browse root") << B_UTF8_ELLIPSIS).String(), browse);
+			root->SetTarget(fTarget);
+			AddItem(root);
+			AddSeparatorItem();
+		}
 		struct Entry {
 			entry_ref	ref;
 			bool		folder;
@@ -541,11 +557,14 @@ private:
 	entry_ref	fFolder;
 	BHandler*	fTarget;
 	bool		fFilled;
+	entry_ref	fRoot;
+	bool		fHasRoot = false;
 };
 
 
-/** The Library of the current context as a menu below the contexts: its folders and what is in them, to any depth; choosing the Library itself opens its folder. It is not there, or shown
- *  as not to be chosen, if the Library has not been made yet (it is made when the first entity of a type is). */
+/** The Library of the current context as a menu below the contexts: its folders and what is in them, to any depth, after the item that opens the root of all Libraries; choosing the Library itself
+ *  opens the folder of this context. A Library that has not been made yet (a context that was made new) is asked of the server, which makes it with the folders for the classifications: without
+ *  it the menu would be a dead end. */
 void
 DeskbarView::_AddLibraryMenu(BMenu* menu)
 {
@@ -559,17 +578,36 @@ DeskbarView::_AddLibraryMenu(BMenu* menu)
 	BPath folder;
 	std::string context;
 	entry_ref ref;
-	const bool found = sen::library::Resolve(settings, NULL, NULL, false, &folder, &context) == B_OK && get_ref_for_path(folder.Path(), &ref) == B_OK
+	bool found = sen::library::Resolve(settings, NULL, NULL, false, &folder, &context) == B_OK && get_ref_for_path(folder.Path(), &ref) == B_OK
 		&& BEntry(&ref, true).IsDirectory();
+	if (!found)
+		found = sen::library::FolderFor(NULL, &ref) == B_OK && BEntry(&ref, true).IsDirectory();
+
+	// the root of all Libraries (made by the server together with the first Library)
+	BPath rootPath;
+	entry_ref root;
+	const bool hasRoot = sen::library::Root(settings, &rootPath) == B_OK && get_ref_for_path(rootPath.Path(), &root) == B_OK && BEntry(&root, true).IsDirectory();
+
 	if (!found) {
-		BMenuItem* none = new BMenuItem("Library", NULL);
-		none->SetEnabled(false);
+		// (no server to ask: the menu can still open the root)
+		BMenuItem* none;
+		if (hasRoot) {
+			BMessage* open = new BMessage(B_REFS_RECEIVED);
+			open->AddRef("refs", &root);
+			none = new BMenuItem("Library", open);
+			none->SetTarget(this);
+		} else {
+			none = new BMenuItem("Library", NULL);
+			none->SetEnabled(false);
+		}
 		menu->AddItem(none);
 		return;
 	}
 	BMenuItem* item = FolderMenu::ItemFor(ref, true, this);
 	item->Submenu()->SetName("Library");
 	item->SetLabel("Library");
+	if (hasRoot)
+		static_cast<FolderMenu*>(item->Submenu())->SetBrowseRoot(root);
 	menu->AddItem(item);
 }
 

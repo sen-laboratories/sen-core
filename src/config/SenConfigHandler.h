@@ -37,6 +37,15 @@ public:
     status_t    CreateContext(const char* name, entry_ref* ref = NULL);
 
     /**
+     * makes the folders that hold the classifications of a context (one for each kind of classification: labels, topics, concepts and collections), as the default context has them.
+     * Folders that are there stay as they are. Only touches the file system.
+     *
+     * @param context  the name of the context
+     * @return `B_OK` or the status code of the last error.
+     */
+    status_t    EnsureClassificationFolders(const char* context);
+
+    /**
      * shortcut to quickly resolve the corresponding base directory for the given classification type in a context.
      *
      * @param context  the custom context name

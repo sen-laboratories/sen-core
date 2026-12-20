@@ -913,6 +913,12 @@ void SenServer::MessageReceived(BMessage* message)
             std::string context;
             result = sen::library::Resolve(settings, message->GetString(sen::key::kContext, ""), message->GetString(sen::key::kType, ""),
                 message->GetBool(sen::key::kCreate, true), &folder, &context);
+            if (result == B_OK && message->GetBool(sen::key::kCreate, true)) {
+                // (a context with a Library has the folders for its classifications as well, whatever made it)
+                const status_t classifications = senConfigHandler->EnsureClassificationFolders(context.c_str());
+                if (classifications != B_OK)
+                    spdlog::warn("could not make the folders of the classifications of context '{}': {}", context, strerror(classifications));
+            }
             if (result == B_OK) {
                 entry_ref ref;
                 // (a folder that was not made does not exist: no ref, the path is the answer)

@@ -26,6 +26,13 @@ namespace library {
 std::string FolderNameOf(const char* mimeType);
 
 /**
+ * The folder that holds all Libraries: the Library folder in the home folder, as the setting `SEN:libraryName` names it (`~/Library` by default). The Library of the default context is this
+ * folder itself, those of the other contexts are folders in it. The folder is not made.
+ * @return B_OK, or the error of finding the home folder
+ */
+status_t Root(const BMessage& settings, BPath* root);
+
+/**
  * Finds (and makes) the Library of a context, or the folder of a type in it.
  * @param settings the settings of SEN (the current context is in them)
  * @param context the name of the context, NULL or empty: the current one

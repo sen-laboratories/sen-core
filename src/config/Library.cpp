@@ -193,6 +193,21 @@ LibraryOf(const std::string& context, const std::string& libraryName, BPath* lib
 
 
 status_t
+Root(const BMessage& settings, BPath* root)
+{
+	// the name of the Library folder in the home folder is a setting (a name that is not one folder is not used)
+	std::string libraryName = FolderName(settings.GetString(sen::key::kLibraryName, sen::config::kLibraryDir));
+	if (libraryName.empty())
+		libraryName = sen::config::kLibraryDir;
+	BPath home;
+	status_t result = find_directory(B_USER_DIRECTORY, &home);
+	if (result == B_OK)
+		result = root->SetTo(home.Path(), libraryName.c_str());
+	return result;
+}
+
+
+status_t
 Resolve(const BMessage& settings, const char* context, const char* type, bool create, BPath* folder, std::string* contextUsed)
 {
 	std::string name = context != NULL ? context : "";
