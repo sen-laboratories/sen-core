@@ -1213,7 +1213,7 @@ struct WorkRequest {
 	bool								withMeta;
 	bool								withUnconnected;
 	bool								withOntologies;
-	bool								showPrivate;		///< off: what is marked private is left out
+	bool								showPrivate;		///< off: what is marked private (access rights) is left out
 	sen::graph::Graph					all;
 	std::map<std::string, entry_ref>	refs;
 	bool								truncated;
@@ -1746,8 +1746,8 @@ RunWork(WorkRequest* request)
 		result->refs = request->refs;
 	}
 
-	result->shown = result->all.Filtered(request->withMeta, request->withUnconnected, request->withOntologies);
-	// (without request->showPrivate: the objects, relations and classifications that are marked private are left out here, as soon as the flag exists in the data: see the private flag of the planning notes)
+	// (what is marked private, with its relations, is left out unless "Private objects" is marked; restricted things stay: they are only not looked up elsewhere)
+	result->shown = result->all.Filtered(request->withMeta, request->withUnconnected, request->withOntologies, request->showPrivate);
 	result->shown.Layout();
 
 	BMessage* done = new BMessage(kWorkDone);

@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <sen/SenAccess.h>
 #include <sen/SenExchange.h>
 
 class RelationHandler;
@@ -27,6 +28,9 @@ namespace exchange {
  * (it would point to nothing in the file that is read elsewhere). The bytes of the files (a PDF, a video) are part of an export only when the user wants them: they are
  * copied into a folder beside the file (ContentFolderOf()), each named by its SHA-256, and the entity says where its bytes are (`sen:content` `urn:sha256:<hex>`). Without
  * them an export holds the entities of the files with their attributes.
+ *
+ * What goes into an export depends on the access level of a thing (`dcterms:accessRights`, see sento's SenAccess.h): the caller says which levels it wants (public things only,
+ * unless the user chose more). An entity of another level is left out with its relations, and so is a relation of another level.
  */
 
 /** The folder beside an export file that holds the bytes of the files (`demo.sen.nq` -> `demo.sen.nq.files`). */
@@ -49,6 +53,8 @@ struct Collected {
 	Dataset								dataset;
 	int32								contexts = 0;
 	int32								relationsOutside = 0;	///< relations to something that is not in the export
+	int32								withheld[3] = {0, 0, 0};	///< entities that were left out for their access level (public, restricted, private: the first stays 0)
+	int32								relationsWithheld = 0;	///< relations that were left out for their access level or because an end of them was
 	int32								pendingItems = 0;		///< items of lazy relations that are no files yet (they are worked out again where the file is read)
 	int32								messageAttributes = 0;	///< attributes that are messages and left out (the state of programs; the annotations are exported)
 	int32								contentFiles = 0;		///< files whose bytes were copied into the content folder (one per file, not per different content)
@@ -59,10 +65,11 @@ struct Collected {
 /**
  * Reads the entities and relations of the contexts that are named (the names of contexts of the settings, see sen::contexts::List()).
  * @param contentFolder where the bytes of the files are copied to (made if it is missing); empty: the bytes are not part of the export
+ * @param levels the access levels that go into the export (sen::access::kOnlyPublic, sen::access::kAllLevels, ...)
  * @return B_OK, B_CANCELED, or the error that stopped it
  */
-status_t Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder, Collected* collected,
-	const Progress& progress);
+status_t Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder,
+	access::Levels levels, Collected* collected, const Progress& progress);
 
 /** What an import did. */
 struct Applied {

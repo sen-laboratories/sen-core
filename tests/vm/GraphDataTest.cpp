@@ -11,9 +11,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
 #include <FindDirectory.h>
 #include <Path.h>
+#include <String.h>
 
+#include <sen/SenAccess.h>
+#include <sen/SenId.h>
 #include <sen/SenLookup.h>
 
 #include "../../src/graph/GraphData.h"
@@ -57,10 +63,74 @@ CheckTypeFunctions()
 	CHECK(sen::lookup::NameOfType("application/x-vnd.no.such.type") == "application/x-vnd.no.such.type", "a type without a description is its own name");
 }
 
+/** the access level of the files is read (dcterms:accessRights) and "Private objects" leaves private things, with their relations, out */
+static void
+CheckAccessLevels()
+{
+	BPath home;
+	find_directory(B_USER_DIRECTORY, &home);
+	BPath folder(home.Path(), "_access_test");
+	create_directory(folder.Path(), 0755);
+	BDirectory directory(folder.Path());
+
+	const char* const names[] = {"open", "friend", "secret", "restricted", "no-such-level"};
+	const char* const levels[] = {NULL, "public", "private", "RESTRICTED", "unknown"};
+	char ids[5][sen::id::kLength];
+	for (int i = 0; i < 5; i++)
+		sen::id::New(ids[i]);
+	for (int i = 0; i < 5; i++) {
+		BFile file;
+		directory.CreateFile(names[i], &file);
+		BString id(ids[i]);
+		file.WriteAttrString(sen::attr::kId, &id);
+		// (the first one has a relation to each of the others)
+		if (i == 0) {
+			BString targets;
+			for (int j = 1; j < 5; j++)
+				targets << (j > 1 ? "," : "") << ids[j];
+			file.WriteAttrString(sen::attr::kTo, &targets);
+		}
+		if (levels[i] != NULL)
+			{
+			BString level(levels[i]);
+			file.WriteAttrString(sen::access::kAttribute, &level);
+		}
+	}
+
+	sen::graph::Collected collected;
+	sen::graph::Collect(&collected, 5000);
+	const sen::graph::Graph& graph = collected.graph;
+	auto levelOf = [&](int i) { const int at = graph.IndexOf(ids[i]); return at < 0 ? -1 : graph.Nodes()[at].access; };
+	CHECK(levelOf(0) == 0, "a file without the attribute is public");
+	CHECK(levelOf(1) == 0, "public is read");
+	CHECK(levelOf(2) == 2, "private is read");
+	CHECK(levelOf(3) == 1, "the term of the EU is read: RESTRICTED is restricted");
+	CHECK(levelOf(4) == 2, "a value that is none of the three is private");
+
+	const sen::graph::Graph open = graph.Filtered(true, true, true, false);
+	CHECK(open.IndexOf(ids[2]) < 0 && open.IndexOf(ids[4]) < 0, "without private objects they are gone");
+	CHECK(open.IndexOf(ids[0]) >= 0 && open.IndexOf(ids[1]) >= 0 && open.IndexOf(ids[3]) >= 0, "the others stay, restricted too");
+	CHECK(graph.Filtered(true, true, true, true).IndexOf(ids[2]) >= 0, "with private objects they are there");
+	int edgesAtOpen = 0, edgesAtSecret = 0;
+	for (const sen::graph::Edge& edge : open.Edges()) {
+		const std::string& to = open.Nodes()[edge.to].id;
+		edgesAtOpen += to == ids[1] || to == ids[3];
+		edgesAtSecret += to == ids[2] || to == ids[4];
+	}
+	CHECK(edgesAtOpen == 2 && edgesAtSecret == 0, "the relations of private objects are left out with them");
+
+	for (int i = 0; i < 5; i++) {
+		BEntry entry(&directory, names[i]);
+		entry.Remove();
+	}
+	BEntry(folder.Path()).Remove();
+}
+
 int
 main(int argc, char**)
 {
 	CheckTypeFunctions();
+	CheckAccessLevels();
 	sen::graph::Collected collected;
 	status_t result = sen::graph::Collect(&collected, 5000);
 	CHECK(result == B_OK, "the objects can be read");

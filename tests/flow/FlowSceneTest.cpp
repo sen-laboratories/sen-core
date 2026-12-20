@@ -78,6 +78,19 @@ main()
 		sparse.AddNode("n" + std::to_string(i), "n", "text/plain");
 	CHECK(Snapshot(sparse).Count() == 5);
 
+	// what is private is not in the flight, nor its relations; restricted things are
+	{
+		sen::graph::Graph marked = MakeGraph();
+		const std::string hidden = "ctx1-2", kept = "ctx1-3";
+		marked.Nodes()[marked.IndexOf(hidden)].access = 2;
+		marked.Nodes()[marked.IndexOf(kept)].access = 1;
+		const Snapshot open(marked);
+		CHECK(open.IndexOf(hidden) < 0);
+		CHECK(open.IndexOf(kept) >= 0);
+		CHECK(open.Count() == snapshot.Count() - 1);
+		CHECK(open.At(open.IndexOf("ctx1")).degree == snapshot.At(snapshot.IndexOf("ctx1")).degree - 1);
+	}
+
 	// the walk: the same for the same seed, neighbours first, chapters that begin with their Context
 	Walker one(&snapshot, 7), same(&snapshot, 7), other(&snapshot, 8);
 	std::vector<int> walk, again, different;

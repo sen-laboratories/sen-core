@@ -29,6 +29,7 @@
 #include <vector>
 
 #include <sen/Sen.h>
+#include <sen/SenAccess.h>
 #include <sen/SenId.h>
 #include <sen/SenSha256.h>
 
@@ -166,12 +167,26 @@ IsLeftOut(const char* name)
 }
 
 
+/** a relation can have an access level of its own (a property of it); without one it is as open as its ends */
+bool
+RelationAllowed(const Relation& relation, access::Levels levels)
+{
+	for (const Property& property : relation.properties) {
+		if (property.name == access::kAttribute)
+			return access::Allowed(levels, access::Parse(property.value.text));
+	}
+	return true;
+}
+
+
 /** one entity of a file; the relations of it are read, too */
 struct Reader {
 	RelationHandler*	relations;
 	Collected*			collected;
 	std::string			contentFolder;		///< where the bytes of the files are copied to; empty: not at all
+	access::Levels		levels = access::kAllLevels;	///< what goes into the export
 	std::set<std::string> ids;
+	std::set<std::string> withheld;	///< the entities that are left out for their access level
 	std::vector<Relation> found;
 
 	void
@@ -188,6 +203,14 @@ struct Reader {
 			return;
 		if (!ids.insert(id).second)
 			return;		// (a copy of a file has the id of the other for a moment: the first is the entity)
+
+		BString rights;
+		const access::Level level = node.ReadAttrString(access::kAttribute, &rights) == B_OK ? access::Parse(rights.String()) : access::kPublic;
+		if (!access::Allowed(levels, level)) {
+			collected->withheld[level]++;
+			withheld.insert(id);
+			return;		// (with its relations: they are not read)
+		}
 
 		exchange::Entity entity;
 		entity.id = id;
@@ -443,8 +466,8 @@ Walk(BDirectory& directory, const std::set<std::string>& leaveOut, Reader* reade
 
 
 status_t
-Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder, Collected* collected,
-	const Progress& progress)
+Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder,
+	access::Levels levels, Collected* collected, const Progress& progress)
 {
 	BMessage settings;
 	status_t result = config->GetConfig(&settings);
@@ -454,6 +477,7 @@ Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<
 	Reader reader;
 	reader.relations = relations;
 	reader.collected = collected;
+	reader.levels = levels;
 	if (!contentFolder.empty()) {
 		result = create_directory(contentFolder.c_str(), 0755);
 		if (result != B_OK && result != B_FILE_EXISTS)
@@ -520,6 +544,10 @@ Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<
 
 	// only the relations between what is in the export
 	for (const Relation& relation : reader.found) {
+		if (reader.withheld.count(relation.to) != 0 || !RelationAllowed(relation, levels)) {
+			collected->relationsWithheld++;
+			continue;
+		}
 		if (reader.ids.count(relation.to) == 0) {
 			collected->relationsOutside++;
 			continue;
@@ -527,9 +555,10 @@ Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<
 		collected->dataset.relations.push_back(relation);
 	}
 	DescribeDataset(&collected->dataset);
-	spdlog::info("export: {} entities, {} relations ({} outside, {} pending, {} message attributes left out), {} files with their bytes ({} bytes, {} failed)",
+	spdlog::info("export: {} entities, {} relations ({} outside, {} pending, {} message attributes left out), {} files with their bytes ({} bytes, {} failed), withheld for their access level: {} restricted, {} private, {} relations",
 		collected->dataset.entities.size(), collected->dataset.relations.size(), collected->relationsOutside, collected->pendingItems, collected->messageAttributes,
-		collected->contentFiles, (long long)collected->contentBytes, collected->contentFailed);
+		collected->contentFiles, (long long)collected->contentBytes, collected->contentFailed, collected->withheld[access::kRestricted], collected->withheld[access::kPrivate],
+		collected->relationsWithheld);
 	return B_OK;
 }
 

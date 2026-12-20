@@ -5,12 +5,15 @@
 
 #include "ExchangeWindows.h"
 
+#include <Box.h>
 #include <Button.h>
 #include <CheckBox.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
 #include <FilePanel.h>
+#include <GridView.h>
+#include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
@@ -24,6 +27,7 @@
 #include <StringView.h>
 #include <TextControl.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -59,6 +63,17 @@ Heading(const char* text)
 	BStringView* view = new BStringView("heading", text);
 	BFont font(be_bold_font);
 	view->SetFont(&font);
+	return view;
+}
+
+/** the label of a row: right aligned, as wide as @p width (so that the labels of the rows of several groups stand in one column) */
+BStringView*
+Label(const char* text, float width)
+{
+	BStringView* view = new BStringView("label", text);
+	view->SetAlignment(B_ALIGN_RIGHT);
+	view->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+	view->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
 	return view;
 }
 
@@ -227,42 +242,69 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 	formats->AddItem(new BMenuItem("N-Quads (.sen.nq)", new BMessage(kFormatChanged)));
 	formats->AddItem(new BMenuItem("JSON-LD (.sen.jsonld)", new BMessage(kFormatChanged)));
 	formats->ItemAt(0)->SetMarked(true);
-	fFormat = new BMenuField("format", "Format:", formats);
-	fContent = new BCheckBox("content", "Include the content of the files", new BMessage(kOptionChanged));
+	fFormat = new BMenuField("format", NULL, formats);
+	fContent = new BCheckBox("content", "Include file contents", new BMessage(kOptionChanged));
 	fContent->SetToolTip("The files themselves (PDFs, images...) are copied into a folder beside the export file, named like it with \".files\" added. "
 		"Without them, the export has what SEN knows about the files: their attributes and relations.");
+	// (what leaves the machine is public unless the user says more: restricted and private things are left out, with their relations, until their box is ticked)
+	static const char* const levelLabels[3] = {"Public", "Restricted", "Private"};
+	static const char* const levelTips[3] = {
+		"Objects, classifications and relations that are open (and those that have no access level).",
+		"Objects that are kept in your own graph but are not looked up elsewhere. Tick this to share them.",
+		"Objects that are marked private. Tick this only for a copy that stays with you (a backup)."};
+	for (int level = 0; level < 3; level++) {
+		fLevels[level] = new BCheckBox(levelLabels[level], levelLabels[level], new BMessage(kOptionChanged));
+		fLevels[level]->SetToolTip(levelTips[level]);
+		fLevels[level]->SetValue(level == access::kPublic ? B_CONTROL_ON : B_CONTROL_OFF);
+	}
 	fStatus = new BStringView("status", "");
 	fCancel = new BButton("cancel", "Cancel", new BMessage(kCancelJob));
 	fExport = new BButton("export", "Export", new BMessage(kGo));
 	fExport->MakeDefault(true);
 
-	const float indent = be_control_look->DefaultLabelSpacing() * 4;
+	// (three groups with a border and the title of the group, in the order of what the user does: where the objects come from, which of them, where they go; the labels of the rows
+	// of the last two stand in a column of the same width)
+	const float labelWidth = std::max(std::max(be_plain_font->StringWidth("Access:"), be_plain_font->StringWidth("File:")), be_plain_font->StringWidth("Format:"));
+	BView* source = BLayoutBuilder::Group<>(B_VERTICAL, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(fCurrentOption)
+		.Add(fSelectedOption)
+		.AddGroup(B_HORIZONTAL, 0)
+			.AddStrut(be_control_look->DefaultLabelSpacing() * 4)
+			.Add(scroll)
+		.End()
+		.View();
+	BView* scope = BLayoutBuilder::Group<>(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(Label("Access:", labelWidth))
+		.Add(fLevels[0])
+		.Add(fLevels[1])
+		.Add(fLevels[2])
+		.AddGlue()
+		.View();
+	BView* target = BLayoutBuilder::Grid<>(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(Label("File:", labelWidth), 0, 0)
+		.Add(fPath, 1, 0)
+		.Add(fBrowse, 2, 0)
+		.Add(fContent, 1, 1, 2)
+		.Add(Label("Format:", labelWidth), 0, 2)
+		.Add(fFormat, 1, 2)
+		.View();
+	static_cast<BGridView*>(target)->GridLayout()->SetColumnWeight(1, 1);
+
+	BBox* sourceBox = new BBox("source", B_WILL_DRAW, B_FANCY_BORDER, source);
+	sourceBox->SetLabel("Source");
+	BBox* scopeBox = new BBox("scope", B_WILL_DRAW, B_FANCY_BORDER, scope);
+	scopeBox->SetLabel("Scope");
+	BBox* targetBox = new BBox("target", B_WILL_DRAW, B_FANCY_BORDER, target);
+	targetBox->SetLabel("Target");
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
-		.Add(Heading("Export from:"))
-		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
-			.Add(fCurrentOption)
-			.Add(fSelectedOption)
-			.AddGroup(B_HORIZONTAL, 0)
-				.AddStrut(indent)
-				.Add(scroll)
-			.End()
-		.End()
-		.AddStrut(B_USE_SMALL_SPACING)
-		.Add(Heading("Into:"))
-		.AddGroup(B_HORIZONTAL)
-			.Add(fPath)
-			.Add(fBrowse)
-		.End()
-		.AddGroup(B_HORIZONTAL, 0)
-			.AddStrut(indent)
-			.Add(fFormat)
-			.AddGlue()
-		.End()
-		.AddGroup(B_HORIZONTAL, 0)
-			.AddStrut(indent)
-			.Add(fContent)
-		.End()
+		.Add(sourceBox)
+		.Add(scopeBox)
+		.Add(targetBox)
 		.Add(fStatus)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
@@ -304,7 +346,9 @@ ExportWindow::_Update()
 	fBrowse->SetEnabled(!fBusy);
 	fContent->SetEnabled(!fBusy);
 	fFormat->SetEnabled(!fBusy);
-	const bool what = !selected || !fList->Chosen().empty();
+	for (int level = 0; level < 3; level++)
+		fLevels[level]->SetEnabled(!fBusy);
+	const bool what = (!selected || !fList->Chosen().empty()) && _Levels() != 0;
 	fExport->SetEnabled(!fBusy && what && strlen(fPath->Text()) > 0);
 	fCancel->SetLabel(fBusy ? "Stop" : "Cancel");
 }
@@ -350,6 +394,18 @@ ExportWindow::_FormatChanged()
 }
 
 
+access::Levels
+ExportWindow::_Levels() const
+{
+	access::Levels levels = 0;
+	for (int level = 0; level < 3; level++) {
+		if (fLevels[level]->Value() == B_CONTROL_ON)
+			levels |= access::Bit(static_cast<access::Level>(level));
+	}
+	return levels;
+}
+
+
 void
 ExportWindow::_Export()
 {
@@ -363,6 +419,7 @@ ExportWindow::_Export()
 
 	const std::string path = fPath->Text();
 	const bool jsonLd = _JsonLd();
+	const access::Levels levels = _Levels();
 	// (the bytes of the files go into a folder beside the file, named by the file)
 	const std::string contentFolder = fContent->Value() == B_CONTROL_ON ? exchange::ContentFolderOf(path) : std::string();
 	fBusy = true;
@@ -374,7 +431,7 @@ ExportWindow::_Export()
 	RelationHandler* relations = fRelations;
 	SenConfigHandler* config = fConfig;
 	const std::shared_ptr<std::atomic<bool> > cancel = fCancelRequested;
-	fWorker->Post([me, relations, config, contexts, path, contentFolder, cancel, jsonLd]() -> BMessage* {
+	fWorker->Post([me, relations, config, contexts, path, contentFolder, levels, cancel, jsonLd]() -> BMessage* {
 		exchange::Collected collected;
 		std::string title;
 		for (const std::string& context : contexts)
@@ -387,7 +444,7 @@ ExportWindow::_Export()
 			me.SendMessage(&message);
 			return !cancel->load();
 		};
-		status_t status = exchange::Collect(relations, config, contexts, contentFolder, &collected, progress);
+		status_t status = exchange::Collect(relations, config, contexts, contentFolder, levels, &collected, progress);
 		if (status == B_OK) {
 			const std::vector<rdf::Quad> quads = exchange::ToQuads(collected.dataset);
 			const std::string text = jsonLd ? rdf::WriteJsonLd(quads) : rdf::WriteNQuads(quads);
@@ -403,6 +460,9 @@ ExportWindow::_Export()
 		done->AddInt32("entities", static_cast<int32>(collected.dataset.entities.size()));
 		done->AddInt32("relations", static_cast<int32>(collected.dataset.relations.size()));
 		done->AddInt32("outside", collected.relationsOutside);
+		done->AddInt32("withheldRestricted", collected.withheld[access::kRestricted]);
+		done->AddInt32("withheldPrivate", collected.withheld[access::kPrivate]);
+		done->AddInt32("relationsWithheld", collected.relationsWithheld);
 		done->AddInt32("pending", collected.pendingItems);
 		done->AddInt32("messages", collected.messageAttributes);
 		done->AddInt32("contexts", collected.contexts);
@@ -468,6 +528,13 @@ ExportWindow::MessageReceived(BMessage* message)
 					<< Plural(message->GetInt32("relations", 0), "relation", "relations").c_str() << ".";
 				if (message->GetInt32("outside", 0) > 0)
 					text << " " << Plural(message->GetInt32("outside", 0), "relation", "relations").c_str() << " to objects that are not part of the export left out.";
+				const int32 withheld = message->GetInt32("withheldRestricted", 0) + message->GetInt32("withheldPrivate", 0);
+				if (withheld > 0) {
+					text << " " << Plural(withheld, "object", "objects").c_str() << " left out for their access level";
+					if (message->GetInt32("relationsWithheld", 0) > 0)
+						text << " (and " << Plural(message->GetInt32("relationsWithheld", 0), "relation", "relations").c_str() << ")";
+					text << ".";
+				}
 				if (message->GetInt32("files", 0) > 0)
 					text << " " << Plural(message->GetInt32("files", 0), "file", "files").c_str() << " with their content (" << SizeText(message->GetInt64("bytes", 0)).c_str() << ").";
 				if (message->GetInt32("failed", 0) > 0)

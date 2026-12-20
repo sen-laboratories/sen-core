@@ -73,6 +73,7 @@ private:
 	void			_Export();
 	bool			_JsonLd() const;
 	void			_FormatChanged();
+	access::Levels	_Levels() const;
 
 	SenConfigHandler*	fConfig;
 	RelationHandler*	fRelations;
@@ -83,6 +84,7 @@ private:
 	BButton*			fBrowse;
 	BMenuField*			fFormat;			///< N-Quads (.sen.nq) or JSON-LD (.sen.jsonld)
 	BCheckBox*			fContent;			///< the bytes of the files go with the export (into a folder beside the file)
+	BCheckBox*			fLevels[3];			///< which access levels go into the export (public, restricted, private)
 	BButton*			fCancel;
 	BButton*			fExport;
 	BStringView*		fStatus;

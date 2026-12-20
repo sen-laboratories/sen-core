@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+#
+# Set Access: the dialog that sets the access level of files and folders (bin/sen_access), started by the Tracker add-on "Set Access to…" (Makefile.accessaddon).
+
+NAME = sen_access
+ARCH = $(shell getarch)
+
+TARGET_DIR := ./bin
+TYPE = APP
+APP_MIME_SIG = application/x-vnd.sen-labs.sen-access
+
+SRCS := src/access/AccessApp.cpp \
+	src/access/AccessWindow.cpp \
+	src/access/AccessApply.cpp
+
+RDEFS = src/resources/sen_access.rdef
+
+LIBS = be $(STDCPPLIBS)
+LIBPATHS =
+SYSTEM_INCLUDE_PATHS = $(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY)
+LOCAL_INCLUDE_PATHS =
+OPTIMIZE =
+LOCALES =
+DEFINES = HAIKU_TARGET_PLATFORM_HAIKU
+WARNINGS =
+SYMBOLS := TRUE
+DEBUGGER := TRUE
+COMPILER_FLAGS = -std=gnu++17
+LINKER_FLAGS =
+
+DEVEL_DIRECTORY = \
+	$(shell findpaths -e B_FIND_PATH_DEVELOP_DIRECTORY etc/makefile-engine)
+include $(DEVEL_DIRECTORY)
+
+ifeq ($(DEBUGGER),TRUE)
+	DEFINES += DEBUGGING TRACING
+endif
+
+distclean:
+	-rm $(TARGET_DIR)/$(NAME)

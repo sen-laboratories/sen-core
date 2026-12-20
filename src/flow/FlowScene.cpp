@@ -110,8 +110,10 @@ LayerColor(Layer layer)
 // #pragma mark - Snapshot
 
 
-Snapshot::Snapshot(const graph::Graph& graph)
+Snapshot::Snapshot(const graph::Graph& whole)
 {
+	// (what is marked private is not shown to anybody who watches the flight: it is not in the snapshot, nor its relations)
+	const graph::Graph graph = whole.Filtered(true, true, true, false);
 	const auto& nodes = graph.Nodes();
 	std::vector<int> degree(nodes.size(), 0);
 	for (const graph::Edge& edge : graph.Edges()) {

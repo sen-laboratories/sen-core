@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <sen/Sen.h>
+#include <sen/SenAccess.h>
 #include <sen/SenLookup.h>
 
 #include <spdlog/spdlog.h>
@@ -180,7 +181,10 @@ Collect(Collected* collected, size_t maxObjects)
 			continue;	// (two files with one id: the first is the object)
 		std::string label, group;
 		NameOfNode(ref, node, &label, &group);
-		collected->graph.AddNode(id.String(), label, group, IsOntology(node));
+		const int added = collected->graph.AddNode(id.String(), label, group, IsOntology(node));
+		BString rights;
+		if (node.ReadAttrString(sen::access::kAttribute, &rights) == B_OK)
+			collected->graph.Nodes()[added].access = sen::access::Parse(rights.String());
 		collected->refs[id.String()] = ref;
 	}
 

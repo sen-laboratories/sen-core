@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+#
+# The Tracker add-on "Set Access to…" (bin/sen_access_addon, installed as add-ons/Tracker/Set Access to…): it hands the selection to sen_access (Makefile.access).
+
+NAME = sen_access_addon
+ARCH = $(shell getarch)
+
+TARGET_DIR := ./bin
+TYPE = SHARED
+
+SRCS := src/access/AccessAddOn.cpp
+
+RDEFS = src/resources/sen_access_addon.rdef
+
+LIBS = be $(STDCPPLIBS)
+LIBPATHS =
+SYSTEM_INCLUDE_PATHS = $(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY)
+LOCAL_INCLUDE_PATHS =
+OPTIMIZE =
+LOCALES =
+DEFINES = HAIKU_TARGET_PLATFORM_HAIKU
+WARNINGS =
+SYMBOLS := TRUE
+DEBUGGER := TRUE
+COMPILER_FLAGS = -std=gnu++17
+LINKER_FLAGS =
+
+DEVEL_DIRECTORY = \
+	$(shell findpaths -e B_FIND_PATH_DEVELOP_DIRECTORY etc/makefile-engine)
+include $(DEVEL_DIRECTORY)
+
+ifeq ($(DEBUGGER),TRUE)
+	DEFINES += DEBUGGING TRACING
+endif
+
+distclean:
+	-rm $(TARGET_DIR)/$(NAME)
