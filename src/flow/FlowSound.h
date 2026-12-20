@@ -75,7 +75,15 @@ private:
 	std::string		fStatus;
 	std::multimap<bigtime_t, Pending>	fQueue;
 	std::map<int, int>	fHeld;			///< how many notes of a channel and pitch ring (the bass is played again before the last one ends: only the last end switches it off)
-	int				fProgram[6];	///< what each channel is to play
+	int				fProgram[7];	///< what each channel is to play
+	// The change of a theme is a ramp: the volume and the reverb send of every channel go from what they were to what the new theme wants over a moment (the new instrument comes
+	// in with its first note at once, the old note rings out under it), so that there is no jump in the bass.
+	int				fVolume[7], fReverbSend[7];			///< what the channels have now
+	int				fVolumeTo[7], fReverbSendTo[7];		///< where they are going
+	int				fVolumeFrom[7], fReverbSendFrom[7];
+	bigtime_t		fRampStart;
+	bool			fRamping;
+	bool			fThemeApplied;						///< a theme has been set up before (the first one is set at once)
 	sem_id			fLock;			///< guards fStatus (the thread writes it)
 };
 

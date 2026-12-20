@@ -93,7 +93,24 @@ main()
 	}
 	CHECK(SoundThemeAt(0).voices[5].program == 0);		// Classical: the piano
 	CHECK(SoundThemeAt(1).reverb == kReverbCavern);
-	CHECK(SoundThemeAt(4).reverb == SoundThemeAt(1).reverb);	// (the index wraps)
+	CHECK(SoundThemeAt(6).reverb == SoundThemeAt(1).reverb);	// (the index wraps)
+	// the two themes of the second kind: pentatonic Asian with the Taiko stroke, Deep Space with a pad that goes with the bed and the deepest reverb
+	CHECK(std::string(SoundThemeAt(3).name) == "Asian (Zen)" && SoundThemeAt(3).scaleSize == 5 && SoundThemeAt(3).bed2.program == 116);
+	CHECK(SoundThemeAt(3).bed2.mode == Accompaniment::kOnEntering && SoundThemeAt(4).bed2.mode == Accompaniment::kWithBed);
+	CHECK(SoundThemeAt(4).reverb == kReverbDungeon && SoundThemeAt(3).reverb == kReverbBallroom);
+	CHECK(SoundThemeAt(0).bed2.mode == Accompaniment::kNone && SoundThemeAt(1).bed2.mode == Accompaniment::kNone && SoundThemeAt(2).bed2.mode == Accompaniment::kNone);
+	for (int t = 0; t < kThemeCount; t++) {
+		const Accompaniment& other = SoundThemeAt(t).bed2;
+		if (other.mode != Accompaniment::kNone) {
+			CHECK(other.program >= 0 && other.program <= 127 && (other.program < 56 || other.program > 63));
+			CHECK(other.low < other.high && other.high - other.low >= 11 && other.velocity > 0 && other.velocity <= 100);
+		}
+	}
+	// (the plucked strings and percussion of the Asian theme are soft, 70 at the most)
+	for (int v = 0; v < 6; v++)
+		CHECK(SoundThemeAt(3).voices[v].velocity <= 70);
+	// Deep Space: the piano is hushed
+	CHECK(SoundThemeAt(4).voices[5].program == 0 && SoundThemeAt(4).voices[5].velocity <= 55);
 
 	// the scale and the hash
 	const SoundTheme& lydian = SoundThemeAt(0);
@@ -130,7 +147,8 @@ main()
 		composer.SetTheme(t);
 		std::map<int, std::vector<double>> starts;
 		std::vector<std::pair<double, int>> contexts;		// the time of a Context, its key
-		int total = 0, bad = 0, outside = 0, loud = 0, panBad = 0, brass = 0;
+		int total = 0, bad = 0, outside = 0, loud = 0, panBad = 0, brass = 0, accompanied = 0, accompanyBad = 0;
+		std::vector<double> entered;
 		double now = 0;
 		int lastRoot = -1, keyChanges = 0;
 		std::vector<int> perLayer(6, 0);
@@ -141,6 +159,15 @@ main()
 			std::vector<NoteEvent> notes;
 			composer.Compose(events, snapshot, now, &notes);
 			for (const NoteEvent& note : notes) {
+				if (note.channel == kAccompanimentChannel) {
+					// the second voice of the bed: only in the themes that have one, in its register, in the scale, at the time of the bed
+					accompanied++;
+					if (theme.bed2.mode == Accompaniment::kNone || note.note < theme.bed2.low || note.note > theme.bed2.high || !InScale(note.note, composer.Root(), theme))
+						accompanyBad++;
+					if (theme.bed2.mode == Accompaniment::kOnEntering)
+						entered.push_back(now);
+					continue;
+				}
 				total++;
 				const VoiceSound& voice = theme.voices[note.channel - 1];
 				perLayer[note.channel - 1]++;
@@ -192,6 +219,14 @@ main()
 			CHECK(bed.back() >= 240 - period - 0.1);
 		}
 		CHECK(keyChanges >= 1);
+		// the second voice: none, a stroke for every Context that is entered (at most once in a while), or a pad with every note of the bed
+		CHECK(accompanyBad == 0);
+		if (theme.bed2.mode == Accompaniment::kNone)
+			CHECK(accompanied == 0);
+		if (theme.bed2.mode == Accompaniment::kOnEntering)
+			CHECK(accompanied >= 2 && accompanied <= keyChanges + 3 && accompanied < 25);
+		if (theme.bed2.mode == Accompaniment::kWithBed)
+			CHECK(accompanied >= static_cast<int>(starts[1].size()) - 1 && accompanied <= static_cast<int>(starts[1].size()) + 1);
 		// no more than seven notes within five seconds, apart from the beds
 		int worst = 0;
 		std::vector<double> all;

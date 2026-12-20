@@ -34,7 +34,18 @@ const Theme kThemes[kThemeCount] = {
 	{"Classical", {0x0d, 0x35, 0x40}, {0x07, 0x18, 0x1e}, {0xe0, 0x7a, 0x52}, {0x38, 0xc5, 0xd8}, 1.0f, 1.0f},
 	{"Cathedral", {0x14, 0x20, 0x3a}, {0x0a, 0x0f, 0x1f}, {0xe6, 0xa7, 0x57}, {0xc8, 0x68, 0x3f}, 0.75f, 0.5f},
 	{"Modern", {0x17, 0x33, 0x3a}, {0x10, 0x1a, 0x1d}, {0x3f, 0xd8, 0xec}, {0x7b, 0xe0, 0xee}, 1.2f, 1.2f},
+	// muted ink-indigo over deep jade, warm terracotta and a soft cyan; unhurried
+	{"Asian (Zen)", {0x15, 0x2a, 0x3f}, {0x09, 0x11, 0x21}, {0xe0, 0x7a, 0x52}, {0x6c, 0xc8, 0xd6}, 0.85f, 0.8f},
+	// the deepest midnight-teal, luminous cyan and a little terracotta; slow, with a wide weightless roll
+	{"Deep Space", {0x07, 0x22, 0x2c}, {0x02, 0x08, 0x0e}, {0x4f, 0xe6, 0xf5}, {0xc8, 0x68, 0x3f}, 0.8f, 1.4f},
 };
+
+Rgb
+MixRgb(Rgb a, Rgb b, float t)
+{
+	auto channel = [t](uint8_t from, uint8_t to) { return static_cast<uint8_t>(from + (to - from) * t + 0.5f); };
+	return {channel(a.r, b.r), channel(a.g, b.g), channel(a.b, b.b)};
+}
 
 }	// namespace
 
@@ -62,6 +73,21 @@ const Theme&
 ThemeAt(int index)
 {
 	return kThemes[((index % kThemeCount) + kThemeCount) % kThemeCount];
+}
+
+
+Theme
+BlendThemes(const Theme& from, const Theme& to, float t)
+{
+	t = std::min(std::max(t, 0.0f), 1.0f);
+	Theme theme = to;
+	theme.backdropTop = MixRgb(from.backdropTop, to.backdropTop, t);
+	theme.backdropBottom = MixRgb(from.backdropBottom, to.backdropBottom, t);
+	theme.accent = MixRgb(from.accent, to.accent, t);
+	theme.accentSoft = MixRgb(from.accentSoft, to.accentSoft, t);
+	theme.speed = from.speed + (to.speed - from.speed) * t;
+	theme.sway = from.sway + (to.sway - from.sway) * t;
+	return theme;
 }
 
 

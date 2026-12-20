@@ -37,6 +37,20 @@ struct VoiceSound {
 	int		reverbSend;		///< controller 91
 };
 
+/** a second voice of the bed (MIDI channel 7), played with the bass of the Context: a pad that sounds with every note of the bed, or a single stroke when a Context is entered */
+struct Accompaniment {
+	enum Mode { kNone = 0, kWithBed = 1, kOnEntering = 2 };
+	int		program;		///< General MIDI, 0 based (ignored for kNone)
+	int		mode;
+	int		low, high;		///< the register, the root of the key is the lowest note of its pitch class in it
+	int		velocity;
+	float	duration;		///< seconds
+	int		volume;			///< controller 7
+	int		reverbSend;		///< controller 91
+};
+
+inline constexpr int kAccompanimentChannel = 7;
+
 struct SoundTheme {
 	const char*		name;
 	const int*		scale;				///< the intervals above the root
@@ -45,9 +59,10 @@ struct SoundTheme {
 	float			durationScale;
 	float			cooldownScale;
 	VoiceSound		voices[6];			///< by Layer
+	Accompaniment	bed2;				///< what plays with the bass of the Context, if anything
 };
 
-const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern
+const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space
 
 /** a note that is to sound `delay` seconds from now, for `duration` seconds */
 struct NoteEvent {
@@ -82,7 +97,7 @@ public:
 	void			Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes);
 
 private:
-	void			_Bed(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	void			_Bed(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes);
 
 	int				fTheme;
 	int				fRoot;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace sen {
 namespace flow {
@@ -82,19 +83,33 @@ DrawBackdrop(const Canvas& canvas, const Theme& theme)
 	if (canvas.bits == nullptr || canvas.width <= 0 || canvas.height <= 0)
 		return;
 	const Color top = Of(theme.backdropTop), bottom = Of(theme.backdropBottom);
+	// (darker to the corners: the middle is where things are) The vignette only depends on the distance from the middle, so it is a table of 1024 steps of the square
+	// of that distance (at most 0.6 + 1 = 1.6) and a column and a row each have a number that is added: no root and no float in the loop over the pixels.
+	const int kSteps = 1024;
+	const float perUnit = (kSteps - 1) / 1.6f;
+	static std::vector<int> table;
+	if (table.empty()) {
+		table.resize(kSteps);
+		for (int i = 0; i < kSteps; i++)
+			table[i] = static_cast<int>(256 * (1 - 0.38f * SmoothStep(0.3f, 1.5f, std::sqrt(i / perUnit))));
+	}
+	std::vector<int> column(canvas.width);
+	for (int x = 0; x < canvas.width; x++) {
+		const float dx = (static_cast<float>(x) / canvas.width - 0.5f) * 2;
+		column[x] = static_cast<int>(dx * dx * 0.6f * perUnit);
+	}
 	for (int y = 0; y < canvas.height; y++) {
 		const float t = static_cast<float>(y) / std::max(canvas.height - 1, 1);
 		const float dy = (static_cast<float>(y) / canvas.height - 0.5f) * 2;
-		uint8_t* row = canvas.bits + static_cast<size_t>(y) * canvas.stride;
-		for (int x = 0; x < canvas.width; x++) {
-			const float dx = (static_cast<float>(x) / canvas.width - 0.5f) * 2;
-			// (darker to the corners: the middle is where things are)
-			const float vignette = 1 - 0.38f * SmoothStep(0.3f, 1.5f, std::sqrt(dx * dx * 0.6f + dy * dy));
-			const Color c = Mix(top, bottom, t);
-			uint8_t* pixel = row + static_cast<size_t>(x) * 4;
-			pixel[0] = static_cast<uint8_t>(c.b * vignette);
-			pixel[1] = static_cast<uint8_t>(c.g * vignette);
-			pixel[2] = static_cast<uint8_t>(c.r * vignette);
+		const int row = static_cast<int>(dy * dy * perUnit);
+		const Color c = Mix(top, bottom, t);
+		const int r = static_cast<int>(c.r), g = static_cast<int>(c.g), b = static_cast<int>(c.b);
+		uint8_t* pixel = canvas.bits + static_cast<size_t>(y) * canvas.stride;
+		for (int x = 0; x < canvas.width; x++, pixel += 4) {
+			const int v = table[std::min(column[x] + row, kSteps - 1)];
+			pixel[0] = static_cast<uint8_t>((b * v) >> 8);
+			pixel[1] = static_cast<uint8_t>((g * v) >> 8);
+			pixel[2] = static_cast<uint8_t>((r * v) >> 8);
 			pixel[3] = 255;
 		}
 	}
@@ -152,6 +167,46 @@ DrawLine(const Canvas& canvas, float x0, float y0, float x1, float y1, Rgb rgb, 
 }
 
 
+bool
+ClipLine(int width, int height, float* x0, float* y0, float* x1, float* y1)
+{
+	// Liang and Barsky, the same as DrawLine
+	const float dx = *x1 - *x0, dy = *y1 - *y0;
+	float low = 0, high = 1;
+	const float p[4] = {-dx, dx, -dy, dy};
+	const float q[4] = {*x0, width - 1.0f - *x0, *y0, height - 1.0f - *y0};
+	for (int i = 0; i < 4; i++) {
+		if (p[i] == 0) {
+			if (q[i] < 0)
+				return false;
+			continue;
+		}
+		const float t = q[i] / p[i];
+		if (p[i] < 0)
+			low = std::max(low, t);
+		else
+			high = std::min(high, t);
+	}
+	if (low >= high)
+		return false;
+	const float ax = *x0 + dx * low, ay = *y0 + dy * low, bx = *x0 + dx * high, by = *y0 + dy * high;
+	*x0 = ax;
+	*y0 = ay;
+	*x1 = bx;
+	*y1 = by;
+	return true;
+}
+
+
+float
+NodeReach(const Projected& node, Layer layer)
+{
+	const float radius = std::max(node.radius, 1.2f);
+	const bool context = layer == Layer::Context;
+	return std::max(context ? 1.35f * radius : radius, node.focus > 0.02f ? 2.4f * radius : radius) + 2;
+}
+
+
 void
 DrawNode(const Canvas& canvas, const Projected& node, Layer layer, const Theme& theme, const Picture* picture)
 {
@@ -164,14 +219,39 @@ DrawNode(const Canvas& canvas, const Projected& node, Layer layer, const Theme& 
 	const Color base = Of(LayerColor(layer)), accent = Of(theme.accent), soft = Of(theme.accentSoft), ground = Of(theme.backdropBottom);
 	const Color body = Mix(base, ground, 0.55f);
 	const Color ring = Mix(base, accent, focus * 0.8f);
-	const float reach = std::max(context ? 1.35f * radius : radius, focus > 0.02f ? 2.4f * radius : radius) + 2;
+	const float reach = NodeReach(node, layer);
 
 	const int left = std::max(static_cast<int>(std::floor(node.x - reach)), 0), right = std::min(static_cast<int>(std::ceil(node.x + reach)), canvas.width - 1);
 	const int top = std::max(static_cast<int>(std::floor(node.y - reach)), 0), bottom = std::min(static_cast<int>(std::ceil(node.y + reach)), canvas.height - 1);
 	const bool showPicture = picture != nullptr && picture->pixels != nullptr && picture->size > 1 && radius >= 5;
 
+	// The middle of a disc without a picture is one colour over the same pixels (no glow, no ring, a full cover): a row of it is filled with whole numbers, and only the
+	// edge, the ring and the glow around go through the loop of the pixels below. (A large node close to the viewer is most of the time of a frame.)
+	const float solid = showPicture ? 0.0f : (focus > 0.02f ? std::min(radius - 1.7f, radius * 0.8f) : radius - 1.7f);
+	const int fill = std::min(256, std::max(0, static_cast<int>(haze * 0.92f * 256 + 0.5f)));
+	const int bodyB = static_cast<int>(body.b + 0.5f), bodyG = static_cast<int>(body.g + 0.5f), bodyR = static_cast<int>(body.r + 0.5f);
+
 	for (int y = top; y <= bottom; y++) {
+		int solidFrom = 0, solidTo = -1;		// the pixels of this row that are filled at once
+		if (solid > 1.5f && std::fabs(y + 0.5f - node.y) < solid) {
+			const float dy = y + 0.5f - node.y;
+			const float half = std::sqrt(solid * solid - dy * dy);
+			solidFrom = std::max(left, static_cast<int>(std::ceil(node.x - half - 0.5f)));
+			solidTo = std::min(right, static_cast<int>(std::floor(node.x + half - 0.5f)));
+			if (fill > 0) {
+				uint8_t* pixel = canvas.bits + static_cast<size_t>(y) * canvas.stride + static_cast<size_t>(solidFrom) * 4;
+				for (int x = solidFrom; x <= solidTo; x++, pixel += 4) {
+					pixel[0] = static_cast<uint8_t>((bodyB * fill + pixel[0] * (256 - fill) + 128) >> 8);
+					pixel[1] = static_cast<uint8_t>((bodyG * fill + pixel[1] * (256 - fill) + 128) >> 8);
+					pixel[2] = static_cast<uint8_t>((bodyR * fill + pixel[2] * (256 - fill) + 128) >> 8);
+				}
+			}
+		}
 		for (int x = left; x <= right; x++) {
+			if (x == solidFrom && solidTo >= solidFrom) {
+				x = solidTo;
+				continue;
+			}
 			const float dx = x + 0.5f - node.x, dy = y + 0.5f - node.y;
 			const float distance = std::sqrt(dx * dx + dy * dy);
 			if (distance > reach)

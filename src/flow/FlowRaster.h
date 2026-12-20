@@ -39,6 +39,12 @@ void DrawBackdrop(const Canvas& canvas, const Theme& theme);
 /** a thin line (1 pixel, smooth), clipped to the canvas; @p alpha 0..1 */
 void DrawLine(const Canvas& canvas, float x0, float y0, float x1, float y1, Rgb color, float alpha);
 
+/** the part of a line that DrawLine draws: false if there is none; the end points are moved to the edge of a canvas of this size */
+bool ClipLine(int width, int height, float* x0, float* y0, float* x1, float* y1);
+
+/** how far from its centre a node draws (the disc, the second ring of a Context, the glow in focus), in pixels: the pixels that a node changes are within this distance */
+float NodeReach(const Projected& node, Layer layer);
+
 /**
  * A node: a muted disc in the colour of its layer with a ring (the Context has a second ring), its thumbnail in it if @p picture is given, and the glow of the focal band
  * (the colours of the theme) when it is in focus. Everything is as clear as the haze lets it be (Projected::alpha).

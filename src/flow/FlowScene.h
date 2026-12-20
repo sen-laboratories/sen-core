@@ -108,8 +108,11 @@ struct Theme {
 	float		sway;			///< how much roll and sway
 };
 
-inline constexpr int kThemeCount = 3;
-const Theme& ThemeAt(int index);	///< 0 Classical, 1 Cathedral, 2 Modern
+inline constexpr int kThemeCount = 5;
+const Theme& ThemeAt(int index);	///< 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space
+
+/** the look between two themes (@p t 0 is @p from, 1 is @p to; the name is that of @p to) */
+Theme BlendThemes(const Theme& from, const Theme& to, float t);
 
 /** The colour of a node by its layer: the main colours of SEN only (petrol-teal, terracotta, cyan). */
 Rgb LayerColor(Layer layer);

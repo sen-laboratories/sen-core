@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Entry.h>
+#include <Font.h>
 #include <View.h>
 
 #include <map>
@@ -33,11 +34,13 @@ static const uint32 kFlowFullScreen = 'FLfs';
 struct FlowOptions {
 	uint32_t	seed = 0;			///< 0: a different journey every time
 	bool		stats = false;		///< print the time of the frames
+	bool		info = false;		///< --info: start with the technical information shown (key I)
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
 	float		dumpEvery = 5;		///< seconds of the journey between two pictures
 	int			theme = 0;
 	bool		sound = true;		///< --no-sound switches the music off
+	float		scale = 0;			///< --scale N: the size of a pixel of the picture, 2 to 16 (or 0.5 to 0.0625 as a part of the window); 0 = 1
 };
 
 /**
@@ -62,12 +65,27 @@ public:
 	virtual void	MessageReceived(BMessage* message);
 
 private:
+	/** a piece of text of the frame, in pixels of the view; they are drawn over the picture with the fonts of the system */
+	struct TextOp {
+		enum Font { kName, kKind, kHint, kBar, kBarSelected, kInfo, kFontCount };
+		std::string	text;
+		float		x, y;		///< the left end and the baseline
+		int			font;
+		Rgb			color;
+		uint8_t		alpha;
+	};
+
 	void			_NewBitmap();
 	void			_Frame();
-	void			_Labels(const std::vector<Projected>& nodes, float seconds);
+	void			_PlanText(const std::vector<Projected>& nodes, float seconds);
+	void			_DrawText(BView* target);
+	void			_MarkTiles(float left, float top, float right, float bottom);
+	void			_ShowThemes(float seconds);
 	void			_OpenFocused();
 	void			_Hint(const std::string& text, float seconds);
 	void			_Dump();
+	void			_SetPixel(int pixel);
+	void			_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height);
 	std::string		_TypeName(const std::string& type);
 
 	FlowOptions		fOptions;
@@ -83,10 +101,33 @@ private:
 	std::string		fHint;			///< a line at the bottom for a moment (what a key did)
 	bigtime_t		fHintUntil;
 	int				fNotes;			///< the notes of the interval of the statistics
-	BBitmap*		fBitmap;
+	BBitmap*		fBitmap;			///< the picture: the size of the view times fScale, stretched into the view when it is shown
+	bool			fBitmapDirty;		///< the size of the view changed: a new bitmap with the next frame
+	bigtime_t		fBitmapMade;
+	int				fPixel;				///< the size of a pixel of the picture in pixels of the view: 1, 2, 4, 8 or 16 (keys S, + and -, 1 2 4 8; the option --scale). More than 1 makes the picture
+										///< smaller than the view and enlarges it, with whole pixels, when it is shown (the machine has less to compute, and the look is coarse)
+	bool			fInfo;				///< the technical information is shown (key I)
+	bigtime_t		fInfoSince;
+	int				fInfoFrames;
+	bigtime_t		fInfoWork, fInfoDraw, fInfoParts[3];
+	std::string		fInfoLines[3];
 	std::vector<uint8_t>	fBackdrop;		///< the backdrop of the theme at the size of the bitmap, made once
 	int				fBackdropTheme;
-	BView*			fOffscreen;
+	Theme			fLook;				///< the colours now: between two themes for a moment after T
+	Theme			fLookFrom;
+	float			fBlend;				///< 0 .. 1, how far the look has gone from fLookFrom to the theme
+	std::vector<TextOp>	fText;
+	// What changes from frame to frame is a small part of a large window: the picture is made in tiles of kTileSize pixels, and only the tiles that held something in the frame before
+	// or hold something now are restored from the backdrop and drawn again, and only these are shown again by the server (the time of the server is about the area it draws).
+	static const int kTileSize = 32;
+	int				fTileColumns, fTileRows;
+	std::vector<uint8_t>	fTilesNow, fTilesBefore;
+	std::vector<BRect>	fTextRects, fTextRectsBefore;		///< where the text of the frame is, in pixels of the view
+	std::vector<BRect>	fInvalid;			///< what the next Draw has to show again, in pixels of the view
+	bool				fAllDirty;			///< everything is new (a new bitmap, another colour of the backdrop)
+	BFont			fFonts[TextOp::kFontCount];
+	font_height		fNameHeight;
+	bigtime_t		fBarFrom, fBarUntil;	///< the line of the themes is shown
 	BMessageRunner*	fRunner;
 	std::string		fMessage;
 	std::map<std::string, std::string>	fTypeNames;
@@ -99,6 +140,8 @@ private:
 	int				fStatsFrames;
 	bigtime_t		fStatsWork;
 	bigtime_t		fStatsWorst;
+	bigtime_t		fStatsDraw;		///< the time to draw the frame (the view's Draw, with the picture stretched and the text)
+	float			fFrameTime;		///< the step of the motion in seconds: the time of the frames, smoothed
 	bigtime_t		fStatsParts[3];	///< backdrop, nodes and lines, labels
 };
 

@@ -195,7 +195,19 @@ main()
 		modern.Step(1.0f / 30);
 	}
 	CHECK(cathedral.Travelled() < classical.Travelled() && classical.Travelled() < modern.Travelled());
-	CHECK(std::string(ThemeAt(0).name) == "Classical" && std::string(ThemeAt(2).name) == "Modern" && std::string(ThemeAt(4).name) == "Cathedral");
+	CHECK(std::string(ThemeAt(0).name) == "Classical" && std::string(ThemeAt(2).name) == "Modern" && std::string(ThemeAt(6).name) == "Cathedral");
+	CHECK(std::string(ThemeAt(3).name) == "Asian (Zen)" && std::string(ThemeAt(4).name) == "Deep Space" && kThemeCount == 5);
+	// the new themes keep to the pace of the specification (0.85 and 0.8) and have the widest sway in Deep Space
+	CHECK(ThemeAt(3).speed < 1.0f && ThemeAt(4).speed < ThemeAt(3).speed && ThemeAt(4).sway > ThemeAt(2).sway);
+	// the look between two themes: the ends are the themes, the middle is between
+	{
+		const Theme middle = BlendThemes(ThemeAt(0), ThemeAt(4), 0.5f);
+		const Theme start = BlendThemes(ThemeAt(0), ThemeAt(4), 0.0f), end = BlendThemes(ThemeAt(0), ThemeAt(4), 1.0f);
+		CHECK(start.backdropTop.g == ThemeAt(0).backdropTop.g && end.backdropTop.g == ThemeAt(4).backdropTop.g && std::string(end.name) == "Deep Space");
+		CHECK(middle.backdropTop.g <= ThemeAt(0).backdropTop.g && middle.backdropTop.g >= ThemeAt(4).backdropTop.g);
+		CHECK(middle.speed > ThemeAt(4).speed && middle.speed < ThemeAt(0).speed);
+		CHECK(BlendThemes(ThemeAt(0), ThemeAt(4), 7.0f).accent.r == ThemeAt(4).accent.r);	// (clamped)
+	}
 
 	// nothing to show: nothing happens
 	const Snapshot nothing;

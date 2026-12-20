@@ -90,6 +90,13 @@ main(int argc, char** argv)
 		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 7, static_cast<unsigned char>(voice.volume)}});
 		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 91, static_cast<unsigned char>(voice.reverbSend)}});
 	}
+	{
+		const Accompaniment& other = sound.bed2;
+		const unsigned char channel = static_cast<unsigned char>(kAccompanimentChannel - 1);
+		events.push_back({0, 0, {static_cast<unsigned char>(0xc0 | channel), static_cast<unsigned char>(other.program)}});
+		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 7, static_cast<unsigned char>(other.volume)}});
+		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 91, static_cast<unsigned char>(other.reverbSend)}});
+	}
 	double now = 0;
 	int count = 0;
 	for (int frame = 0; frame < 30 * seconds; frame++) {

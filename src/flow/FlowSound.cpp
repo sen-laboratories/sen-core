@@ -13,6 +13,9 @@
 #include <StringList.h>
 #include <Synth.h>
 
+#include <algorithm>
+#include <cmath>
+
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -51,10 +54,13 @@ FlowSound::FlowSound()
 	fMuted(false),
 	fTheme(0),
 	fWantedTheme(0),
+	fRampStart(0),
+	fRamping(false),
+	fThemeApplied(false),
 	fStatus("not started"),
 	fLock(create_sem(1, "flow sound"))
 {
-	for (int i = 0; i < 6; i++)
+	for (int i = 0; i < 7; i++)
 		fProgram[i] = 0;
 }
 
@@ -173,16 +179,34 @@ FlowSound::ApplyTheme(int theme)
 	fTheme = theme;
 	const SoundTheme& sound = SoundThemeAt(theme);
 	be_synth->SetReverb(static_cast<reverb_mode>(sound.reverb));
-	for (int layer = 0; layer < 6; layer++) {
-		const VoiceSound& voice = sound.voices[layer];
-		const uchar channel = static_cast<uchar>(layer + 1);
-		fProgram[layer] = voice.program;
+	for (int index = 0; index < kAccompanimentChannel; index++) {
+		const bool layer = index < 6;
+		const int program = layer ? sound.voices[index].program : sound.bed2.program;
+		const int volume = layer ? sound.voices[index].volume : sound.bed2.volume;
+		const int reverb = layer ? sound.voices[index].reverbSend : sound.bed2.reverbSend;
+		const uchar channel = static_cast<uchar>(index + 1);
+		// (the voices that ring keep the instrument they began with; the new instrument is for the notes that follow)
+		fProgram[index] = program;
 		fSynth->ControlChange(channel, kBankSelect, 0);
-		fSynth->ProgramChange(channel, static_cast<uchar>(voice.program));
-		fSynth->ControlChange(channel, kVolume, static_cast<uchar>(voice.volume));
-		fSynth->ControlChange(channel, kReverbSend, static_cast<uchar>(voice.reverbSend));
+		fSynth->ProgramChange(channel, static_cast<uchar>(program));
 		fSynth->ControlChange(channel, kPan, 64);
+		fVolumeTo[index] = volume;
+		fReverbSendTo[index] = reverb;
+		if (!fThemeApplied) {
+			fVolume[index] = volume;
+			fReverbSend[index] = reverb;
+			fSynth->ControlChange(channel, kVolume, static_cast<uchar>(volume));
+			fSynth->ControlChange(channel, kReverbSend, static_cast<uchar>(reverb));
+		} else {
+			fVolumeFrom[index] = fVolume[index];
+			fReverbSendFrom[index] = fReverbSend[index];
+		}
 	}
+	if (fThemeApplied) {
+		fRampStart = system_time();
+		fRamping = true;
+	}
+	fThemeApplied = true;
 }
 
 
@@ -203,7 +227,7 @@ FlowSound::_Silence()
 	fHeld.clear();
 	if (fSynth == NULL)
 		return;
-	for (int channel = 1; channel <= 6; channel++)
+	for (int channel = 1; channel <= kAccompanimentChannel; channel++)
 		fSynth->ControlChange(static_cast<uchar>(channel), kAllNotesOff, 0);
 }
 
@@ -231,7 +255,7 @@ FlowSound::_Send(const Pending& event)
 	const int key = event.channel * 128 + event.note;
 	if (event.velocity > 0) {
 		// (the instrument is set again with every note: a note must never sound with another voice than the one of the theme)
-		if (event.channel >= 1 && event.channel <= 6) {
+		if (event.channel >= 1 && event.channel <= kAccompanimentChannel) {
 			fSynth->ControlChange(channel, kBankSelect, 0);
 			fSynth->ProgramChange(channel, static_cast<uchar>(fProgram[event.channel - 1]));
 		}
@@ -261,6 +285,26 @@ FlowSound::Tick()
 		fQueue.erase(fQueue.begin());
 		if (!fMuted)
 			_Send(event);
+	}
+	if (fRamping && fSynth != NULL) {
+		// 1.5 s, eased: what the channels were -> what the new theme wants
+		const float t = std::min(1.0f, static_cast<float>(now - fRampStart) / 1500000.0f);
+		const float eased = t * t * (3 - 2 * t);
+		for (int index = 0; index < kAccompanimentChannel; index++) {
+			const int volume = static_cast<int>(std::lround(fVolumeFrom[index] + (fVolumeTo[index] - fVolumeFrom[index]) * eased));
+			const int reverb = static_cast<int>(std::lround(fReverbSendFrom[index] + (fReverbSendTo[index] - fReverbSendFrom[index]) * eased));
+			const uchar channel = static_cast<uchar>(index + 1);
+			if (volume != fVolume[index]) {
+				fVolume[index] = volume;
+				fSynth->ControlChange(channel, kVolume, static_cast<uchar>(volume));
+			}
+			if (reverb != fReverbSend[index]) {
+				fReverbSend[index] = reverb;
+				fSynth->ControlChange(channel, kReverbSend, static_cast<uchar>(reverb));
+			}
+		}
+		if (t >= 1.0f)
+			fRamping = false;
 	}
 }
 
