@@ -73,7 +73,7 @@ public:
 					// a review: only what changed in the time frame, with what it is related to
 					const sen::graph::Graph part = sen::graph::InTimeFrame(collected->graph, collected->modified, fSince);
 					if (fSince > 0 && part.Nodes().empty() && fRendering)
-						fView->FilmFailed("No object was changed in this time frame: there is nothing to make a film of.");
+						fView->FilmFailed("No object was changed in this time frame: there is nothing to make a movie of.");
 					else
 						fView->SetGraph(part, collected->refs);
 					delete collected;
@@ -128,17 +128,17 @@ public:
 		}
 	}
 
-	/** a film that is being made is ended with Flow (its file is finished: left alone it would run on without anyone, and be unplayable until it is done), the dialog goes */
+	/** a movie that is being made is ended with Flow (its file is finished: left alone it would run on without anyone, and be unplayable until it is done), the dialog goes */
 	void EndFilm()
 	{
 		fView->Silence();		// (it stops at once: the rest is waiting)
 		if (fFilm == NULL)
 			return;
 		if (fFilm->Busy()) {
-			// the film program is finishing its file: a small dialog says so, with nothing else of Flow around it
+			// the movie program is finishing its file: a small dialog says so, with nothing else of Flow around it
 			if (!IsHidden())
 				Hide();
-			FlushWindow* flush = new FlushWindow("Saving the film", "Flushing the buffer to disk" B_UTF8_ELLIPSIS " the film is finished first.");
+			FlushWindow* flush = new FlushWindow("Saving the movie", "Flushing the buffer to disk" B_UTF8_ELLIPSIS " the movie is finished first.");
 			flush->Show();
 			fFilm->EndFilm();
 			if (flush->Lock())
@@ -189,17 +189,17 @@ private:
 	BMessageRunner*	fCursorRunner;
 	FilmWindow*	fFilm;
 	time_t		fSince;			///< the time frame of a review (0: everything)
-	bool		fRendering;		///< this program makes a film
+	bool		fRendering;		///< this program makes a movie
 };
 
 
 /** sen_flow: the application of SEN Flow, a slow flight through the graph of the objects. A separate program, so that the picture (and later the music) never burdens or endangers the server. */
 class FlowApp : public BApplication {
 public:
-	/** @p signature is the one of Flow, or the one of the program that makes a film (a copy of Flow that runs next to it: see FilmWindow) */
+	/** @p signature is the one of Flow, or the one of the program that makes a movie (a copy of Flow that runs next to it: see FilmWindow) */
 	FlowApp(const char* signature) : BApplication(signature), fWindow(NULL) {}
 
-	/** the reports of a film that is being made, and the like: they go to the window */
+	/** the reports of a movie that is being made, and the like: they go to the window */
 	virtual void MessageReceived(BMessage* message)
 	{
 		if (message->what == kFlowFilmProgress && fWindow != NULL)
@@ -217,7 +217,7 @@ public:
 
 	virtual bool QuitRequested()
 	{
-		// the window ends a film that is being made, in its own thread: waiting here would hold the lock of the application, and the small dialog that says what is being waited for could not be drawn
+		// the window ends a movie that is being made, in its own thread: waiting here would hold the lock of the application, and the small dialog that says what is being waited for could not be drawn
 		if (fWindow != NULL && BMessenger(fWindow).IsValid() && !fQuitAsked) {
 			fQuitAsked = true;
 			fWindow->PostMessage(B_QUIT_REQUESTED);
@@ -276,7 +276,7 @@ public:
 
 	virtual void ReadyToRun()
 	{
-		// One flight at a time: a second start brings the first to the front (the film program has a signature of its own and runs beside it)
+		// One flight at a time: a second start brings the first to the front (the movie program has a signature of its own and runs beside it)
 		if (strcmp(Signature(), kFlowSignature) == 0 && fOptions.render.empty()) {
 			BList teams;
 			be_roster->GetAppList(kFlowSignature, &teams);
@@ -290,7 +290,7 @@ public:
 			}
 		}
 		fWindow = new FlowWindow(fOptions);
-		// The film that the dialog asks for is made in a window that is never shown: it is only there to have the size of the picture (a window that is shown, or
+		// The movie that the dialog asks for is made in a window that is never shown: it is only there to have the size of the picture (a window that is shown, or
 		// minimised, comes to the front and hides the dialog, and every frame of it would be drawn on the screen as well).
 		if (fOptions.background)
 			fWindow->Run();
@@ -326,11 +326,11 @@ int
 main(int argc, char** argv)
 {
 	spdlog::set_level(spdlog::level::warn);
-	// (a film is made by a copy of Flow with a signature of its own: the one of Flow is a single launch, and the flight goes on in the first one)
-	bool film = false;
+	// (a movie is made by a copy of Flow with a signature of its own: the one of Flow is a single launch, and the flight goes on in the first one)
+	bool movie = false;
 	for (int i = 1; i < argc; i++)
-		film = film || strcmp(argv[i], "--render") == 0;
-	FlowApp app(film ? kFilmSignature : kFlowSignature);
+		movie = movie || strcmp(argv[i], "--render") == 0;
+	FlowApp app(movie ? kFilmSignature : kFlowSignature);
 	app.Run();
 	return 0;
 }

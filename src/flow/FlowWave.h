@@ -13,7 +13,7 @@ namespace flow {
 
 /**
  * A WAV file of 16 bit stereo samples, written as they are made (the header gets its sizes when the file is closed). The ffmpeg plugin of Haiku cannot write an audio
- * track (AAC and AC-3 do not open with the sample format that it hands to ffmpeg, FLAC and PCM fail after the first frames, see sento/docs/haiku-issues.md), so the music of a film is
+ * track (AAC and AC-3 do not open with the sample format that it hands to ffmpeg, FLAC and PCM fail after the first frames, see sento/docs/haiku-issues.md), so the music of a movie is
  * a file beside it. Plain C++.
  */
 class WaveWriter {

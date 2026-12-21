@@ -17,10 +17,10 @@ namespace sen {
 namespace flow {
 
 /**
- * The music of a video: the notes of the Composer are played by FluidLite into a buffer, not into the sound player, so that a film can be made faster than it plays.
+ * The music of a video: the notes of the Composer are played by FluidLite into a buffer, not into the sound player, so that a movie can be made faster than it plays.
  *
  * It does what FlowSound does with the MIDI Kit (the instrument of the theme set before every note, the volume and the reverb send of the channels going over to a new theme in
- * 1.5 s, the end of a note that was played again belongs to the newer one), and it keeps its own clock: Advance() is called once per frame of the film, as Tick() is once per frame of the
+ * 1.5 s, the end of a note that was played again belongs to the newer one), and it keeps its own clock: Advance() is called once per frame of the movie, as Tick() is once per frame of the
  * window, so the notes start at the same moments as they would sound in the window.
  */
 class OfflineSynth {

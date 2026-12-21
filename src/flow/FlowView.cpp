@@ -353,7 +353,7 @@ FlowView::_Frame()
 		fComposer.Compose(events, fSnapshot, fClock, &notes);
 		fNotes += static_cast<int>(notes.size());
 		if (fAudio)
-			fAudio->Play(notes);		// (the film: they are played by the synthesiser of the film, when the frame is written)
+			fAudio->Play(notes);		// (the movie: they are played by the synthesiser of the movie, when the frame is written)
 		else {
 			fSound.Play(notes);
 			fSound.Tick();
@@ -780,7 +780,7 @@ FlowView::_DrawHelp(BView* target)
 		{"Esc", "leave the full screen"},
 		{"S", "save a picture of the frame on the Desktop"},
 		{"R", "turn softly, and fly on towards another dense part of the graph"},
-		{"V", "make a film of a flight, with its music"},
+		{"V", "make a movie of a flight, with its music"},
 		{"Click", "open the node that glows under the pointer"},
 		{"Enter", "open the node that was clicked last, or the one in focus"},
 		{"H", "this help"},
@@ -833,7 +833,7 @@ void
 FlowView::_ShowThemes(float seconds)
 {
 	if (!fOptions.render.empty())
-		return;		// (the video has no line of themes: it would last as long as the machine takes, not as the film)
+		return;		// (the video has no line of themes: it would last as long as the machine takes, not as the movie)
 	fBarFrom = system_time();
 	fBarUntil = fBarFrom + static_cast<bigtime_t>(seconds * 1000000.0f);
 }
@@ -868,7 +868,7 @@ FlowView::Draw(BRect updateRect)
 		if (fHelp)
 			_DrawHelp(this);
 		if (!fOptions.render.empty() && fRenderStarted && fTrack != NULL) {
-			// how far the film is: a blue bar with the percentage along the bottom edge, drawn on the screen only (the film is made from its own bitmap, without it)
+			// how far the movie is: a blue bar with the percentage along the bottom edge, drawn on the screen only (the movie is made from its own bitmap, without it)
 			const int total = std::max(1, fOptions.renderSeconds * fOptions.renderFps);
 			const float done = std::min(1.0f, static_cast<float>(fRenderFrame) / total);
 			char text[16];
@@ -1025,16 +1025,20 @@ FlowView::_DrawProgressBar(BView* target, BRect bar, float fraction, const char*
 	target->PushState();
 	target->SetDrawingMode(B_OP_ALPHA);
 	target->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	// glass all through: the dark panel of the help, but lighter, the track a veil and the blue a tint, so that the flight shows through every part (nothing solid, no hard rim)
 	const BRect panel = bar.InsetByCopy(-12, -10);
-	target->SetHighColor(4, 12, 16, 195);
+	target->SetHighColor(4, 12, 16, 150);
 	target->FillRoundRect(panel, 10, 10);
-	target->SetHighColor(150, 190, 198, 90);
+	target->SetHighColor(150, 190, 198, 40);
 	target->StrokeRoundRect(panel, 10, 10);
-	target->SetHighColor(70, 110, 150, 110);
+	target->SetHighColor(200, 225, 255, 30);
 	target->FillRoundRect(bar, 4, 4);
-	target->SetHighColor(70, 150, 255, 235);
-	target->FillRoundRect(BRect(bar.left, bar.top, bar.left + std::max(8.0f, bar.Width() * std::min(1.0f, fraction)), bar.bottom), 4, 4);
-	target->SetHighColor(240, 246, 248, 245);
+	const BRect done(bar.left, bar.top, bar.left + std::max(8.0f, bar.Width() * std::min(1.0f, fraction)), bar.bottom);
+	target->SetHighColor(70, 150, 255, 105);
+	target->FillRoundRect(done, 4, 4);
+	target->SetHighColor(190, 225, 255, 70);
+	target->StrokeLine(BPoint(done.left + 3, done.top + 1), BPoint(done.right - 3, done.top + 1));
+	target->SetHighColor(240, 246, 248, 250);
 	font_height metrics;
 	target->GetFontHeight(&metrics);
 	BString label(text);
@@ -1044,7 +1048,7 @@ FlowView::_DrawProgressBar(BView* target, BRect bar, float fraction, const char*
 }
 
 
-/** where the bar of a film that is being made is: along the bottom, in the middle */
+/** where the bar of a movie that is being made is: along the bottom, in the middle */
 BRect
 FlowView::_FilmBar() const
 {
@@ -1116,7 +1120,7 @@ FlowView::MouseDown(BPoint where)
 	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
 		return;
 	if (fFilmFraction >= 0 && _FilmBar().InsetByCopy(-12, -10).Contains(where)) {
-		Window()->PostMessage(kFlowFilmStop);		// (the bar of the film is a button: it stops it)
+		Window()->PostMessage(kFlowFilmStop);		// (the bar of the movie is a button: it stops it)
 		return;
 	}
 	fMouse = where;
@@ -1227,7 +1231,7 @@ FlowView::_StartMovie()
 	}
 	fTrack->SetQuality(0.9f);
 
-	// the music goes into a WAV file beside the film (the ffmpeg plugin cannot write an audio track, see OfflineSynth): film.mkv -> film.wav
+	// the music goes into a WAV file beside the movie (the ffmpeg plugin cannot write an audio track, see OfflineSynth): movie.mkv -> movie.wav
 	if (fOptions.renderSound) {
 		std::unique_ptr<OfflineSynth> audio(new OfflineSynth());
 		const int rate = 44100;
@@ -1280,7 +1284,7 @@ void
 FlowView::_FilmReport(const char* state, const char* text)
 {
 	if (fOptions.parent >= 0) {
-		// (the program that asked for the film is gone: no one is waiting for it, and its file must be finished, so this ends as if it were stopped)
+		// (the program that asked for the movie is gone: no one is waiting for it, and its file must be finished, so this ends as if it were stopped)
 		team_info info;
 		if (get_team_info(fOptions.parent, &info) != B_OK) {
 			be_app->PostMessage(B_QUIT_REQUESTED);
@@ -1343,7 +1347,7 @@ FlowView::_RenderTick()
 			if (++fRenderTries < 100)
 				return;		// (the window is not of the size yet)
 			char text[160];
-			snprintf(text, sizeof(text), "The window for the film is %d" "\xc3\x97" "%d, not %d" "\xc3\x97" "%d (does the size fit on the screen?).", width, height, fOptions.renderWidth, fOptions.renderHeight);
+			snprintf(text, sizeof(text), "The window for the movie is %d" "\xc3\x97" "%d, not %d" "\xc3\x97" "%d (does the size fit on the screen?).", width, height, fOptions.renderWidth, fOptions.renderHeight);
 			_FilmFailed(text);
 			_FilmReport("failed", fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
@@ -1352,7 +1356,7 @@ FlowView::_RenderTick()
 		fRenderStarted = true;
 		if (!_StartMovie()) {
 			_FinishMovie();
-			_FilmReport("failed", fFilmError.empty() ? "The film could not be started." : fFilmError.c_str());
+			_FilmReport("failed", fFilmError.empty() ? "The movie could not be started." : fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
 			return;
 		}
@@ -1392,14 +1396,14 @@ FlowView::_RenderTick()
 	fRenderFrame++;
 	if (fRenderFrame % fOptions.renderFps == 0)
 		fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, fOptions.renderSeconds);
-	// (the dialog that asked for the film hears of it twice a second, not once for a second of film: that takes ten seconds on a slow machine)
+	// (the dialog that asked for the movie hears of it twice a second, not once for a second of movie: that takes ten seconds on a slow machine)
 	if (system_time() - fLastReport >= 500000) {
 		fLastReport = system_time();
 		_FilmReport("running");
-		// (the percentage is in the title of the window, which is not part of the picture of the film)
+		// (the percentage is in the title of the window, which is not part of the picture of the movie)
 		if (Window() != NULL) {
 			char title[64];
-			snprintf(title, sizeof(title), "SEN Flow %s film %d %%", "\xe2\x80\x93", 100 * fRenderFrame / std::max(1, fOptions.renderSeconds * fOptions.renderFps));
+			snprintf(title, sizeof(title), "SEN Flow %s movie %d %%", "\xe2\x80\x93", 100 * fRenderFrame / std::max(1, fOptions.renderSeconds * fOptions.renderFps));
 			Window()->SetTitle(title);
 		}
 	}

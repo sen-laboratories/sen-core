@@ -53,10 +53,10 @@ struct FlowOptions {
 	int			renderSeconds = 0;
 	int			renderWidth = 0, renderHeight = 0;
 	int			renderFps = 30;
-	team_id		parent = -1;		///< --parent <team>: the program that asked for this film; when it is gone the film is ended (and its file finished)
+	team_id		parent = -1;		///< --parent <team>: the program that asked for this movie; when it is gone the movie is ended (and its file finished)
 	time_t		since = 0;			///< --since <seconds since 1970>: only what changed from then on (and what it is related to) is flown through, 0 = everything (a review)
-	bool		background = false;	///< --background: the film is made in a window that is put away (the film program that the dialog Make a film starts)
-	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the film (--no-sound: the picture only)
+	bool		background = false;	///< --background: the movie is made in a window that is put away (the movie program that the dialog Make a movie starts)
+	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the movie (--no-sound: the picture only)
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
 	float		dumpEvery = 5;		///< seconds of the journey between two pictures
@@ -75,12 +75,12 @@ public:
 					FlowView(const FlowOptions& options);
 	virtual			~FlowView();
 
-	/** how far a film is that the dialog has asked for (0 .. 1; less than 0: none): drawn as a blue bar over the flight, a click on it stops the film */
+	/** how far a movie is that the dialog has asked for (0 .. 1; less than 0: none): drawn as a blue bar over the flight, a click on it stops the movie */
 	void			SetFilmProgress(float fraction, const char* text);
 	/** the sound is stopped at once (the program is quitting) */
 	void			Silence() { fSound.SetMuted(true); }
 
-	/** the theme that plays now, and the seed of the journey (what a film is offered as its beginning) */
+	/** the theme that plays now, and the seed of the journey (what a movie is offered as its beginning) */
 	int				ThemeIndex() const { return fScene ? fScene->ThemeIndex() : fOptions.theme; }
 	uint32_t		Seed() const { return fSeedUsed; }
 
@@ -131,10 +131,10 @@ private:
 	void			_FinishMovie();
 	void			_FilmFailed(const std::string& text);
 public:
-	/** a film that cannot be made (nothing to fly through): it is told to the dialog, and the program ends */
+	/** a movie that cannot be made (nothing to fly through): it is told to the dialog, and the program ends */
 	void			FilmFailed(const std::string& text);
 private:
-	/** tells the Flow that asked for the film how far it is (state: running, done or failed) */
+	/** tells the Flow that asked for the movie how far it is (state: running, done or failed) */
 	void			_FilmReport(const char* state, const char* text = NULL);
 	void			_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height);
 	std::string		_TypeName(const std::string& type);
@@ -147,7 +147,7 @@ private:
 	Composer		fComposer;
 	FlowSound		fSound;
 	std::unique_ptr<OfflineSynth>	fAudio;		///< the music of a video (--render)
-	std::unique_ptr<WaveWriter>	fWave;		///< the music of the film, a file beside it
+	std::unique_ptr<WaveWriter>	fWave;		///< the music of the movie, a file beside it
 	long long		fAudioFrames;		///< sample frames written so far
 	bool			fStatusShown;
 	std::map<int, float>	fLabelAlpha;	///< how visible the label of a node is: it fades in and out, it never jumps
@@ -167,10 +167,10 @@ private:
 	int				fRenderFrame;
 	int				fRenderTries;
 	bool			fRenderStarted;
-	std::string		fFilmError;		///< why the film failed, for the report
+	std::string		fFilmError;		///< why the movie failed, for the report
 	uint32_t		fSeedUsed = 0;
 	bigtime_t		fLastReport = 0;
-	float			fFilmFraction = -1;	///< the film that is being made: how far it is, less than 0 none
+	float			fFilmFraction = -1;	///< the movie that is being made: how far it is, less than 0 none
 	std::string		fFilmText;
 	float			fFixedStep;			///< seconds that a frame advances the flight, 0 = by the clock
 	bool			fHelp;				///< the list of the keys is shown (key H)

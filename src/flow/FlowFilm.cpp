@@ -59,7 +59,7 @@ struct Choice {
 
 const Choice kLengths[] = {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}, {"5 minutes", 300}, {"10 minutes", 600}};
 const Choice kRates[] = {{"24 frames a second", 24}, {"25 frames a second", 25}, {"30 frames a second", 30}};
-// (the size is the size of a window of the film program: only what fits on the screen is offered)
+// (the size is the size of a window of the movie program: only what fits on the screen is offered)
 const struct {
 	const char*	label;
 	int			width, height;
@@ -96,7 +96,7 @@ MarkedIndex(const BMenuField* field)
 
 FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	:
-	BWindow(BRect(120, 100, 560, 420), "Make a film", B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
+	BWindow(BRect(120, 100, 560, 420), "Make a movie", B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
 	fPanel(NULL),
 	fCheck(NULL),
 	fFlight(flight),
@@ -159,7 +159,7 @@ FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	fFormatField = MakeField("format", "Format:", formats);
 	fFrame = new sen::graph::TimeFrameSlider("frame", "Time frame", NULL);
 	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
-	fMusic = new BCheckBox("music", "With the music of the theme (a WAV file beside the film)", NULL);
+	fMusic = new BCheckBox("music", "With the music of the theme (a WAV file beside the movie)", NULL);
 	fMusic->SetValue(B_CONTROL_ON);
 
 	BPath home;
@@ -170,10 +170,10 @@ FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	fChoose = new BButton("choose", "Choose" B_UTF8_ELLIPSIS, new BMessage(kChoose));
 	fBar = new BStatusBar("progress", NULL);
 	fBar->SetMaxValue(100);
-	fStatus = new BStringView("status", "A second Flow makes the film while this one flies on.");
+	fStatus = new BStringView("status", "A second Flow makes the movie while this one flies on.");
 	fStatus->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
 	fClose = new BButton("close", "Close", new BMessage(B_QUIT_REQUESTED));
-	fStart = new BButton("start", "Make film", new BMessage(kStart));
+	fStart = new BButton("start", "Make movie", new BMessage(kStart));
 	fStart->MakeDefault(true);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
@@ -316,7 +316,7 @@ FilmWindow::EndFilm()
 bool
 FilmWindow::QuitRequested()
 {
-	// (the dialog is only put away: the film that is being made goes on, and the dialog shows how far it is when it comes back)
+	// (the dialog is only put away: the movie that is being made goes on, and the dialog shows how far it is when it comes back)
 	if (!IsHidden())
 		Hide();
 	return false;
@@ -366,13 +366,13 @@ FilmWindow::_Update()
 	fMusic->SetEnabled(!busy);
 	fFile->SetEnabled(!busy);
 	fChoose->SetEnabled(!busy);
-	fStart->SetLabel(busy ? "Stop" : "Make film");
+	fStart->SetLabel(busy ? "Stop" : "Make movie");
 	fStart->SetMessage(new BMessage(busy ? kStop : kStart));
 	fStart->SetEnabled(!busy || fStopped == 0);
 }
 
 
-/** Flow is started again with the arguments that make a film: its own file, as a program of its own (not through the roster, which would only bring this Flow to the front) */
+/** Flow is started again with the arguments that make a movie: its own file, as a program of its own (not through the roster, which would only bring this Flow to the front) */
 bool
 FilmWindow::_Launch(const std::string& path)
 {
@@ -397,7 +397,7 @@ FilmWindow::_Launch(const std::string& path)
 	}
 	char parentText[16];
 	snprintf(parentText, sizeof(parentText), "%d", static_cast<int>(be_app->Team()));
-	arguments.push_back("--parent");		// (the program that makes the film ends it, and finishes the file, when this one is gone)
+	arguments.push_back("--parent");		// (the program that makes the movie ends it, and finishes the file, when this one is gone)
 	arguments.push_back(parentText);
 	char sinceText[24];
 	const time_t since = fFrame->Since();
@@ -452,7 +452,7 @@ FilmWindow::_Start()
 			return;
 	}
 	if (!_Launch(path)) {
-		fStatus->SetText("The film could not be started.");
+		fStatus->SetText("The movie could not be started.");
 		return;
 	}
 	fStopped = 0;
@@ -465,8 +465,8 @@ FilmWindow::_Start()
 	delete fCheck;
 	fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
 	_Update();
-	// the dialog is put away: how far the film is shows as a bar over the flight (a click on it stops the film), and the dialog comes back when the film is made
-	_Overlay(0.0f, "Starting the film");
+	// the dialog is put away: how far the movie is shows as a bar over the flight (a click on it stops the movie), and the dialog comes back when the movie is made
+	_Overlay(0.0f, "Rendering movie" B_UTF8_ELLIPSIS);
 	Hide();
 }
 
@@ -487,7 +487,7 @@ FilmWindow::_Stop()
 void
 FilmWindow::_Finished(const char* text, bool ok)
 {
-	SetTitle("Make a film");
+	SetTitle("Make a movie");
 	fTeam = -1;
 	fStopped = 0;
 	delete fCheck;
@@ -559,23 +559,23 @@ FilmWindow::MessageReceived(BMessage* message)
 				snprintf(percent, sizeof(percent), "%d %%", static_cast<int>(100.0f * frames / of));
 				fBar->SetTo(100.0f * frames / of, NULL, percent);
 				BString text;
-				text << "Making the film: " << frames / fps << " of " << of / fps << " seconds (" << static_cast<int>(100.0f * frames / of) << " %)";
+				text << "Rendering movie" B_UTF8_ELLIPSIS " " << frames / fps << " of " << of / fps << " seconds (" << static_cast<int>(100.0f * frames / of) << " %)";
 				BString title;
-				title << "Make a film " B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %";
+				title << "Make a movie " B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %";
 				SetTitle(title.String());
 				fStatus->SetText(text.String());
 				BString overlay;
-				overlay << "Making the film " << static_cast<int>(100.0f * frames / of) << " %  (" << frames / fps << " of " << of / fps << " seconds)";
+				overlay << "Rendering movie" B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %  (" << frames / fps << " of " << of / fps << " seconds)";
 				fLastFraction = static_cast<float>(frames) / of;
 				if (fStopped == 0)
 					_Overlay(fLastFraction, overlay.String());
 			} else if (state == "done") {
 				fFinishedByReport = true;
 				fBar->SetTo(100, NULL, "100 %");
-				_Finished("The film is made.", true);
+				_Finished("The movie is made.", true);
 			} else if (state == "failed") {
 				fFinishedByReport = true;
-				_Finished(message->GetString("text", "The film could not be made."), false);
+				_Finished(message->GetString("text", "The movie could not be made."), false);
 			}
 			break;
 		}
@@ -585,8 +585,8 @@ FilmWindow::MessageReceived(BMessage* message)
 				break;
 			team_info info;
 			if (get_team_info(fTeam, &info) != B_OK) {
-				// (it is gone without a word: it was stopped, or it could not start: a second film program that runs, a crash)
-				_Finished(fStopped != 0 ? "Stopped. What was made so far is kept." : "The film program ended without a report.", fStopped != 0);
+				// (it is gone without a word: it was stopped, or it could not start: a second movie program that runs, a crash)
+				_Finished(fStopped != 0 ? "Stopped. What was made so far is kept." : "The movie program ended without a report.", fStopped != 0);
 			} else if (fStopped != 0 && system_time() - fStopped > 10000000) {
 				kill_team(fTeam);		// (the program that was started here, and does not answer)
 			}

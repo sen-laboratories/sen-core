@@ -17,7 +17,6 @@ const int kLydian[] = {0, 2, 4, 6, 7, 9, 11};
 const int kDorian[] = {0, 2, 3, 5, 7, 9, 10};
 const int kMixolydian[] = {0, 2, 4, 5, 7, 9, 10};		// the sunny scale of the groove
 const int kRyukyu[] = {0, 4, 5, 7, 11};		// the bright pentatonic scale of the Okinawan islands: a major third and a leading note, light and curious
-const int kAeolian[] = {0, 2, 3, 5, 7, 8, 10};		// the natural minor of the Epic theme: brooding and wide
 
 /** the keys that a Context may have: a chain of fifths (B flat, F, C, G, D), so that the change from one to the next shares nearly all notes */
 const int kRoots[] = {10, 5, 0, 7, 2};
@@ -84,17 +83,19 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
 		/* Muted Guitar: the chops on the offbeats */ {28, Accompaniment::kWithBed, 55, 67, 54, 0.3f, 82, 35, 0.0f}, 108.0f,
 		/* the Piano, soft, that frames the groove: a chord on the first beat of a round, an answer on the third, a pickup before a fill */ {true, 0, 52, 84, 50, 0.0f, 0.0f, 0.0f, 92, 55, false}},
-	// Epic (prog rock): keyboards and synths in a mid-sized hall: a round synth bass that drives, Hammond-style rock organ, a clean guitar that sustains, a polysynth, an electric piano and a square
-	// lead for the nodes; a Timpani pulse and a lead synth that sings little solos between the notes (slides, a late vibrato, a swelling tone); the loudness rises and falls in a wave of about a minute
-	{"Epic", kAeolian, 7, kReverbBallroom, 1.1f, 1.0f, {
-		/* Context  Synth Bass 1      */ {38, 36, 47, 70, 5.0f, 4.0f, 90, 45},
-		/* Topic    Rock Organ        */ {18, 48, 65, 58, 3.6f, 3.0f, 84, 60},
-		/* Concept  Clean Guitar      */ {27, 55, 76, 56, 3.4f, 2.4f, 74, 70},
-		/* Label    Polysynth         */ {90, 72, 88, 52, 2.2f, 1.6f, 80, 70},
-		/* Tag      Electric Piano 2  */ {5, 79, 96, 54, 1.4f, 1.2f, 84, 60},
-		/* Node     Square Lead       */ {80, 55, 79, 50, 3.0f, 0.9f, 74, 70}},
-		/* Timpani: a stroke for every Context, and a slow pulse */ {47, Accompaniment::kBeat, 36, 47, 62, 3.0f, 100, 60, 2.8f}, 0.0f,
-		/* the Saw Lead: a singing solo, slides and a late vibrato */ {true, 81, 64, 88, 78, 0.8f, 3.0f, 9.0f, 96, 65}, 0.32f},
+	// Epic (prog rock), after the specification: a widescreen soundscape of warm keyboards and a resonant acoustic guitar, with nothing brittle in it (no electric guitar: its patches are harsh in a SoundFont):
+	// a singing fretless bass under a slowly breathing Soundtrack pad (a stroke of the pad every four seconds is the pulse that all the voices start on), Hammond-style Rock Organ swells, Mellotron-like
+	// Synth Strings, a breathy Pan Flute, shimmering Brightness for the tags and a steel guitar for the nodes, in the Dorian mode; a big hall; the loudness rises and falls in a slow wave (swell)
+	{"Epic", kDorian, 7, kReverbCavern, 1.1f, 1.0f, {
+		/* Context  Fretless Bass      */ {35, 36, 47, 60, 5.0f, 4.0f, 90, 70},
+		/* Topic    Rock Organ         */ {18, 48, 65, 46, 4.0f, 3.0f, 80, 60},
+		/* Concept  Synth Strings 2    */ {51, 55, 76, 46, 4.5f, 2.4f, 82, 105},
+		/* Label    Pan Flute          */ {75, 72, 88, 54, 2.2f, 1.6f, 80, 85},
+		/* Tag      FX Brightness      */ {100, 79, 96, 44, 1.6f, 1.2f, 76, 105},
+		/* Node     Steel Guitar       */ {25, 52, 76, 58, 2.4f, 0.55f, 92, 70}},
+		/* FX Soundtrack: a long swell for every Context and then one every four seconds (the pulse) */ {97, Accompaniment::kBeat, 48, 67, 44, 6.0f, 84, 105, 4.0f}, 0.0f,
+		/* (no voice of its own that plays between the notes) */ {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}, 0.2f,
+		/* every voice starts on a quarter of that pulse: one rhythm */ 4},
 };
 
 float

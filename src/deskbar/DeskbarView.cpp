@@ -985,7 +985,7 @@ DeskbarView::_BuildMenu()
 	// (the other way to look at the same graph: flying through it)
 	entry_ref flow;
 	if (be_roster->FindApp(kFlowSignature, &flow) == B_OK)
-		menu->AddItem(new BMenuItem((BString("SEN Flow") << ellipsis).String(), new BMessage(kOpenFlow)));
+		menu->AddItem(new BMenuItem((BString("Flow") << ellipsis).String(), new BMessage(kOpenFlow)));
 	menu->AddSeparatorItem();
 
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));

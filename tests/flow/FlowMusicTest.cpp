@@ -113,16 +113,21 @@ main()
 	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 108.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
-	// Epic (prog rock): the natural minor, a hall of its own (not the Cathedral's cavern), keyboards and synths (bass, rock organ, overdriven guitar, polysynth, electric piano, square lead),
-	// a timpani pulse, a saw lead that sings between the notes, and a wave of intensity; no brass; it is not as slow as the Cathedral
+	// Epic (prog rock), after the specification: Dorian, the big hall (the cavern, with the high sends of the atmospheric voices and moderate ones for the plucked bass and guitar), fretless bass,
+	// rock organ, Mellotron-like synth strings, pan flute, brightness and a STEEL guitar (no electric one: harsh in a SoundFont), a Soundtrack pad whose strokes are the pulse, no improvising voice, a wave of intensity
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
-		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[6] == 10 && epic.reverb == kReverbBallroom);
-		CHECK(epic.voices[0].program == 38 && epic.voices[1].program == 18 && epic.voices[2].program == 27 && epic.voices[3].program == 90 && epic.voices[4].program == 5 && epic.voices[5].program == 80);
-		CHECK(epic.bed2.program == 47 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f);
-		CHECK(epic.improv.active && epic.improv.phrases && epic.improv.program == 81 && epic.swell > 0.2f && epic.swell < 0.5f);
+		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[5] == 9 && epic.scale[6] == 10 && epic.reverb == kReverbCavern);
+		CHECK(epic.voices[0].program == 35 && epic.voices[1].program == 18 && epic.voices[2].program == 51 && epic.voices[3].program == 75 && epic.voices[4].program == 100 && epic.voices[5].program == 25);
+		CHECK(epic.bed2.program == 97 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f && epic.beatSnap > 0 && !epic.improv.active);
+		CHECK(epic.voices[1].velocity >= 38 && epic.voices[1].velocity <= 52 && epic.voices[2].velocity >= 38 && epic.voices[2].velocity <= 52);
+		CHECK(epic.voices[5].velocity >= 52 && epic.voices[5].velocity <= 68 && epic.voices[5].reverbSend >= 65 && epic.voices[5].reverbSend <= 75 && epic.voices[0].reverbSend >= 65 && epic.voices[0].reverbSend <= 75);
+		CHECK(epic.voices[2].reverbSend >= 95 && epic.bed2.reverbSend >= 95 && epic.voices[4].reverbSend >= 95);
+		CHECK(epic.voices[1].duration * epic.durationScale >= 3.0f && epic.voices[2].duration * epic.durationScale >= 3.0f && epic.voices[2].duration * epic.durationScale <= 5.0f);
+		CHECK(epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale >= 0.4f - 1e-4f && epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale <= 0.55f + 1e-4f);
+		CHECK(epic.swell > 0.1f && epic.swell < 0.5f);
 		CHECK(epic.cooldownScale < SoundThemeAt(1).cooldownScale);
-		CHECK(epic.reverb != SoundThemeAt(1).reverb);
+		CHECK(epic.reverb == SoundThemeAt(1).reverb);
 		for (int t = 0; t < kThemeCount; t++)
 			CHECK((t == 6) == (SoundThemeAt(t).swell > 0.0f));
 	}
@@ -265,12 +270,13 @@ main()
 		if (theme.bpm == 0) {
 			const std::vector<double>& bed = starts[1];
 			const double period = std::max(theme.voices[0].cooldown, 1.0f);
+			const double slack = theme.beatSnap > 0 ? theme.bed2.beat / theme.beatSnap + 0.1 : 0.1;		// (a note that waits for the next part of the stroke)
 			double widest = 0;
 			for (size_t i = 1; i < bed.size(); i++)
 				widest = std::max(widest, bed[i] - bed[i - 1]);
 			CHECK(bed.size() >= static_cast<size_t>(200 / period));
-			CHECK(widest <= period + (theme.beatSnap > 0 ? 0.7 : 0.1));
-			CHECK(bed.back() >= 240 - period - (theme.beatSnap > 0 ? 0.7 : 0.1));
+			CHECK(widest <= period + slack);
+			CHECK(bed.back() >= 240 - period - slack);
 		}
 		CHECK(keyChanges >= 1);
 		// the second voice: none, a stroke for every Context that is entered (at most once in a while), or a pad with every note of the bed
@@ -539,11 +545,11 @@ main()
 		CHECK(newKey);
 	}
 
-	// the Asian theme: every voice (the nodes, the bed, the flute) starts on a quarter of a stroke of the Taiko, so that it is all in one rhythm
-	{
+	// the themes with a stroke to count by (Asian: the Taiko, Epic: the pad): every voice (the nodes, the bed, the flute) starts on a quarter of a stroke, so that it is all in one rhythm
+	for (int snapTheme : {3, 6}) {
 		Scene scene(&snapshot, 5);
 		Composer composer;
-		composer.SetTheme(3);
+		composer.SetTheme(snapTheme);
 		std::vector<double> strokes, starts;
 		double now = 0;
 		for (int frame = 0; frame < 30 * 180; frame++) {
@@ -555,7 +561,7 @@ main()
 			for (const NoteEvent& note : notes)
 				(note.channel == kAccompanimentChannel ? strokes : starts).push_back(now + note.delay);
 		}
-		const double grid = SoundThemeAt(3).bed2.beat / SoundThemeAt(3).beatSnap;
+		const double grid = SoundThemeAt(snapTheme).bed2.beat / SoundThemeAt(snapTheme).beatSnap;
 		CHECK(strokes.size() > 50 && starts.size() > 150);
 		int off = 0;
 		for (double t : starts) {
@@ -564,9 +570,9 @@ main()
 				off++;
 		}
 		CHECK(off == 0);
-		for (int t = 0; t < kThemeCount; t++)
-			CHECK((t == 3) == (SoundThemeAt(t).beatSnap > 0));
 	}
+	for (int t = 0; t < kThemeCount; t++)
+		CHECK((t == 3 || t == 6) == (SoundThemeAt(t).beatSnap > 0));
 
 	// there is always a Context: the bass begins with the very first frame, before any event, in every theme, and a Context that is entered then changes the key
 	for (int theme = 0; theme < kThemeCount; theme++) {

@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
  */
 
-/** Tests of the WAV writer of the film music (src/flow/FlowWave.h). Plain C++, no Haiku API. */
+/** Tests of the WAV writer of the movie music (src/flow/FlowWave.h). Plain C++, no Haiku API. */
 
 #include <stdio.h>
 #include <stdlib.h>

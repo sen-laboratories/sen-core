@@ -25,29 +25,29 @@ class TimeFrameSlider;
 }
 namespace flow {
 
-/** to the application of a film that is being made, from the program that makes it: how far it is (`state` running, done or failed; `done` and `total` in seconds; `text` for a failure) */
+/** to the application of a movie that is being made, from the program that makes it: how far it is (`state` running, done or failed; `done` and `total` in seconds; `text` for a failure) */
 static const uint32 kFlowFilmProgress = 'FLfp';
 
-/** to the window: show the dialog that makes a film (key V) */
+/** to the window: show the dialog that makes a movie (key V) */
 static const uint32 kFlowFilmDialog = 'FLfd';
 
-/** to the window of the flight: how far the film is (`fraction` 0 .. 1, less than 0 when none is being made, `text`): it is drawn over the flight, as a blue bar */
+/** to the window of the flight: how far the movie is (`fraction` 0 .. 1, less than 0 when none is being made, `text`): it is drawn over the flight, as a blue bar */
 static const uint32 kFlowFilmOverlay = 'FLfo';
 
-/** to the window of the flight, from the bar: stop the film */
+/** to the window of the flight, from the bar: stop the movie */
 static const uint32 kFlowFilmStop = 'FLst';
 
-/** the signature of the program that makes a film: a copy of Flow that runs next to it, so that the flight can go on while the film is made (one film at a time: a second program with this signature does not start) */
+/** the signature of the program that makes a movie: a copy of Flow that runs next to it, so that the flight can go on while the movie is made (one movie at a time: a second program with this signature does not start) */
 extern const char* const kFilmSignature;
 
-/** the signature of Flow itself, where a film reports to */
+/** the signature of Flow itself, where a movie reports to */
 inline constexpr const char* kFlowSignature = "application/x-vnd.sen-labs.sen-flow";
 
 /**
- * The dialog "Make a film": the theme, the length, the size, the frame rate, the format, the music and the file. A film is made by a second Flow (`sen_flow --render ...`, which
+ * The dialog "Make a movie": the theme, the length, the size, the frame rate, the format, the music and the file. A movie is made by a second Flow (`sen_flow --render ...`, which
  * flies as fast as the machine can and writes the frames), started from here; it reports how far it is, and Stop ends it.
  */
-/** A small borderless window with a bar that moves back and forth, the same dark glass as the help of Flow: it is shown while Flow waits for a film to be finished and written to disk, when it quits. */
+/** A small borderless window with a bar that moves back and forth, the same dark glass as the help of Flow: it is shown while Flow waits for a movie to be finished and written to disk, when it quits. */
 class FlushWindow : public BWindow {
 public:
 					FlushWindow(const char* title, const char* text);
@@ -62,11 +62,11 @@ public:
 	virtual bool	QuitRequested();
 	virtual void	MessageReceived(BMessage* message);
 
-	/** the theme and the journey that the flight shows now, offered for the next film (not while one is being made) */
+	/** the theme and the journey that the flight shows now, offered for the next movie (not while one is being made) */
 	void			Offer(int theme, uint32_t seed);
-	/** a film is being made */
+	/** a movie is being made */
 	bool			Busy() const { return fTeam >= 0; }
-	/** a film that is being made is ended and its file is finished (the program is asked to quit and waited for, up to 15 s, then it is killed): when Flow itself quits */
+	/** a movie that is being made is ended and its file is finished (the program is asked to quit and waited for, up to 15 s, then it is killed): when Flow itself quits */
 	void			EndFilm();
 
 private:
