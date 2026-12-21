@@ -384,7 +384,7 @@ FlowView::_Frame()
 		}
 	}
 	fNodes = nodes;
-	const int hovered = fMouseIn && fMessage.empty() ? _NodeAt(fMouse) : -1;
+	const int hovered = fMouseIn && fMessage.empty() && !(fFilmFraction >= 0 && _FilmBar().Contains(fMouse)) ? _NodeAt(fMouse) : -1;
 	if (hovered != fHovered) {
 		fHovered = hovered;
 		fHoverGlow = 0;
@@ -780,8 +780,8 @@ FlowView::_DrawHelp(BView* target)
 		{"Esc", "leave the full screen"},
 		{"S", "save a picture of the frame on the Desktop"},
 		{"V", "make a film of a flight, with its music"},
-		{"Click", "select a node (it lights up); a double click or Enter opens it"},
-		{"Enter", "open the selected node, or the one in focus"},
+		{"Click", "open the node that glows under the pointer"},
+		{"Enter", "open the node that was clicked last, or the one in focus"},
 		{"H", "this help"},
 	};
 	const int count = sizeof(kLines) / sizeof(kLines[0]);
@@ -866,6 +866,16 @@ FlowView::Draw(BRect updateRect)
 		_DrawText(this);
 		if (fHelp)
 			_DrawHelp(this);
+		if (!fOptions.render.empty() && fRenderStarted && fTrack != NULL) {
+			// how far the film is: a blue bar with the percentage along the bottom edge, drawn on the screen only (the film is made from its own bitmap, without it)
+			const int total = std::max(1, fOptions.renderSeconds * fOptions.renderFps);
+			const float done = std::min(1.0f, static_cast<float>(fRenderFrame) / total);
+			char text[16];
+			snprintf(text, sizeof(text), "%d %%", static_cast<int>(100 * done));
+			_DrawProgressBar(this, BRect(Bounds().left + 23, Bounds().bottom - 34, Bounds().right - 23, Bounds().bottom - 18), done, text);
+		}
+		if (fFilmFraction >= 0)
+			_DrawProgressBar(this, _FilmBar(), fFilmFraction, fFilmText.c_str());
 		return;
 	}
 	// (nothing to fly through yet)
@@ -1002,6 +1012,52 @@ FlowView::_OpenItem(int item)
 }
 
 
+/** a blue bar with a text in it, over whatever is drawn (a dark rim so that it shows on the bright and on the dark) */
+void
+FlowView::_DrawProgressBar(BView* target, BRect bar, float fraction, const char* text)
+{
+	target->PushState();
+	target->SetHighColor(0, 0, 0, 150);
+	target->SetDrawingMode(B_OP_ALPHA);
+	target->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	target->FillRoundRect(bar.InsetByCopy(-3, -3), 6, 6);
+	target->SetHighColor(40, 70, 110);
+	target->FillRoundRect(bar, 4, 4);
+	target->SetHighColor(70, 150, 255);
+	target->FillRoundRect(BRect(bar.left, bar.top, bar.left + std::max(8.0f, bar.Width() * std::min(1.0f, fraction)), bar.bottom), 4, 4);
+	target->SetDrawingMode(B_OP_COPY);
+	target->SetHighColor(255, 255, 255);
+	font_height metrics;
+	target->GetFontHeight(&metrics);
+	BString label(text);
+	target->TruncateString(&label, B_TRUNCATE_END, bar.Width() - 12);
+	target->DrawString(label.String(), BPoint((bar.left + bar.right - target->StringWidth(label.String())) / 2, bar.top + (bar.Height() + metrics.ascent - metrics.descent) / 2));
+	target->PopState();
+}
+
+
+/** where the bar of a film that is being made is: along the bottom, in the middle */
+BRect
+FlowView::_FilmBar() const
+{
+	const BRect all = Bounds();
+	const float width = std::min(520.0f, all.Width() - 40);
+	const float middle = (all.left + all.right) / 2;
+	return BRect(middle - width / 2, all.bottom - 40, middle + width / 2, all.bottom - 20);
+}
+
+
+void
+FlowView::SetFilmProgress(float fraction, const char* text)
+{
+	const bool was = fFilmFraction >= 0;
+	fFilmFraction = fraction;
+	fFilmText = text != NULL ? text : "";
+	if (was || fraction >= 0)
+		Invalidate(_FilmBar().InsetByCopy(-6, -6));
+}
+
+
 int
 FlowView::_NodeAt(BPoint where) const
 {
@@ -1051,6 +1107,10 @@ FlowView::MouseDown(BPoint where)
 	}
 	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
 		return;
+	if (fFilmFraction >= 0 && _FilmBar().InsetByCopy(-6, -6).Contains(where)) {
+		Window()->PostMessage(kFlowFilmStop);		// (the bar of the film is a button: it stops it)
+		return;
+	}
 	fMouse = where;
 	fMouseIn = true;
 	const int item = _NodeAt(where);
@@ -1058,13 +1118,10 @@ FlowView::MouseDown(BPoint where)
 		fSelected = -1;
 		return;
 	}
-	if (clicks >= 2) {
-		fSelected = item;
-		_OpenItem(item);
-		return;
-	}
+	// a click opens the node (a double click is the same click twice: it opens nothing more); the node stays lit, as an answer
 	fSelected = item;
-	_Hint("Enter or a double click opens it", 2.5f);
+	if (clicks < 2)
+		_OpenItem(item);
 }
 
 
@@ -1203,12 +1260,22 @@ FlowView::_FilmFailed(const std::string& text)
 
 
 void
+FlowView::FilmFailed(const std::string& text)
+{
+	_FilmFailed(text);
+	_FilmReport("failed", text.c_str());
+	be_app->PostMessage(B_QUIT_REQUESTED);
+}
+
+
+void
 FlowView::_FilmReport(const char* state, const char* text)
 {
 	BMessage report(kFlowFilmProgress);
 	report.AddString("state", state);
-	report.AddInt32("done", fRenderFrame / std::max(1, fOptions.renderFps));
-	report.AddInt32("total", fOptions.renderSeconds);
+	report.AddInt32("frames", fRenderFrame);
+	report.AddInt32("of", fOptions.renderSeconds * std::max(1, fOptions.renderFps));
+	report.AddInt32("fps", std::max(1, fOptions.renderFps));
 	report.AddString("path", fOptions.render.c_str());
 	if (text != NULL)
 		report.AddString("text", text);
@@ -1307,11 +1374,21 @@ FlowView::_RenderTick()
 		}
 	}
 	fRenderFrame++;
-	if (fRenderFrame % fOptions.renderFps == 0) {
+	if (fRenderFrame % fOptions.renderFps == 0)
 		fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, fOptions.renderSeconds);
+	// (the dialog that asked for the film hears of it twice a second, not once for a second of film: that takes ten seconds on a slow machine)
+	if (system_time() - fLastReport >= 500000) {
+		fLastReport = system_time();
 		_FilmReport("running");
-		Invalidate();		// (a look at what is being made)
+		// (the percentage is in the title of the window, which is not part of the picture of the film)
+		if (Window() != NULL) {
+			char title[64];
+			snprintf(title, sizeof(title), "SEN Flow %s film %d %%", "\xe2\x80\x93", 100 * fRenderFrame / std::max(1, fOptions.renderSeconds * fOptions.renderFps));
+			Window()->SetTitle(title);
+		}
 	}
+	if (!fOptions.background && fRenderFrame % std::max(1, fOptions.renderFps / 2) == 0)
+		Invalidate();		// (a look at what is being made, with the bar of how far it is)
 	if (fRenderFrame >= fOptions.renderSeconds * fOptions.renderFps) {
 		if (fAudio)
 			fprintf(stderr, "flow: loudest sample %.2f\n", fAudio->Peak());

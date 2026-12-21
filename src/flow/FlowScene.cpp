@@ -375,7 +375,7 @@ Scene::_Focus(float depth, float x, float y) const
 	const float band = 0.5f * (1 + std::cos(kPi * into));
 	// (how far from the middle of the picture, in half heights: the same wherever the screen ends)
 	const float radial = 2 * kFocal * std::hypot(x, y) / std::max(depth, 0.05f);
-	return band * (1 - SmoothStep(0.5f, 1.25f, radial));
+	return band * (1 - SmoothStep(0.42f, 1.05f, radial));
 }
 
 

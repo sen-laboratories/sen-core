@@ -110,7 +110,7 @@ main()
 	for (int v = 0; v < 6; v++)
 		CHECK(SoundThemeAt(3).voices[v].velocity <= 70);
 	// Warm Groove: a tempo of its own (98), the sunny Mixolydian scale, no brass, the bass is the Electric Bass (Finger)
-	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 98.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
+	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 108.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
 	// Epic: the natural minor, the deepest reverb, a single timpani stroke when a Context is entered (soft), slow voices (the sound of the choir, the strings and the tremolo are long)
@@ -203,7 +203,7 @@ main()
 							improvBad++;
 					}
 					if (!theme.improv.active || note.note < theme.improv.low || note.note > theme.improv.high || !InScale(note.note, composer.Root(), theme)
-						|| note.velocity < 1 || note.velocity > theme.improv.velocity * 1.2 + 1 || note.delay < 0 || note.duration <= 0.3f)
+						|| note.velocity < 1 || note.velocity > theme.improv.velocity * 1.2 + 1 || note.delay < 0 || note.duration <= 0.2f)
 						improvBad++;
 					continue;
 				}
@@ -281,9 +281,11 @@ main()
 			CHECK(improvised == 0);
 		else
 			CHECK(improvised >= 30 && improvised <= 400);
-		if (theme.bed2.mode == Accompaniment::kWithBed)
+		if (theme.bed2.mode == Accompaniment::kWithBed && theme.bpm > 0)
+			CHECK(accompanied > 100 && accompanied < 1500);		// (the chops of the muted guitar on the offbeats)
+		if (theme.bed2.mode == Accompaniment::kWithBed && theme.bpm == 0)
 			CHECK(accompanied >= static_cast<int>(starts[1].size()) - 1 && accompanied <= static_cast<int>(starts[1].size()) + 1);
-		// no more than eleven notes within five seconds, apart from the beds
+		// no more than nine notes within five seconds, apart from the beds
 		int worst = 0;
 		std::vector<double> all;
 		for (int layer = 2; layer <= 6; layer++)
@@ -295,7 +297,7 @@ main()
 				n++;
 			worst = std::max(worst, n);
 		}
-		CHECK(worst <= 12);
+		CHECK(worst <= 10);
 		if (getenv("FLOW_MUSIC_VERBOSE"))
 			printf("%s: %d notes in four minutes, key changes %d, per layer %d %d %d %d %d %d, most in five seconds %d\n", theme.name, total, keyChanges, perLayer[0],
 				perLayer[1], perLayer[2], perLayer[3], perLayer[4], perLayer[5], worst);
@@ -457,9 +459,9 @@ main()
 		}
 	}
 
-	// the groove: the bass is a pattern on the beat (98 a minute), played a piece at a time and ahead, and everything else snaps to its eighth notes
+	// the groove: the bass is a pattern on the beat (108 a minute), swung and a little off the grid, played a piece at a time and ahead, and everything else snaps to its eighth notes
 	{
-		const double eighth = 30.0 / 98.0;
+		const double eighth = 30.0 / 108.0;
 		Composer composer;
 		composer.SetTheme(5);
 		std::vector<NoteEvent> all;			// (the bass, as they come: the time of each note is when it was made plus its delay)
@@ -469,25 +471,29 @@ main()
 			std::vector<NoteEvent> notes;
 			composer.Compose({}, snapshot, now, &notes);
 			for (const NoteEvent& note : notes) {
-				CHECK(note.channel == 1);
+				if (note.channel == kAccompanimentChannel)
+					continue;		// (the chops of the muted guitar: their own test is in the loop over the themes)
+				if (note.channel != 1)
+					continue;
 				all.push_back(note);
 				times.push_back(now + note.delay);
 			}
 		}
-		CHECK(all.size() > 28);		// (eight notes in two bars, 4.9 s: 20 s have about 33)
+		CHECK(all.size() > 36);		// (eight to eleven notes in two bars, 4.4 s: 20 s have about 40 and more)
 		// every note is on the grid of eighth notes from the first one
+		// (the offbeats are swung by a tenth of an eighth, and every note may be a few hundredths of a second off: it is near the grid, and never more than a quarter of an eighth away)
 		bool onGrid = true, ascending = true;
 		for (size_t n = 0; n < times.size(); n++) {
 			const double k = (times[n] - times[0]) / eighth;
-			onGrid = onGrid && std::fabs(k - std::round(k)) < 0.02;
-			ascending = ascending && (n == 0 || times[n] >= times[n - 1] - 1e-9);
+			onGrid = onGrid && std::fabs(k - std::round(k)) < 0.25;
+			ascending = ascending && (n == 0 || times[n] >= times[n - 1] - 0.08);
 		}
 		CHECK(onGrid && ascending);
-		// the notes are the root, the fifth, the flat seventh or the sixth of the key
+		// the notes are the root, the fourth, the fifth, the flat seventh or the sixth of the key (and the octave)
 		bool inKey = true;
 		for (const NoteEvent& note : all) {
 			const int interval = ((note.note - composer.Root()) % 12 + 12) % 12;
-			inKey = inKey && (interval == 0 || interval == 7 || interval == 10 || interval == 9);
+			inKey = inKey && (interval == 0 || interval == 5 || interval == 7 || interval == 10 || interval == 9);
 		}
 		CHECK(inKey);
 		// the other voices wait for the next eighth note
@@ -508,7 +514,7 @@ main()
 				continue;
 			found = true;
 			const double k = (now + 0.05 + note.delay - times[0]) / eighth;
-			CHECK(std::fabs(k - std::round(k)) < 0.02 && note.delay <= eighth + 1e-6);
+			CHECK(std::fabs(k - std::round(k)) < 0.25 && note.delay <= eighth * 1.3 + 1e-6);
 		}
 		CHECK(found);
 		// the key follows a new Context after the piece that is on its way (about a second), and the grid goes on

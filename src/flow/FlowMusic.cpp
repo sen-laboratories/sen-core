@@ -16,8 +16,8 @@ namespace {
 const int kLydian[] = {0, 2, 4, 6, 7, 9, 11};
 const int kDorian[] = {0, 2, 3, 5, 7, 9, 10};
 const int kMixolydian[] = {0, 2, 4, 5, 7, 9, 10};		// the sunny scale of the groove
-const int kHirajoshi[] = {0, 2, 3, 7, 8};
-const int kAeolian[] = {0, 2, 3, 5, 7, 8, 10};		// the natural minor of the Epic theme: brooding and wide		// the Japanese pentatonic scale of the Asian theme: no dissonant neighbours
+const int kRyukyu[] = {0, 4, 5, 7, 11};		// the bright pentatonic scale of the Okinawan islands: a major third and a leading note, light and curious
+const int kAeolian[] = {0, 2, 3, 5, 7, 8, 10};		// the natural minor of the Epic theme: brooding and wide
 
 /** the keys that a Context may have: a chain of fifths (B flat, F, C, G, D), so that the change from one to the next shares nearly all notes */
 const int kRoots[] = {10, 5, 0, 7, 2};
@@ -52,17 +52,17 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Tag      Kalimba           */ {108, 79, 96, 44, 1.4f, 1.2f, 82, 100},
 		/* Node     Electric Piano 1  */ {4, 55, 84, 58, 3.0f, 0.9f, 98, 95}},
 		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
-	// Asian (Zen): East Asian instruments of General MIDI on a pentatonic scale, a Taiko that keeps a slow beat, and a Fiddle that improvises between the notes
-	// (the plucked strings and the woodblock are kept soft: the small SoundFont has sharp attacks there)
-	{"Asian (Zen)", kHirajoshi, 5, kReverbBallroom, 1.3f, 1.2f, {
-		/* Context  Warm Pad          */ {89, 36, 53, 44, 9.0f, 8.0f, 72, 95},
-		/* Topic    Shakuhachi        */ {77, 52, 69, 52, 5.0f, 3.0f, 84, 100},
-		/* Concept  Dulcimer          */ {15, 60, 79, 46, 4.0f, 2.4f, 80, 100},
-		/* Label    Tinkle Bell       */ {112, 74, 90, 42, 2.2f, 1.6f, 72, 105},
-		/* Tag      Woodblock         */ {115, 72, 90, 40, 1.4f, 1.2f, 70, 90},
-		/* Node     Koto              */ {107, 55, 84, 52, 3.0f, 0.9f, 90, 100}},
-		/* Taiko: a stroke for every Context, and a slow, steady beat */ {116, Accompaniment::kBeat, 36, 47, 58, 2.5f, 112, 110, 2.4f}, 0.0f,
-		/* the Fiddle, the nearest that General MIDI has to a kokyu: phrases between the notes of the nodes */ {true, 110, 62, 82, 50, 1.5f, 1.5f, 4.0f, 80, 108}},
+	// Asian (Zen): East Asian instruments of General MIDI on a bright pentatonic scale, high and playful: a light Taiko beat, and a Flute that runs short phrases between the notes of the nodes
+	// (the plucked strings and the bells are kept soft: the small SoundFont has sharp attacks there)
+	{"Asian (Zen)", kRyukyu, 5, kReverbBallroom, 1.3f, 1.3f, {
+		/* Context  New Age Pad       */ {88, 48, 65, 40, 9.0f, 8.0f, 64, 100},
+		/* Topic    Shakuhachi        */ {77, 60, 77, 50, 5.0f, 3.0f, 84, 100},
+		/* Concept  Dulcimer          */ {15, 67, 86, 46, 4.0f, 2.4f, 80, 100},
+		/* Label    Tinkle Bell       */ {112, 79, 96, 40, 2.2f, 1.6f, 70, 105},
+		/* Tag      Kalimba           */ {108, 79, 96, 42, 1.4f, 1.2f, 74, 100},
+		/* Node     Koto              */ {107, 62, 88, 52, 3.0f, 0.9f, 90, 100}},
+		/* Taiko: a stroke for every Context, and a light, steady beat */ {116, Accompaniment::kBeat, 43, 54, 44, 2.0f, 104, 110, 2.4f}, 0.0f,
+		/* the Flute, high and quick: little runs of notes between the notes of the nodes */ {true, 73, 76, 94, 54, 0.55f, 1.5f, 4.0f, 82, 108}},
 	// Deep Space: synthesizer pads and a round sub-bass with hushed piano keys; a vast reverb, slow notes that cross-fade
 	{"Deep Space", kLydian, 7, kReverbDungeon, 1.2f, 1.4f, {
 		/* Context  Synth Bass 2      */ {39, 36, 47, 46, 6.0f, 5.0f, 78, 80},
@@ -72,15 +72,16 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Tag      Rain              */ {96, 79, 96, 38, 1.4f, 1.2f, 74, 100},
 		/* Node     Piano, hushed     */ {0, 55, 84, 50, 3.0f, 0.9f, 84, 80}},
 		/* Sweep Pad, with the bed */ {95, Accompaniment::kWithBed, 48, 59, 40, 7.0f, 80, 110, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
-	// Warm Groove: a pulsing bass on the beat (98 beats a minute), a Rhodes and a vibraphone, organ swells, a jazz guitar and marimba plucks; a tight room
+	// Warm Groove: a bass that plays four patterns of two bars with ghost notes, octave jumps and a fill, swung eighth notes at 108 beats a minute, muted guitar chops on the offbeats
+	// (the drive), a Rhodes and a vibraphone, organ swells, a jazz guitar and marimba plucks, all a little off the beat and in waves of louder and softer bars; a tight room
 	{"Warm Groove", kMixolydian, 7, kReverbBallroom, 1.0f, 0.9f, {
-		/* Context  Electric Bass (Finger) */ {33, 36, 47, 90, 1.0f, 4.0f, 84, 40},
+		/* Context  Electric Bass (Finger) */ {33, 36, 59, 90, 1.0f, 4.0f, 84, 40},
 		/* Topic    Drawbar Organ          */ {16, 48, 65, 46, 4.0f, 3.0f, 84, 65},
 		/* Concept  Jazz Guitar            */ {26, 60, 77, 62, 1.4f, 2.4f, 88, 50},
 		/* Label    Vibraphone             */ {11, 72, 88, 62, 1.8f, 1.6f, 90, 65},
 		/* Tag      Marimba                */ {12, 72, 90, 58, 0.9f, 1.2f, 86, 45},
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 98.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
+		/* Muted Guitar: the chops on the offbeats */ {28, Accompaniment::kWithBed, 55, 67, 54, 0.3f, 82, 35, 0.0f}, 108.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
 	// Epic: a sub-bass bed with one distant timpani stroke when a Context is entered, string ensembles, clean guitars drenched in reverb, glockenspiel, tremolo strings and an electronic
 	// choir for the nodes; long notes and wide cooldowns, so that dense clusters swell into chords; the deepest reverb (no brass)
 	{"Epic", kAeolian, 7, kReverbDungeon, 1.5f, 1.4f, {
@@ -221,16 +222,55 @@ struct GrooveStep {
 	float	length;
 };
 
-const GrooveStep kGroove[] = {
+/** the patterns of two bars (intervals above the root; 12 is the octave): the first is the plain one, the others are busier with ghost notes and passing notes, the last is a fill into the next round */
+const GrooveStep kGrooveA[] = {
 	{0, 0, 100, 1.6f}, {3, 0, 78, 1.0f}, {5, 7, 84, 1.0f}, {7, 0, 72, 0.8f},
 	{8, 0, 96, 1.6f}, {11, 0, 78, 1.0f}, {13, 7, 84, 1.0f}, {14, 10, 76, 0.9f},		// (the 10 is the flat seventh, or the sixth every other round: see _Groove)
 };
+const GrooveStep kGrooveB[] = {
+	{0, 0, 100, 1.4f}, {2, 0, 52, 0.4f}, {3, 0, 80, 1.0f}, {5, 7, 84, 1.0f}, {6, 10, 62, 0.5f},
+	{8, 0, 96, 1.4f}, {10, 12, 74, 0.7f}, {11, 7, 78, 1.0f}, {13, 0, 80, 1.0f}, {14, 9, 72, 0.9f},
+};
+const GrooveStep kGrooveC[] = {
+	{0, 0, 100, 1.6f}, {3, 7, 80, 1.0f}, {4, 0, 54, 0.4f}, {5, 0, 82, 1.0f}, {7, 10, 70, 0.8f},
+	{8, 0, 96, 1.2f}, {9, 0, 52, 0.4f}, {11, 0, 80, 1.0f}, {12, 7, 78, 1.0f}, {14, 5, 74, 0.8f},
+};
+const GrooveStep kGrooveFill[] = {
+	{0, 0, 100, 1.6f}, {3, 0, 78, 1.0f}, {5, 7, 84, 1.0f}, {7, 0, 72, 0.8f},
+	{8, 0, 96, 1.0f}, {10, 7, 80, 0.8f}, {11, 9, 76, 0.8f}, {12, 10, 78, 0.8f}, {13, 12, 84, 0.8f}, {14, 10, 76, 0.7f}, {15, 7, 80, 0.8f},
+};
+struct GroovePattern {
+	const GrooveStep*	steps;
+	int					count;
+};
+const GroovePattern kGroovePatterns[] = {
+	{kGrooveA, sizeof(kGrooveA) / sizeof(kGrooveA[0])}, {kGrooveB, sizeof(kGrooveB) / sizeof(kGrooveB[0])},
+	{kGrooveC, sizeof(kGrooveC) / sizeof(kGrooveC[0])}, {kGrooveFill, sizeof(kGrooveFill) / sizeof(kGrooveFill[0])}};
+
+/** the bars get louder and softer in a slow wave: the weight of the round */
+inline float
+RoundWeight(int round)
+{
+	static const float kWeights[4] = {0.9f, 1.0f, 1.08f, 0.95f};
+	return kWeights[((round % 4) + 4) % 4];
+}
 
 }	// namespace
 
 
-/** The groove: the bass is a syncopated pattern of two bars on the root and fifth of the Context (now and then with the flat seventh or the sixth as a passing note), played
- * a half bar at a time and a little ahead, so that its time is its own and not the one of the frames. Everything else snaps to the eighth notes of this pattern. */
+/** The time of an eighth note of the groove as a player would play it: the offbeats (the odd eighths) a little late, which swings, and every note a little earlier or later than the grid. */
+double
+Composer::_Feel(double on, long long grid, double jitter, const SoundTheme& sound)
+{
+	const double eighth = 30.0 / sound.bpm;
+	const double swing = (grid % 2 != 0) ? 0.11 * eighth : 0.0;
+	return on + swing + jitter * ((_Random() % 2001) / 1000.0 - 1.0);
+}
+
+
+/** The groove: the bass plays patterns of two bars on the root and fifth of the Context (with ghost notes, passing notes, an octave now and then and a fill after every third round),
+ * played a half bar at a time and a little ahead, so that its time is its own and not the one of the frames. The offbeats are swung, nothing is quite on the grid, the bars get louder
+ * and softer in a wave, and a muted guitar chops on the offbeats (the drive). Everything else snaps to the eighth notes of this pattern. */
 void
 Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes)
 {
@@ -242,6 +282,7 @@ Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vecto
 		fGrooveOrigin = fGroovePos;
 		fGrooveSlot = 0;
 		fBedBeats = 0;
+		fGroovePattern = 0;
 	}
 	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Context)];
 	int bottom = -1;
@@ -250,8 +291,13 @@ Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vecto
 			bottom = note;
 	}
 	const int piece = 4;
+	const float weight = RoundWeight(fBedBeats);
+	const double origin = fGrooveOrigin;
+	auto gridOf = [&](int slot) { return static_cast<long long>(std::llround((fGroovePos + (slot - fGrooveSlot) * eighth - origin) / eighth)); };
 	if (bottom >= 0) {
-		for (const GrooveStep& step : kGroove) {
+		const GroovePattern& pattern = kGroovePatterns[fGroovePattern];
+		for (int i = 0; i < pattern.count; i++) {
+			const GrooveStep& step = pattern.steps[i];
 			if (step.slot < fGrooveSlot || step.slot >= fGrooveSlot + piece)
 				continue;
 			int interval = step.interval;
@@ -260,11 +306,50 @@ Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vecto
 			NoteEvent note;
 			note.channel = static_cast<int>(Layer::Context) + 1;
 			note.note = bottom + interval;
-			note.velocity = std::max(1, voice.velocity * step.strength / 100);
-			note.delay = static_cast<float>(std::max(0.0, fGroovePos + (step.slot - fGrooveSlot) * eighth - now));
+			const float human = 0.93f + 0.14f * static_cast<float>(_Random() % 1000) / 1000.0f;
+			note.velocity = std::max(1, std::min(static_cast<int>(voice.velocity * 1.1f), static_cast<int>(std::lround(voice.velocity * step.strength / 100.0f * weight * human))));
+			// (a bass that sits a little behind the beat)
+			const double on = _Feel(fGroovePos + (step.slot - fGrooveSlot) * eighth + 0.006, gridOf(step.slot), 0.010, sound);
+			note.delay = static_cast<float>(std::max(0.0, on - now));
 			note.duration = static_cast<float>(step.length * eighth * 0.9);
 			note.pan = 64;
 			notes->push_back(note);
+		}
+	}
+	// the chops of the muted guitar: the backbeat (the third and the seventh eighth of a bar) always, the other offbeats now and then and softly; a third and a flat seventh
+	const Accompaniment& chops = sound.bed2;
+	if (chops.mode == Accompaniment::kWithBed && chops.program > 0) {
+		int third = -1, seventh = -1;
+		for (int note = chops.low; note <= chops.high; note++) {
+			if (third < 0 && note % 12 == (fRoot + 4) % 12)
+				third = note;
+			if (seventh < 0 && note % 12 == (fRoot + 10) % 12)
+				seventh = note;
+		}
+		for (int slot = fGrooveSlot; slot < fGrooveSlot + piece && third >= 0 && seventh >= 0; slot++) {
+			const int inBar = slot % 8;
+			int chance = 0, strength = 0;
+			switch (inBar) {
+				case 2: case 6: chance = 100; strength = 100; break;
+				case 3: chance = 35; strength = 55; break;
+				case 5: chance = 30; strength = 50; break;
+				case 7: chance = 45; strength = 58; break;
+				case 1: chance = 20; strength = 48; break;
+				default: break;
+			}
+			if (chance == 0 || static_cast<int>(_Random() % 100) >= chance)
+				continue;
+			const double on = _Feel(fGroovePos + (slot - fGrooveSlot) * eighth, gridOf(slot), 0.014, sound);
+			for (int k = 0; k < 2; k++) {
+				NoteEvent chop;
+				chop.channel = kAccompanimentChannel;
+				chop.note = k == 0 ? third : seventh;
+				chop.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(chops.velocity * strength / 100.0f * weight * (0.9f + 0.2f * static_cast<float>(_Random() % 1000) / 1000.0f)))));
+				chop.delay = static_cast<float>(std::max(0.0, on + k * 0.012 - now));
+				chop.duration = static_cast<float>(eighth * 0.6);
+				chop.pan = 54;
+				notes->push_back(chop);
+			}
 		}
 	}
 	fGroovePos += piece * eighth;
@@ -272,6 +357,15 @@ Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vecto
 	if (fGrooveSlot >= 16) {
 		fGrooveSlot = 0;
 		fBedBeats++;
+	}
+	if (fGrooveSlot == 0) {
+		// the next round: every fourth one has a fill at its end, else one of the three patterns (the plain one the most)
+		if (fBedBeats % 4 == 3)
+			fGroovePattern = 3;
+		else {
+			const uint32_t pick = _Random() % 10;
+			fGroovePattern = pick < 4 ? 0 : pick < 7 ? 1 : 2;
+		}
 	}
 	fBedNext = fGroovePos - 0.3;
 }
@@ -281,11 +375,11 @@ bool
 Composer::_Voice(const Item& item, int layer, int degree, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
 {
 	const VoiceSound& voice = sound.voices[layer];
-	// breathing room: the cooldown of the voice, and no more than eleven notes in five seconds
+	// breathing room: the cooldown of the voice, and no more than nine notes in five seconds
 	if (now - fLast[layer] < voice.cooldown * sound.cooldownScale * kCooldownFactor)
 		return false;
 	const int busy = static_cast<int>(fStarts.size());
-	if (busy >= 11)
+	if (busy >= 9)
 		return false;
 
 	const std::vector<int> pitches = ScaleNotes(fRoot, sound.scale, sound.scaleSize, voice.low, voice.high);
@@ -304,17 +398,33 @@ Composer::_Voice(const Item& item, int layer, int degree, float pan, float delay
 	note.note = pitches[index];
 	const float strength = std::max(0.55f, 1.0f - 0.07f * busy);
 	note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(voice.velocity * strength * (0.9f + 0.2f * Fraction(hash, 12))))));
+	bool swung = false;
 	if (sound.bpm > 0 && fGroovePos > 0) {
-		// in the pocket: on the next eighth note of the bass pattern
+		// in the pocket: on the next eighth note of the bass pattern, swung and a little off the grid; the bars are louder and softer in a wave
 		const double eighth = 30.0 / sound.bpm;
-		const double on = fGrooveOrigin + std::ceil((now + delay - fGrooveOrigin) / eighth - 1e-6) * eighth;
+		const long long grid = static_cast<long long>(std::ceil((now + delay - fGrooveOrigin) / eighth - 1e-6));
+		const double on = _Feel(fGrooveOrigin + grid * eighth, grid, 0.018, sound);
 		delay = static_cast<float>(std::max(0.0, on - now));
+		note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(note.velocity * RoundWeight(fBedBeats)))));
+		swung = true;
 	}
 	note.delay = delay;
 	note.duration = voice.duration * sound.durationScale * (0.85f + 0.3f * Fraction(hash, 20));
 	const float across = std::max(-1.0f, std::min(1.0f, pan));
 	note.pan = 64 + static_cast<int>(std::lround(across * 48));
 	notes->push_back(note);
+	// a groove plays richer than one line: the guitar and the Rhodes now and then add a second note of the scale (a third above) a moment later and softer
+	if (swung && (layer == 2 || layer == 5) && pitches.size() > 3 && (_Random() % 100) < 30) {
+		const size_t above = std::min(static_cast<size_t>(index) + 2, pitches.size() - 1);
+		if (pitches[above] != note.note) {
+			NoteEvent second = note;
+			second.note = pitches[above];
+			second.velocity = std::max(1, note.velocity * 7 / 10);
+			second.delay = note.delay + 0.03f;
+			second.duration = note.duration * 0.85f;
+			notes->push_back(second);
+		}
+	}
 
 	fLast[layer] = now;
 	fLastNote[layer] = note.note;
@@ -349,6 +459,8 @@ ExpressionOf(const NoteEvent& note)
 		steps.push_back({0.55f, ControlStep::kModulation, static_cast<int>(std::lround(127 * note.vibrato * 0.65f))});
 		steps.push_back({0.8f, ControlStep::kModulation, static_cast<int>(std::lround(127 * note.vibrato))});
 	}
+	// (what would come after the note is over is left out: a short note gets the beginning of the swell only)
+	steps.erase(std::remove_if(steps.begin(), steps.end(), [&](const ControlStep& step) { return step.at > note.duration * 0.9f; }), steps.end());
 	std::stable_sort(steps.begin(), steps.end(), [](const ControlStep& a, const ControlStep& b) { return a.at < b.at; });
 	return steps;
 }
@@ -415,7 +527,7 @@ Composer::_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>
 				index = static_cast<int>(i);
 		}
 	}
-	const int count = 3 + static_cast<int>(_Random() % 3);
+	const int count = 4 + static_cast<int>(_Random() % 4);
 	double at = 0;
 	for (int i = 0; i < count; i++) {
 		// the steps: mostly the neighbour, sometimes the next but one, now and then the same note again; toward the middle of the register when it has gone far
@@ -434,7 +546,7 @@ Composer::_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>
 		note.pan = 64 + static_cast<int>(_Random() % 25) - 12;
 		// (a bowed string: most notes are slid up into from below, and the long ones get a vibrato that comes in late)
 		note.expressive = true;
-		note.bend = (_Random() % 100) < 65 ? (last ? 1.0f : 0.6f + 0.4f * static_cast<float>(_Random() % 2)) : 0.0f;
+		note.bend = (_Random() % 100) < 60 ? (last ? 0.7f : 0.4f) : 0.0f;
 		note.vibrato = note.duration > 1.0f ? 0.55f : 0.0f;
 		notes->push_back(note);
 		fImproNote = note.note;

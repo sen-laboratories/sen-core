@@ -7,6 +7,7 @@
 #include "FlowView.h"
 
 #include "../graph/GraphData.h"
+#include "../graph/TimeFrame.h"
 
 #include <Application.h>
 #include <GroupLayout.h>
@@ -42,7 +43,9 @@ public:
 		fCursorHidden(false),
 		fLastMove(0),
 		fCursorRunner(NULL),
-		fFilm(NULL)
+		fFilm(NULL),
+		fSince(options.since),
+		fRendering(!options.render.empty())
 	{
 		// (the picture fills the window: a view without a layout would keep its size of nothing)
 		BLayoutBuilder::Group<>(this, B_VERTICAL, 0).Add(fView);
@@ -70,7 +73,12 @@ public:
 			{
 				sen::graph::Collected* collected = NULL;
 				if (message->FindPointer("collected", (void**) &collected) == B_OK && collected != NULL) {
-					fView->SetGraph(collected->graph, collected->refs);
+					// a review: only what changed in the time frame, with what it is related to
+					const sen::graph::Graph part = sen::graph::InTimeFrame(collected->graph, collected->modified, fSince);
+					if (fSince > 0 && part.Nodes().empty() && fRendering)
+						fView->FilmFailed("No object was changed in this time frame: there is nothing to make a film of.");
+					else
+						fView->SetGraph(part, collected->refs);
 					delete collected;
 				}
 				break;
@@ -83,7 +91,7 @@ public:
 				break;
 			case kFlowFilmDialog:
 				if (fFilm == NULL)
-					fFilm = new FilmWindow(fView->ThemeIndex(), fView->Seed());
+					fFilm = new FilmWindow(fView->ThemeIndex(), fView->Seed(), BMessenger(this));
 				else
 					fFilm->Offer(fView->ThemeIndex(), fView->Seed());
 				if (fFilm->Lock()) {
@@ -96,6 +104,13 @@ public:
 			case kFlowFilmProgress:
 				if (fFilm != NULL)
 					fFilm->PostMessage(message);
+				break;
+			case kFlowFilmOverlay:
+				fView->SetFilmProgress(message->GetFloat("fraction", -1), message->GetString("text", ""));
+				break;
+			case kFlowFilmStop:
+				if (fFilm != NULL)
+					fFilm->PostMessage('FMst');
 				break;
 			case kFlowMouseMoved:
 				// (in the full screen the pointer is shown while it moves, so that nodes can be pointed at, and goes away after a few seconds of rest)
@@ -154,6 +169,8 @@ private:
 	bigtime_t	fLastMove;
 	BMessageRunner*	fCursorRunner;
 	FilmWindow*	fFilm;
+	time_t		fSince;			///< the time frame of a review (0: everything)
+	bool		fRendering;		///< this program makes a film
 };
 
 
@@ -192,6 +209,8 @@ public:
 				fOptions.keys = true;
 			else if (strcmp(argv[i], "--cycle") == 0)
 				fOptions.cycle = true;
+			else if (strcmp(argv[i], "--since") == 0 && i + 1 < argc)
+				fOptions.since = static_cast<time_t>(atoll(argv[++i]));
 			else if (strcmp(argv[i], "--background") == 0)
 				fOptions.background = true;
 			else if (strcmp(argv[i], "--no-sound") == 0)
@@ -239,10 +258,12 @@ public:
 			}
 		}
 		fWindow = new FlowWindow(fOptions);
-		// (the film that the dialog asks for is made in a window that is put away: it is only there to have the size of the picture)
+		// The film that the dialog asks for is made in a window that is never shown: it is only there to have the size of the picture (a window that is shown, or
+		// minimised, comes to the front and hides the dialog, and every frame of it would be drawn on the screen as well).
 		if (fOptions.background)
-			fWindow->Minimize(true);
-		fWindow->Show();
+			fWindow->Run();
+		else
+			fWindow->Show();
 		thread_id reader = spawn_thread(_Read, "flow read", B_NORMAL_PRIORITY, new BMessenger(fWindow));
 		if (reader >= 0)
 			resume_thread(reader);

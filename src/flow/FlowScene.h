@@ -151,16 +151,16 @@ struct FocusEvent {
 
 /** The numbers of the world. */
 struct SceneParams {
-	int		slots = 40;				///< at most so many nodes in the world
+	int		slots = 37;				///< at most so many nodes in the world
 	float	nearClip = 1.0f;		///< the camera is here (distance), nodes dissolve before it
 	float	farClip = 13.0f;		///< nodes appear at this distance
 	float	fadeIn = 4.5f;			///< they emerge from the haze over this depth
 	float	fadeOut = 0.9f;			///< and dissolve over this depth before the camera
 	float	bandCentre = 5.0f;		///< the focal band along the depth
-	float	bandHalf = 2.1f;
+	float	bandHalf = 1.9f;
 	float	spread = 3.4f;			///< the half width of the world to the sides (and 0.6 of it up and down)
 	float	speed = 0.7f;			///< units of depth per second at the speed 1
-	float	trigger = 0.4f;			///< the focus from which a node is reported
+	float	trigger = 0.45f;			///< the focus from which a node is reported
 };
 
 /** The flight. Step() moves it on, Project() says what is to be seen. */

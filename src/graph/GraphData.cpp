@@ -186,6 +186,9 @@ Collect(Collected* collected, size_t maxObjects)
 		if (node.ReadAttrString(sen::access::kAttribute, &rights) == B_OK)
 			collected->graph.Nodes()[added].access = sen::access::Parse(rights.String());
 		collected->refs[id.String()] = ref;
+		time_t changed = 0;
+		if (node.GetModificationTime(&changed) == B_OK)
+			collected->modified[id.String()] = changed;
 	}
 
 	// the edges: first as the files have them

@@ -20,6 +20,9 @@ class BStringView;
 class BTextControl;
 
 namespace sen {
+namespace graph {
+class TimeFrameSlider;
+}
 namespace flow {
 
 /** to the application of a film that is being made, from the program that makes it: how far it is (`state` running, done or failed; `done` and `total` in seconds; `text` for a failure) */
@@ -27,6 +30,12 @@ static const uint32 kFlowFilmProgress = 'FLfp';
 
 /** to the window: show the dialog that makes a film (key V) */
 static const uint32 kFlowFilmDialog = 'FLfd';
+
+/** to the window of the flight: how far the film is (`fraction` 0 .. 1, less than 0 when none is being made, `text`): it is drawn over the flight, as a blue bar */
+static const uint32 kFlowFilmOverlay = 'FLfo';
+
+/** to the window of the flight, from the bar: stop the film */
+static const uint32 kFlowFilmStop = 'FLst';
 
 /** the signature of the program that makes a film: a copy of Flow that runs next to it, so that the flight can go on while the film is made (one film at a time: a second program with this signature does not start) */
 extern const char* const kFilmSignature;
@@ -40,7 +49,8 @@ inline constexpr const char* kFlowSignature = "application/x-vnd.sen-labs.sen-fl
  */
 class FilmWindow : public BWindow {
 public:
-					FilmWindow(int theme, uint32_t seed);
+					/** @p flight is the window of the flight, where the bar of the progress is drawn while the dialog is put away */
+					FilmWindow(int theme, uint32_t seed, BMessenger flight);
 	virtual			~FilmWindow();
 
 	virtual bool	QuitRequested();
@@ -52,6 +62,7 @@ public:
 	bool			Busy() const { return fTeam >= 0; }
 
 private:
+	void			_Overlay(float fraction, const char* text);
 	void			_Start();
 	void			_Stop();
 	void			_Update();
@@ -65,6 +76,7 @@ private:
 	BMenuField*		fSizeField;
 	BMenuField*		fRateField;
 	BMenuField*		fFormatField;
+	sen::graph::TimeFrameSlider*	fFrame;
 	BCheckBox*		fMusic;
 	BTextControl*	fFile;
 	BButton*		fChoose;
@@ -74,6 +86,7 @@ private:
 	BStringView*	fStatus;
 	BFilePanel*		fPanel;
 	BMessageRunner*	fCheck;
+	BMessenger		fFlight;
 	uint32_t		fSeed;
 	team_id			fTeam;
 	bigtime_t		fStopped;		///< when Stop was asked, 0 = not

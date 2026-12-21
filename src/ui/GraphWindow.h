@@ -24,6 +24,11 @@ class BMenuItem;
 class BMessageRunner;
 class BQuery;
 class BStringView;
+namespace sen {
+namespace graph {
+class TimeFrameSlider;
+}
+}
 class SenConfigHandler;
 
 namespace sen {
@@ -81,6 +86,7 @@ private:
 	BMenuItem*		fMeta;
 	BMenuItem*		fUnconnected;
 	BMenuItem*		fShowPrivate;
+	sen::graph::TimeFrameSlider*	fFrame;
 	BCheckBox*		fSync;
 	BCheckBox*		fPreview;
 	BCheckBox*		fDark;
@@ -95,6 +101,7 @@ private:
 	bool							fWorking;
 	sen::graph::Graph				fAll;		///< every object and relation that was read
 	std::map<std::string, entry_ref>	fRefs;
+	std::map<std::string, time_t>	fModified;	///< when each object was changed (for the time frame)
 	bool							fTruncated;
 	int32							fObjects;
 	bool							fLiveRun;	///< the work that is running (or was started last) is a live refresh

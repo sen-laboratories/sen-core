@@ -7,6 +7,8 @@
 
 #include "FlowScene.h"
 
+#include "../graph/TimeFrameSlider.h"
+
 #include <Alert.h>
 #include <Application.h>
 #include <Button.h>
@@ -91,11 +93,12 @@ MarkedIndex(const BMenuField* field)
 }	// namespace
 
 
-FilmWindow::FilmWindow(int theme, uint32_t seed)
+FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	:
 	BWindow(BRect(120, 100, 560, 420), "Make a film", B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
 	fPanel(NULL),
 	fCheck(NULL),
+	fFlight(flight),
 	fSeed(seed),
 	fTeam(-1),
 	fStopped(0),
@@ -153,6 +156,8 @@ FilmWindow::FilmWindow(int theme, uint32_t seed)
 	fSizeField = MakeField("size", "Size:", sizes);
 	fRateField = MakeField("rate", "Speed:", rates);
 	fFormatField = MakeField("format", "Format:", formats);
+	fFrame = new sen::graph::TimeFrameSlider("frame", "Time frame", NULL);
+	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
 	fMusic = new BCheckBox("music", "With the music of the theme (a WAV file beside the film)", NULL);
 	fMusic->SetValue(B_CONTROL_ON);
 
@@ -184,6 +189,7 @@ FilmWindow::FilmWindow(int theme, uint32_t seed)
 			.Add(fFormatField->CreateLabelLayoutItem(), 0, 4)
 			.Add(fFormatField->CreateMenuBarLayoutItem(), 1, 4)
 		.End()
+		.Add(fFrame)
 		.Add(fMusic)
 		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
 			.Add(fFile)
@@ -257,6 +263,7 @@ FilmWindow::_Update()
 	const bool busy = Busy();
 	for (BMenuField* field : {fThemeField, fLengthField, fSizeField, fRateField, fFormatField})
 		field->SetEnabled(!busy);
+	fFrame->SetEnabled(!busy);
 	fMusic->SetEnabled(!busy);
 	fFile->SetEnabled(!busy);
 	fChoose->SetEnabled(!busy);
@@ -289,6 +296,13 @@ FilmWindow::_Launch(const std::string& path)
 		arguments.push_back("--seed");
 		arguments.push_back(seedText);
 	}
+	char sinceText[24];
+	const time_t since = fFrame->Since();
+	if (since > 0) {
+		snprintf(sinceText, sizeof(sinceText), "%lld", static_cast<long long>(since));
+		arguments.push_back("--since");
+		arguments.push_back(sinceText);
+	}
 	if (fMusic->Value() != B_CONTROL_ON)
 		arguments.push_back("--no-sound");
 	arguments.push_back(NULL);
@@ -303,6 +317,17 @@ FilmWindow::_Launch(const std::string& path)
 	fTeam = threadInfo.team;
 	resume_thread(thread);
 	return true;
+}
+
+
+/** the bar over the flight (fraction less than 0: away) */
+void
+FilmWindow::_Overlay(float fraction, const char* text)
+{
+	BMessage overlay(kFlowFilmOverlay);
+	overlay.AddFloat("fraction", fraction);
+	overlay.AddString("text", text != NULL ? text : "");
+	fFlight.SendMessage(&overlay);
 }
 
 
@@ -337,6 +362,9 @@ FilmWindow::_Start()
 	delete fCheck;
 	fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
 	_Update();
+	// the dialog is put away: how far the film is shows as a bar over the flight (a click on it stops the film), and the dialog comes back when the film is made
+	_Overlay(0.0f, "Starting the film");
+	Hide();
 }
 
 
@@ -355,10 +383,14 @@ FilmWindow::_Stop()
 void
 FilmWindow::_Finished(const char* text, bool ok)
 {
+	SetTitle("Make a film");
 	fTeam = -1;
 	fStopped = 0;
 	delete fCheck;
 	fCheck = NULL;
+	_Overlay(-1.0f, NULL);
+	if (IsHidden())
+		Show();
 	if (!fBar->IsHidden() && !ok)
 		fBar->Hide();
 	fStatus->SetText(text);
@@ -418,14 +450,22 @@ FilmWindow::MessageReceived(BMessage* message)
 		{
 			const BString state = message->GetString("state", "");
 			if (state == "running") {
-				const int done = message->GetInt32("done", 0), total = std::max(1, message->GetInt32("total", 1));
-				fBar->SetTo(100.0f * done / total);
+				const int frames = message->GetInt32("frames", 0), of = std::max(1, message->GetInt32("of", 1)), fps = std::max(1, message->GetInt32("fps", 30));
+				char percent[16];
+				snprintf(percent, sizeof(percent), "%d %%", static_cast<int>(100.0f * frames / of));
+				fBar->SetTo(100.0f * frames / of, NULL, percent);
 				BString text;
-				text << "Making the film: " << done << " of " << total << " seconds";
+				text << "Making the film: " << frames / fps << " of " << of / fps << " seconds (" << static_cast<int>(100.0f * frames / of) << " %)";
+				BString title;
+				title << "Make a film " B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %";
+				SetTitle(title.String());
 				fStatus->SetText(text.String());
+				BString overlay;
+				overlay << "Making the film " << static_cast<int>(100.0f * frames / of) << " %  (" << frames / fps << " of " << of / fps << " seconds)";
+				_Overlay(static_cast<float>(frames) / of, overlay.String());
 			} else if (state == "done") {
 				fFinishedByReport = true;
-				fBar->SetTo(100);
+				fBar->SetTo(100, NULL, "100 %");
 				_Finished("The film is made.", true);
 			} else if (state == "failed") {
 				fFinishedByReport = true;

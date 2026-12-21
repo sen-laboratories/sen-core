@@ -51,6 +51,7 @@ struct FlowOptions {
 	int			renderSeconds = 0;
 	int			renderWidth = 0, renderHeight = 0;
 	int			renderFps = 30;
+	time_t		since = 0;			///< --since <seconds since 1970>: only what changed from then on (and what it is related to) is flown through, 0 = everything (a review)
 	bool		background = false;	///< --background: the film is made in a window that is put away (the film program that the dialog Make a film starts)
 	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the film (--no-sound: the picture only)
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
@@ -70,6 +71,9 @@ class FlowView : public BView {
 public:
 					FlowView(const FlowOptions& options);
 	virtual			~FlowView();
+
+	/** how far a film is that the dialog has asked for (0 .. 1; less than 0: none): drawn as a blue bar over the flight, a click on it stops the film */
+	void			SetFilmProgress(float fraction, const char* text);
 
 	/** the theme that plays now, and the seed of the journey (what a film is offered as its beginning) */
 	int				ThemeIndex() const { return fScene ? fScene->ThemeIndex() : fOptions.theme; }
@@ -107,6 +111,8 @@ private:
 	void			_ShowThemes(float seconds);
 	void			_NextTheme();
 	void			_DrawHelp(BView* target);
+	void			_DrawProgressBar(BView* target, BRect area, float fraction, const char* text);
+	BRect			_FilmBar() const;
 	void			_OpenFocused();
 	void			_OpenItem(int item);
 	/** the node under a point of the view (the item, -1 for none): the nearest one that the point is on, in the nodes of the last frame */
@@ -119,6 +125,10 @@ private:
 	bool			_StartMovie();
 	void			_FinishMovie();
 	void			_FilmFailed(const std::string& text);
+public:
+	/** a film that cannot be made (nothing to fly through): it is told to the dialog, and the program ends */
+	void			FilmFailed(const std::string& text);
+private:
 	/** tells the Flow that asked for the film how far it is (state: running, done or failed) */
 	void			_FilmReport(const char* state, const char* text = NULL);
 	void			_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height);
@@ -154,6 +164,9 @@ private:
 	bool			fRenderStarted;
 	std::string		fFilmError;		///< why the film failed, for the report
 	uint32_t		fSeedUsed = 0;
+	bigtime_t		fLastReport = 0;
+	float			fFilmFraction = -1;	///< the film that is being made: how far it is, less than 0 none
+	std::string		fFilmText;
 	float			fFixedStep;			///< seconds that a frame advances the flight, 0 = by the clock
 	bool			fHelp;				///< the list of the keys is shown (key H)
 	bool			fCycle;				///< the theme changes with every new Context (key A)

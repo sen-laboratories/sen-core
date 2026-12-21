@@ -8,6 +8,7 @@
 #include "../config/SenConfigHandler.h"
 #include "../graph/GraphData.h"
 #include "../graph/NodePicture.h"
+#include "../graph/TimeFrameSlider.h"
 
 #include <Alert.h>
 #include <Button.h>
@@ -59,6 +60,7 @@ using sen::graph::Edge;
 using sen::graph::Node;
 
 static const uint32 kRefresh = 'GWrf';
+static const uint32 kTimeFrame = 'GWtf';			///< the time frame slider was moved
 static const uint32 kShowMeta = 'GWsm';			///< an item of the menu "Show": the marks are the state
 static const uint32 kShowUnconnected = 'GWsu';
 static const uint32 kShowPrivate = 'GWsp';
@@ -1214,8 +1216,10 @@ struct WorkRequest {
 	bool								withUnconnected;
 	bool								withOntologies;
 	bool								showPrivate;		///< off: what is marked private (access rights) is left out
+	time_t								since;				///< 0, or the time from which on the objects that were changed (and what they are related to) are shown
 	sen::graph::Graph					all;
 	std::map<std::string, entry_ref>	refs;
+	std::map<std::string, time_t>		modified;
 	bool								truncated;
 	int32								objects;
 };
@@ -1225,6 +1229,7 @@ struct WorkResult {
 	sen::graph::Graph					shown;
 	sen::graph::Graph					all;
 	std::map<std::string, entry_ref>	refs;
+	std::map<std::string, time_t>		modified;
 	bool								truncated;
 	int32								objects;
 	status_t							error;
@@ -1261,6 +1266,9 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	show->AddSeparatorItem();
 	show->AddItem(fShowPrivate);
 	BMenuField* showField = new BMenuField("show", NULL, show);
+	fFrame = new sen::graph::TimeFrameSlider("frame", "Time frame", new BMessage(kTimeFrame));
+	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
+	fFrame->SetExplicitMinSize(BSize(240, B_SIZE_UNSET));
 	fSync = new BCheckBox("sync", "Sync with Akita", new BMessage(kSyncToggled));
 	fDark = new BCheckBox("dark", "Dark", new BMessage(kDark));
 	fPreview = new BCheckBox("preview", "Preview", new BMessage(kPreviewToggled));
@@ -1292,6 +1300,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 			.Add(fDark)
 			.Add(fSync)
 			.AddGlue()
+			.Add(fFrame)
 			.Add(flow)
 			.Add(fSaveSelection)
 			.Add(save)
@@ -1489,6 +1498,9 @@ GraphWindow::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kRefresh:
 			_Start(true);
+			break;
+		case kTimeFrame:
+			_Start(false);
 			break;
 		case kFlow:
 			// (a program of its own: a fault of the picture or of the music must not take the server down; a second start brings the window forward)
@@ -1739,15 +1751,20 @@ RunWork(WorkRequest* request)
 		result->error = sen::graph::Collect(&collected, kMaxObjects);
 		result->all = collected.graph;
 		result->refs = collected.refs;
+		result->modified = collected.modified;
 		result->truncated = collected.truncated;
 		result->objects = collected.objects;
 	} else {
 		result->all = request->all;
 		result->refs = request->refs;
+		result->modified = request->modified;
 	}
 
 	// (what is marked private, with its relations, is left out unless "Private objects" is marked; restricted things stay: they are only not looked up elsewhere)
 	result->shown = result->all.Filtered(request->withMeta, request->withUnconnected, request->withOntologies, request->showPrivate);
+	// (a review: what was changed in the time frame, with what it is related to)
+	if (request->since > 0)
+		result->shown = sen::graph::InTimeFrame(result->shown, result->modified, request->since);
 	result->shown.Layout();
 
 	BMessage* done = new BMessage(kWorkDone);
@@ -1774,12 +1791,14 @@ GraphWindow::_Start(bool collect, bool live)
 	request->withMeta = fMeta->IsMarked();
 	request->withUnconnected = fUnconnected->IsMarked();
 	request->showPrivate = fShowPrivate->IsMarked();
+	request->since = fFrame->Since();
 	request->withOntologies = false;	// (what defines the types is the meta level of SEN: not part of the graph of the objects)
 	request->truncated = fTruncated;
 	request->objects = fObjects;
 	if (!collect) {
 		request->all = fAll;
 		request->refs = fRefs;
+		request->modified = fModified;
 	}
 
 	// (the result of a window that is gone is freed here)
@@ -1818,6 +1837,7 @@ GraphWindow::_Done(BMessage* message)
 
 	fAll = result->all;
 	fRefs = result->refs;
+	fModified = result->modified;
 	fTruncated = result->truncated;
 	fObjects = result->objects;
 	const bool live = fLiveRun;

@@ -67,7 +67,7 @@ inline constexpr int kImprovChannel = 8;
 inline constexpr int kChannelCount = 8;		///< the six layers, the second voice of the bed, the improvising voice
 
 /** How much of the cooldown of a voice (and of the cooldown scale of its theme) counts: the themes are tuned against each other, this makes them all denser (the music was too thin on a real graph). */
-inline constexpr float kCooldownFactor = 0.65f;
+inline constexpr float kCooldownFactor = 0.8f;
 
 struct SoundTheme {
 	const char*		name;
@@ -141,6 +141,8 @@ private:
 	/** a phrase of the improvising voice, if it is time and the nodes are quiet */
 	void			_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
 	uint32_t		_Random();
+	/** a little off the beat: the time of the eighth note @p grid (counted from the origin of the groove) with swing, and a human unevenness of up to @p jitter seconds */
+	double			_Feel(double on, long long grid, double jitter, const SoundTheme& sound);
 	bool			_Voice(const Item& item, int layer, int degree, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
 
 	int				fTheme;
@@ -149,6 +151,7 @@ private:
 	bool			fBed;			///< a Context has been flown into: the bass goes on until the end
 	double			fBedNext;		///< when the bed is played again
 	int				fBedBeats;
+	int				fGroovePattern = 0;	///< which of the patterns of two bars the bass plays now
 	double			fGroovePos = 0;		///< the time of the next piece of the groove, 0 = not started (the beat is origin + k eighth notes)
 	double			fGrooveOrigin = 0;
 	int				fGrooveSlot = 0;	///< the eighth note of the two bars that comes next (0..15)

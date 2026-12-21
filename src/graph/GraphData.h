@@ -7,6 +7,8 @@
 #include <Entry.h>
 #include <SupportDefs.h>
 
+#include <time.h>
+
 #include <map>
 #include <string>
 
@@ -19,6 +21,7 @@ namespace graph {
 struct Collected {
 	Graph							graph;			///< a node for each file that has a SEN:ID, an edge for each entry of its SEN:TO (and SEN:META) list
 	std::map<std::string, entry_ref>	refs;		///< the file of each node, by SEN:ID
+	std::map<std::string, time_t>	modified;	///< when the file of each node was last changed, by SEN:ID (for the time frame of a review, see TimeFrame.h)
 	int32							objects = 0;	///< how many objects there are (more than the graph has, if it is cut)
 	bool							truncated = false;
 };
