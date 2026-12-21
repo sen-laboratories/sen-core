@@ -214,6 +214,23 @@ FilmWindow::~FilmWindow()
 }
 
 
+void
+FilmWindow::EndFilm()
+{
+	const team_id team = fTeam;
+	if (team < 0)
+		return;
+	BMessenger(NULL, team).SendMessage(B_QUIT_REQUESTED);
+	for (int i = 0; i < 150; i++) {
+		team_info info;
+		if (get_team_info(team, &info) != B_OK)
+			return;
+		snooze(100000);
+	}
+	kill_team(team);
+}
+
+
 bool
 FilmWindow::QuitRequested()
 {
@@ -296,6 +313,10 @@ FilmWindow::_Launch(const std::string& path)
 		arguments.push_back("--seed");
 		arguments.push_back(seedText);
 	}
+	char parentText[16];
+	snprintf(parentText, sizeof(parentText), "%d", static_cast<int>(be_app->Team()));
+	arguments.push_back("--parent");		// (the program that makes the film ends it, and finishes the file, when this one is gone)
+	arguments.push_back(parentText);
 	char sinceText[24];
 	const time_t since = fFrame->Since();
 	if (since > 0) {

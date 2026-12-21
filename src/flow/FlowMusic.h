@@ -60,6 +60,7 @@ struct Improvisation {
 	float	gapMin, gapMax;	///< seconds of rest between two phrases
 	int		volume;			///< controller 7
 	int		reverbSend;		///< controller 91
+	bool	phrases = true;	///< false: the voice plays no phrases of its own (the groove uses the channel for its piano)
 };
 
 inline constexpr int kAccompanimentChannel = 7;
@@ -80,6 +81,7 @@ struct SoundTheme {
 	Accompaniment	bed2;				///< what plays with the bass of the Context, if anything
 	float			bpm;				///< 0, or the tempo of a groove: the bass is a pattern on the beat, and the notes of the other voices snap to the eighth notes
 	Improvisation	improv;				///< a voice that plays along between the notes of the nodes (active = false: none)
+	float			swell = 0;			///< 0, or how far the loudness of the voices rises and falls in a slow wave of about a minute (0.3: a third louder at the crest, a third softer in the trough): intensity
 };
 
 const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Epic

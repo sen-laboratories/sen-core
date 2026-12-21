@@ -60,6 +60,8 @@ public:
 	void			Offer(int theme, uint32_t seed);
 	/** a film is being made */
 	bool			Busy() const { return fTeam >= 0; }
+	/** a film that is being made is ended and its file is finished (the program is asked to quit and waited for, up to 15 s, then it is killed): when Flow itself quits */
+	void			EndFilm();
 
 private:
 	void			_Overlay(float fraction, const char* text);

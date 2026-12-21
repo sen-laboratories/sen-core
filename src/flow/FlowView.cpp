@@ -779,6 +779,7 @@ FlowView::_DrawHelp(BView* target)
 		{"F", "full screen on or off"},
 		{"Esc", "leave the full screen"},
 		{"S", "save a picture of the frame on the Desktop"},
+		{"R", "turn softly, and fly on towards another dense part of the graph"},
 		{"V", "make a film of a flight, with its music"},
 		{"Click", "open the node that glows under the pointer"},
 		{"Enter", "open the node that was clicked last, or the one in focus"},
@@ -922,6 +923,11 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 			fInfo = !fInfo;
 			fInfoSince = 0;
 			fInfoLines[0] = fInfoLines[1] = fInfoLines[2] = "";
+			break;
+		case 'r':
+		case 'R':
+			if (fScene && fOptions.render.empty())
+				fScene->Turn();
 			break;
 		case 'v':
 		case 'V':
@@ -1271,6 +1277,14 @@ FlowView::FilmFailed(const std::string& text)
 void
 FlowView::_FilmReport(const char* state, const char* text)
 {
+	if (fOptions.parent >= 0) {
+		// (the program that asked for the film is gone: no one is waiting for it, and its file must be finished, so this ends as if it were stopped)
+		team_info info;
+		if (get_team_info(fOptions.parent, &info) != B_OK) {
+			be_app->PostMessage(B_QUIT_REQUESTED);
+			return;
+		}
+	}
 	BMessage report(kFlowFilmProgress);
 	report.AddString("state", state);
 	report.AddInt32("frames", fRenderFrame);

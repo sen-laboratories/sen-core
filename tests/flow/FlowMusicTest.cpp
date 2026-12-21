@@ -113,22 +113,27 @@ main()
 	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 108.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
-	// Epic: the natural minor, the deepest reverb, a single timpani stroke when a Context is entered (soft), slow voices (the sound of the choir, the strings and the tremolo are long)
+	// Epic (prog rock): the natural minor, a hall of its own (not the Cathedral's cavern), keyboards and synths (bass, rock organ, overdriven guitar, polysynth, electric piano, square lead),
+	// a timpani pulse, a saw lead that sings between the notes, and a wave of intensity; no brass; it is not as slow as the Cathedral
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
-		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[6] == 10 && epic.reverb == kReverbDungeon);
-		CHECK(epic.voices[0].program == 39 && epic.voices[1].program == 48 && epic.voices[2].program == 27 && epic.voices[3].program == 9 && epic.voices[4].program == 44 && epic.voices[5].program == 54);
-		CHECK(epic.bed2.program == 47 && epic.bed2.mode == Accompaniment::kOnEntering && epic.bed2.velocity >= 45 && epic.bed2.velocity <= 60);
-		for (int v : {1, 4, 5}) {
-			const float seconds = epic.voices[v].duration * epic.durationScale;
-			CHECK(seconds >= 2.5f && seconds <= 5.0f);
-		}
-		CHECK(epic.voices[5].cooldown * epic.cooldownScale >= 0.8f && epic.voices[5].cooldown * epic.cooldownScale <= 1.4f);
-		for (int v : {2, 4, 5})
-			CHECK(epic.voices[v].reverbSend >= 95 && epic.voices[v].reverbSend <= 120);
-		CHECK(epic.voices[1].reverbSend >= 80 && epic.voices[1].reverbSend <= 95 && epic.voices[3].reverbSend >= 80 && epic.voices[3].reverbSend <= 95);
-		CHECK(epic.durationScale >= SoundThemeAt(1).durationScale * 0.9f && epic.cooldownScale >= SoundThemeAt(1).cooldownScale);	// (as slow as the Cathedral)
+		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[6] == 10 && epic.reverb == kReverbBallroom);
+		CHECK(epic.voices[0].program == 38 && epic.voices[1].program == 18 && epic.voices[2].program == 29 && epic.voices[3].program == 90 && epic.voices[4].program == 5 && epic.voices[5].program == 80);
+		CHECK(epic.bed2.program == 47 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f);
+		CHECK(epic.improv.active && epic.improv.phrases && epic.improv.program == 81 && epic.swell > 0.2f && epic.swell < 0.5f);
+		CHECK(epic.cooldownScale < SoundThemeAt(1).cooldownScale);
+		CHECK(epic.reverb != SoundThemeAt(1).reverb);
+		for (int t = 0; t < kThemeCount; t++)
+			CHECK((t == 6) == (SoundThemeAt(t).swell > 0.0f));
 	}
+	// the Cathedral does not stack more voices than the other themes (it used to sound 9 notes at once on average, the others 6 to 8)
+	{
+		const SoundTheme& cathedral = SoundThemeAt(1);
+		for (int v = 0; v < 6; v++)
+			CHECK(cathedral.voices[v].duration * cathedral.durationScale <= 11.0f);
+	}
+	// the Groove has a piano that frames it (the channel of the improvising voice, but no phrases of its own)
+	CHECK(SoundThemeAt(5).improv.active && !SoundThemeAt(5).improv.phrases && SoundThemeAt(5).improv.program == 0 && SoundThemeAt(5).improv.velocity <= 56);
 	// Deep Space: the piano is hushed
 	CHECK(SoundThemeAt(4).voices[5].program == 0 && SoundThemeAt(4).voices[5].velocity <= 55);
 
@@ -199,11 +204,11 @@ main()
 								lastExpression = step.value;
 							}
 						}
-						if (!ordered || firstExpression < 0 || firstExpression > 70 || lastExpression < 80)
+						if (theme.improv.phrases && (!ordered || firstExpression < 0 || firstExpression > 70 || lastExpression < 80))
 							improvBad++;
 					}
 					if (!theme.improv.active || note.note < theme.improv.low || note.note > theme.improv.high || !InScale(note.note, composer.Root(), theme)
-						|| note.velocity < 1 || note.velocity > theme.improv.velocity * 1.2 + 1 || note.delay < 0 || note.duration <= 0.2f)
+						|| note.velocity < 1 || note.velocity > theme.improv.velocity * (1.2 + theme.swell) + 1 || note.delay < 0 || note.duration <= 0.2f)
 						improvBad++;
 					continue;
 				}
@@ -224,7 +229,7 @@ main()
 					bad++;
 				if (note.channel > 1 && (note.note < voice.low || note.note > voice.high))
 					outside++;
-				if (note.velocity < 1 || note.velocity > voice.velocity * 1.15 + 1)
+				if (note.velocity < 1 || note.velocity > voice.velocity * (1.15 + theme.swell) + 1)
 					loud++;
 				if (note.pan < 10 || note.pan > 118)
 					panBad++;

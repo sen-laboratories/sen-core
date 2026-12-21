@@ -35,7 +35,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Node     Acoustic Piano    */ {0, 55, 84, 60, 3.0f, 0.9f, 100, 80}},
 		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
 	// Cathedral: stone, slow voices, longer notes that blend into chords
-	{"Cathedral", kDorian, 7, kReverbCavern, 1.6f, 1.25f, {
+	{"Cathedral", kDorian, 7, kReverbCavern, 1.2f, 1.45f, {
 		/* Context  Church Organ      */ {19, 36, 47, 44, 9.0f, 7.0f, 72, 100},
 		/* Topic    String Ensemble 2 */ {49, 48, 65, 50, 5.0f, 3.0f, 90, 105},
 		/* Concept  Reed Organ        */ {20, 60, 77, 42, 4.0f, 2.4f, 80, 105},
@@ -81,17 +81,19 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Vibraphone             */ {11, 72, 88, 62, 1.8f, 1.6f, 90, 65},
 		/* Tag      Marimba                */ {12, 72, 90, 58, 0.9f, 1.2f, 86, 45},
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
-		/* Muted Guitar: the chops on the offbeats */ {28, Accompaniment::kWithBed, 55, 67, 54, 0.3f, 82, 35, 0.0f}, 108.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
-	// Epic: a sub-bass bed with one distant timpani stroke when a Context is entered, string ensembles, clean guitars drenched in reverb, glockenspiel, tremolo strings and an electronic
-	// choir for the nodes; long notes and wide cooldowns, so that dense clusters swell into chords; the deepest reverb (no brass)
-	{"Epic", kAeolian, 7, kReverbDungeon, 1.5f, 1.4f, {
-		/* Context  Synth Bass 2      */ {39, 36, 47, 50, 8.0f, 6.0f, 84, 90},
-		/* Topic    String Ensemble 1 */ {48, 48, 65, 54, 3.2f, 3.0f, 94, 90},
-		/* Concept  Clean Guitar      */ {27, 55, 76, 54, 4.0f, 2.4f, 86, 110},
-		/* Label    Glockenspiel      */ {9, 72, 88, 48, 2.2f, 1.6f, 80, 88},
-		/* Tag      Tremolo Strings   */ {44, 67, 88, 46, 3.0f, 1.2f, 82, 105},
-		/* Node     Synth Voice       */ {54, 55, 79, 56, 3.0f, 0.9f, 92, 110}},
-		/* Timpani, once */ {47, Accompaniment::kOnEntering, 36, 47, 56, 3.5f, 110, 115, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
+		/* Muted Guitar: the chops on the offbeats */ {28, Accompaniment::kWithBed, 55, 67, 54, 0.3f, 82, 35, 0.0f}, 108.0f,
+		/* the Piano, soft, that frames the groove: a chord on the first beat of a round, an answer on the third, a pickup before a fill */ {true, 0, 52, 84, 50, 0.0f, 0.0f, 0.0f, 92, 55, false}},
+	// Epic (prog rock): keyboards and synths in a mid-sized hall: a round synth bass that drives, Hammond-style rock organ, an overdriven guitar that sustains, a polysynth, an electric piano and a square
+	// lead for the nodes; a Timpani pulse and a lead synth that sings little solos between the notes (slides, a late vibrato, a swelling tone); the loudness rises and falls in a wave of about a minute
+	{"Epic", kAeolian, 7, kReverbBallroom, 1.1f, 1.0f, {
+		/* Context  Synth Bass 1      */ {38, 36, 47, 70, 5.0f, 4.0f, 90, 45},
+		/* Topic    Rock Organ        */ {18, 48, 65, 58, 3.6f, 3.0f, 84, 60},
+		/* Concept  Overdriven Guitar */ {29, 55, 76, 66, 3.4f, 2.4f, 78, 55},
+		/* Label    Polysynth         */ {90, 72, 88, 52, 2.2f, 1.6f, 80, 70},
+		/* Tag      Electric Piano 2  */ {5, 79, 96, 54, 1.4f, 1.2f, 84, 60},
+		/* Node     Square Lead       */ {80, 55, 79, 50, 3.0f, 0.9f, 74, 70}},
+		/* Timpani: a stroke for every Context, and a slow pulse */ {47, Accompaniment::kBeat, 36, 47, 62, 3.0f, 100, 60, 2.8f}, 0.0f,
+		/* the Saw Lead: a singing solo, slides and a late vibrato */ {true, 81, 64, 88, 78, 0.8f, 3.0f, 9.0f, 96, 65}, 0.32f},
 };
 
 float
@@ -247,6 +249,13 @@ const GroovePattern kGroovePatterns[] = {
 	{kGrooveA, sizeof(kGrooveA) / sizeof(kGrooveA[0])}, {kGrooveB, sizeof(kGrooveB) / sizeof(kGrooveB[0])},
 	{kGrooveC, sizeof(kGrooveC) / sizeof(kGrooveC[0])}, {kGrooveFill, sizeof(kGrooveFill) / sizeof(kGrooveFill[0])}};
 
+/** the slow wave of intensity of a theme (about a minute): 1 for a theme without one */
+inline float
+SwellOf(double now, const SoundTheme& sound)
+{
+	return sound.swell <= 0 ? 1.0f : 1.0f + sound.swell * static_cast<float>(std::sin(now * 2 * 3.14159265358979 / 52.0));
+}
+
 /** the bars get louder and softer in a slow wave: the weight of the round */
 inline float
 RoundWeight(int round)
@@ -277,12 +286,14 @@ Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vecto
 	if (entering && fGroovePos > 0)
 		return;		// (the pattern goes on; the next piece is in the key of the new Context)
 	const double eighth = 30.0 / sound.bpm;
+	bool intro = false;
 	if (fGroovePos <= 0 || fGroovePos < now - 0.5) {
 		fGroovePos = now + 0.1;
 		fGrooveOrigin = fGroovePos;
 		fGrooveSlot = 0;
 		fBedBeats = 0;
 		fGroovePattern = 0;
+		intro = true;
 	}
 	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Context)];
 	int bottom = -1;
@@ -352,6 +363,45 @@ Composer::_Groove(double now, const SoundTheme& sound, bool entering, std::vecto
 			}
 		}
 	}
+	// the piano frames the groove, soft: a chord on the first beat of a round (an arpeggio when the groove begins), a lighter answer on the third beat now and then, and two notes that
+	// rise into the next round before a fill
+	const Improvisation& piano = sound.improv;
+	if (piano.active && !piano.phrases) {
+		const auto above = [](int pitchClass, int low) {
+			int note = low;
+			while (((note % 12) + 12) % 12 != ((pitchClass % 12) + 12) % 12)
+				note++;
+			return note;
+		};
+		const int r = above(fRoot, piano.low);
+		const int third = above(fRoot + 4, r + 9);
+		const auto play = [&](int slot, int pitch, float strength, double extra, double length, int pan) {
+			NoteEvent note;
+			note.channel = kImprovChannel;
+			note.note = pitch;
+			const float human = 0.9f + 0.1f * static_cast<float>(_Random() % 1000) / 1000.0f;
+			note.velocity = std::max(1, std::min(static_cast<int>(piano.velocity * 1.15f), static_cast<int>(std::lround(piano.velocity * strength * weight * human))));
+			const double on = _Feel(fGroovePos + (slot - fGrooveSlot) * eighth + 0.004 + extra, gridOf(slot), 0.012, sound);
+			note.delay = static_cast<float>(std::max(0.0, on - now));
+			note.duration = static_cast<float>(length);
+			note.pan = pan;
+			notes->push_back(note);
+		};
+		for (int slot = fGrooveSlot; slot < fGrooveSlot + piece; slot++) {
+			if (slot == 0) {
+				// (the chord: root, fifth, flat seventh, third on top; rolled a little from below, and when the groove begins, spread like a harp)
+				const int chord[4] = {r, r + 7, r + 10, third};
+				for (int k = 0; k < 4; k++)
+					play(0, chord[k], k == 3 ? 0.9f : 1.0f, k * (intro ? 0.16 : 0.022), eighth * (intro ? 9.0 : 7.0), 58 + k * 3);
+			} else if (slot == 8 && (_Random() % 100) < 55) {
+				play(8, r + 10, 0.75f, 0.0, eighth * 3.0, 62);
+				play(8, third, 0.7f, 0.02, eighth * 3.0, 66);
+			} else if (slot == 14 && fGroovePattern == 3) {
+				play(14, third + 3 > piano.high ? third : third + 3, 0.8f, 0.0, eighth * 1.2, 68);
+				play(15, r + 19 > piano.high ? r + 12 : r + 19, 0.85f, 0.0, eighth * 1.4, 70);
+			}
+		}
+	}
 	fGroovePos += piece * eighth;
 	fGrooveSlot += piece;
 	if (fGrooveSlot >= 16) {
@@ -397,7 +447,7 @@ Composer::_Voice(const Item& item, int layer, int degree, float pan, float delay
 	note.channel = layer + 1;
 	note.note = pitches[index];
 	const float strength = std::max(0.55f, 1.0f - 0.07f * busy);
-	note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(voice.velocity * strength * (0.9f + 0.2f * Fraction(hash, 12))))));
+	note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(voice.velocity * strength * SwellOf(now, sound) * (0.9f + 0.2f * Fraction(hash, 12))))));
 	bool swung = false;
 	if (sound.bpm > 0 && fGroovePos > 0) {
 		// in the pocket: on the next eighth note of the bass pattern, swung and a little off the grid; the bars are louder and softer in a wave
@@ -494,7 +544,7 @@ Composer::_Beat(double now, const SoundTheme& sound, std::vector<NoteEvent>* not
 			NoteEvent stroke;
 			stroke.channel = kAccompanimentChannel;
 			stroke.note = bottom;
-			stroke.velocity = std::max(1, other.velocity * kAccent[fBeatCount % 4] / 100);
+			stroke.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(other.velocity * kAccent[fBeatCount % 4] / 100.0f * SwellOf(now, sound)))));
 			stroke.delay = static_cast<float>(std::max(0.0, fBeatNext - now));
 			stroke.duration = other.duration * sound.durationScale;
 			stroke.pan = 64;
@@ -511,7 +561,7 @@ void
 Composer::_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
 {
 	const Improvisation& solo = sound.improv;
-	if (!solo.active || now < fImproNext)
+	if (!solo.active || !solo.phrases || now < fImproNext)
 		return;
 	if (!fStarts.empty() && now - fStarts.back() < 1.2) {
 		fImproNext = now + 0.4;		// (a node has just sounded: after it)
@@ -540,7 +590,7 @@ Composer::_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>
 		NoteEvent note;
 		note.channel = kImprovChannel;
 		note.note = pitches[index];
-		note.velocity = std::max(1, solo.velocity * (last ? 80 : 90 + static_cast<int>(_Random() % 15)) / 100);
+		note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(solo.velocity * (last ? 80 : 90 + static_cast<int>(_Random() % 15)) / 100.0f * SwellOf(now, sound)))));
 		note.delay = static_cast<float>(at);
 		note.duration = solo.noteLength * (last ? 2.2f : 0.7f + 0.2f * static_cast<float>(_Random() % 4)) * sound.durationScale / 1.3f;
 		note.pan = 64 + static_cast<int>(_Random() % 25) - 12;

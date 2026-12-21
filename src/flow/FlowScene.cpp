@@ -193,6 +193,30 @@ Walker::_Recent(int item) const
 }
 
 
+int
+Walker::_Density(int context) const
+{
+	std::vector<char> seen(fSnapshot->Count(), 0);
+	std::vector<int> front(1, context);
+	seen[context] = 1;
+	int count = 0;
+	for (int depth = 0; depth < 2; depth++) {
+		std::vector<int> next;
+		for (int each : front) {
+			for (int neighbor : fSnapshot->Neighbors(each)) {
+				if (seen[neighbor] || fSnapshot->At(neighbor).layer == Layer::Context)
+					continue;
+				seen[neighbor] = 1;
+				count++;
+				next.push_back(neighbor);
+			}
+		}
+		front.swap(next);
+	}
+	return count;
+}
+
+
 void
 Walker::_StartChapter()
 {
@@ -216,7 +240,16 @@ Walker::_StartChapter()
 			}
 		}
 		const std::vector<int>& from = !bridges.empty() && Unit(fRandom) < 0.7f ? bridges : (others.empty() ? contexts : others);
-		context = from[std::uniform_int_distribution<size_t>(0, from.size() - 1)(fRandom)];
+		if (fSteer && from.size() > 1) {
+			// steered: the denser the neighbourhood, the likelier (squared: a dense cluster is worth the turn)
+			std::vector<float> weights;
+			for (int each : from) {
+				const float density = static_cast<float>(_Density(each));
+				weights.push_back(1.0f + density * density);
+			}
+			context = from[std::discrete_distribution<size_t>(weights.begin(), weights.end())(fRandom)];
+		} else
+			context = from[std::uniform_int_distribution<size_t>(0, from.size() - 1)(fRandom)];
 	}
 
 	// what the chapter is made of: the Context and what is within two relations of it (without the other Contexts); a Context with too little around it is a chapter of the whole graph
@@ -251,6 +284,7 @@ Walker::_StartChapter()
 	fChapter = context;
 	fChapterCount++;
 	fLeft = fChapterLength + std::uniform_int_distribution<int>(0, fChapterLength / 3)(fRandom);
+	fSteer = false;
 	fAnchor = context >= 0 ? context : fMembers[std::uniform_int_distribution<size_t>(0, fMembers.size() - 1)(fRandom)];
 	fAnnounce = context >= 0;
 }
@@ -261,6 +295,8 @@ Walker::Next()
 {
 	if (fSnapshot->Count() == 0)
 		return -1;
+	if (fSteer && fChapterCount > 0)
+		fLeft = 0;		// (turned: this chapter ends here)
 	if (fChapterCount == 0 || fLeft <= 0)
 		_StartChapter();
 
@@ -344,14 +380,17 @@ Scene::_Fill()
 		slot.item = item;
 		// the nodes wander along a slow line (a corridor to fly through); the Context that begins a chapter is near the axis, in the middle of the picture
 		const bool context = fSnapshot->At(item).layer == Layer::Context;
-		fCursorX += (Unit(fRandom) - 0.5f) * 1.7f - fCursorX * 0.12f;
+		fCursorX += (Unit(fRandom) - 0.5f) * 1.7f - (fCursorX - fBendX) * 0.12f;
 		fCursorY += (Unit(fRandom) - 0.5f) * 1.0f - fCursorY * 0.12f;
 		fCursorX = std::min(std::max(fCursorX, -fParams.spread), fParams.spread);
 		fCursorY = std::min(std::max(fCursorY, -0.6f * fParams.spread), 0.6f * fParams.spread);
 		// (half the place is that of the wandering line, half is free: the picture is filled, and the nodes that follow each other are still near)
 		const float freeX = (Unit(fRandom) * 2 - 1) * fParams.spread * 1.5f, freeY = (Unit(fRandom) * 2 - 1) * fParams.spread * 0.75f;
-		slot.x = (0.5f * fCursorX + 0.5f * freeX) * (context ? 0.25f : 1.0f);
-		slot.y = (0.5f * fCursorY + 0.5f * freeY) * (context ? 0.25f : 1.0f);
+		const float x = (0.5f * fCursorX + 0.5f * freeX) * (context ? 0.25f : 1.0f);
+		const float y = (0.5f * fCursorY + 0.5f * freeY) * (context ? 0.25f : 1.0f);
+		// (made in the picture as it will be when the turn has come to rest: the world is turned back by the turn that is on its way, the roll turns it into place)
+		slot.x = x * std::cos(fTurnTarget) + y * std::sin(fTurnTarget);
+		slot.y = -x * std::sin(fTurnTarget) + y * std::cos(fTurnTarget);
 		fLastZ += 0.3f + 0.28f * Unit(fRandom) + (context ? 0.5f : 0.0f);
 		slot.z = fLastZ;
 		fSlots.push_back(slot);
@@ -380,6 +419,17 @@ Scene::_Focus(float depth, float x, float y) const
 
 
 void
+Scene::Turn()
+{
+	// a quarter turn or a bit less, to the one side or the other; the flight bends to the side that it banks to, the walk goes to a denser cluster
+	const float side = Unit(fRandom) < 0.5f ? -1.0f : 1.0f;
+	fTurnTarget += side * (0.9f + 0.5f * Unit(fRandom));
+	fBendX = -side * fParams.spread * 0.7f;
+	fWalker.Steer();
+}
+
+
+void
 Scene::Step(float seconds, std::vector<FocusEvent>* events)
 {
 	seconds = std::min(std::max(seconds, 0.0f), 0.1f);
@@ -393,7 +443,16 @@ Scene::Step(float seconds, std::vector<FocusEvent>* events)
 
 	// roll and sway: slow sines of different lengths, so that it does not repeat at once; +-6 degrees at the most
 	const float turn = 2 * kPi * fTime;
-	fRoll = (std::sin(turn / 23.0f) * 0.105f + std::sin(turn / 9.7f) * 0.02f) * fSway;
+	// the turn: a spring that is critically damped (about ten seconds to come to rest, and it starts and ends softly); the bend of the path eases back
+	fTurnSpeed += (0.12f * (fTurnTarget - fTurn) - 0.7f * fTurnSpeed) * seconds;
+	fTurn += fTurnSpeed * seconds;
+	fBendX *= std::exp(-0.05f * seconds);
+	if (std::fabs(fTurnTarget) > 2 * kPi && std::fabs(fTurn) > 2 * kPi) {
+		const float whole = 2 * kPi * (fTurnTarget > 0 ? 1.0f : -1.0f);
+		fTurnTarget -= whole;
+		fTurn -= whole;
+	}
+	fRoll = (std::sin(turn / 23.0f) * 0.105f + std::sin(turn / 9.7f) * 0.02f) * fSway + fTurn;
 	fSwayX = std::sin(turn / 31.0f) * 0.35f * fSway;
 	fSwayY = std::sin(turn / 37.0f + 1.0f) * 0.2f * fSway;
 

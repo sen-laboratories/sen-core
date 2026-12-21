@@ -58,10 +58,7 @@ public:
 		_Full(false);
 		delete fCursorRunner;
 		fCursorRunner = NULL;
-		if (fFilm != NULL && fFilm->Lock()) {
-			fFilm->Quit();		// (a film that is being made goes on without the dialog)
-			fFilm = NULL;
-		}
+		EndFilm();
 		be_app->PostMessage(B_QUIT_REQUESTED);
 		return true;
 	}
@@ -131,6 +128,18 @@ public:
 		}
 	}
 
+	/** a film that is being made is ended with Flow (its file is finished: left alone it would run on without anyone, and be unplayable until it is done), the dialog goes */
+	void EndFilm()
+	{
+		if (fFilm == NULL)
+			return;
+		fFilm->EndFilm();
+		if (fFilm->Lock()) {
+			fFilm->Quit();
+			fFilm = NULL;
+		}
+	}
+
 private:
 	void _Full(bool on)
 	{
@@ -196,6 +205,16 @@ public:
 			BApplication::MessageReceived(message);
 	}
 
+	virtual bool QuitRequested()
+	{
+		// (the window may be gone already: it ended the film itself)
+		if (fWindow != NULL && BMessenger(fWindow).IsValid() && fWindow->Lock()) {
+			fWindow->EndFilm();
+			fWindow->Unlock();
+		}
+		return BApplication::QuitRequested();
+	}
+
 	virtual void ArgvReceived(int32 argc, char** argv)
 	{
 		for (int32 i = 1; i < argc; i++) {
@@ -209,6 +228,8 @@ public:
 				fOptions.keys = true;
 			else if (strcmp(argv[i], "--cycle") == 0)
 				fOptions.cycle = true;
+			else if (strcmp(argv[i], "--parent") == 0 && i + 1 < argc)
+				fOptions.parent = static_cast<team_id>(atoi(argv[++i]));
 			else if (strcmp(argv[i], "--since") == 0 && i + 1 < argc)
 				fOptions.since = static_cast<time_t>(atoll(argv[++i]));
 			else if (strcmp(argv[i], "--background") == 0)

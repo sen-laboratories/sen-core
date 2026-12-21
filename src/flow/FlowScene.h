@@ -75,10 +75,14 @@ public:
 	int				Chapters() const { return fChapterCount; }
 	/** the length of a chapter (nodes); the first chapter is not cut short by this */
 	void			SetChapterLength(int nodes) { fChapterLength = nodes; }
+	/** turns the walk towards another cluster: the chapter that is on ends after the node that is next, and the next one is a Context with a dense neighbourhood (the denser, the likelier) */
+	void			Steer() { fSteer = true; }
 
 private:
 	void			_StartChapter();
 	bool			_Recent(int item) const;
+	/** how many nodes are within two relations of a Context (without other Contexts) */
+	int				_Density(int context) const;
 
 	const Snapshot*	fSnapshot;
 	std::mt19937	fRandom;
@@ -91,6 +95,7 @@ private:
 	int				fChapterLength;
 	int				fLeft;			///< nodes left in this chapter
 	bool			fAnnounce;		///< the next node is the Context of the new chapter
+	bool			fSteer = false;	///< the next chapter is chosen by its density, and the chapter that is on ends now
 };
 
 /** The colours and the pace of a theme (the music of the themes is in FlowMusic). */
@@ -173,6 +178,12 @@ public:
 	/** the nodes of the world as they are drawn at this size, far ones first (so that the near ones cover them) */
 	void			Project(float width, float height, std::vector<Projected>* nodes, std::vector<EdgeLine>* edges) const;
 
+	/** a soft turn of the view about the axis of flight (an eased roll of 50 to 80 degrees, to the one side or the other), and the flight bends the same way towards a denser cluster of the graph: the walk steers to a Context with a rich neighbourhood */
+	void			Turn();
+	/** the angle of the turns that were made (radians), where it is now and where it comes to rest */
+	float			TurnAngle() const { return fTurn; }
+	float			TurnTarget() const { return fTurnTarget; }
+
 	void			SetPaused(bool paused) { fPaused = paused; }
 	bool			Paused() const { return fPaused; }
 	/** the theme sets the pace and the sway (the change is eased in) */
@@ -201,6 +212,8 @@ private:
 	float			fSpeed;			///< the current speed (eased towards the wanted one)
 	float			fTime;
 	float			fRoll;
+	float			fTurn = 0, fTurnSpeed = 0, fTurnTarget = 0;	///< the turn: angle, its speed, where it comes to rest
+	float			fBendX = 0;		///< the path of the nodes is drawn to this side (in the picture as it is after the turn), and eases back
 	float			fSwayX, fSwayY;
 	float			fLastZ;			///< where the last node was put
 	float			fCursorX, fCursorY;	///< the path of the nodes (a slow wandering line, so that they form a corridor)

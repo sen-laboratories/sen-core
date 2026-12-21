@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#include <OS.h>
+
 #include <Entry.h>
 #include <Font.h>
 #include <View.h>
@@ -51,6 +53,7 @@ struct FlowOptions {
 	int			renderSeconds = 0;
 	int			renderWidth = 0, renderHeight = 0;
 	int			renderFps = 30;
+	team_id		parent = -1;		///< --parent <team>: the program that asked for this film; when it is gone the film is ended (and its file finished)
 	time_t		since = 0;			///< --since <seconds since 1970>: only what changed from then on (and what it is related to) is flown through, 0 = everything (a review)
 	bool		background = false;	///< --background: the film is made in a window that is put away (the film program that the dialog Make a film starts)
 	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the film (--no-sound: the picture only)

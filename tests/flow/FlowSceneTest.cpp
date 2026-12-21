@@ -232,6 +232,68 @@ main()
 	blank.Project(100, 100, &nodes, &lines);
 	CHECK(blank.Slots().empty() && nodes.empty());
 
+	// a soft turn (key R): the roll comes to rest at the turn, never jumps, the walk goes to another chapter, and the nodes made after it stand in the turned picture
+	{
+		Scene scene(&snapshot, 11);
+		for (int i = 0; i < 300; i++)
+			scene.Step(1.0f / 30);
+		const int chapter = scene.GetWalker().Chapter();
+		const float before = scene.Roll();
+		scene.Turn();
+		const float target = scene.TurnTarget();
+		CHECK(std::fabs(target) >= 0.89f && std::fabs(target) <= 1.41f);
+		float previous = scene.Roll(), biggestStep = 0, mostSpeed = 0;
+		for (int i = 0; i < 30 * 40; i++) {
+			scene.Step(1.0f / 30);
+			biggestStep = std::max(biggestStep, std::fabs(scene.Roll() - previous));
+			previous = scene.Roll();
+			mostSpeed = std::max(mostSpeed, std::fabs(scene.TurnAngle() - target));
+		}
+		CHECK(std::fabs(scene.TurnAngle() - target) < 0.01f);			// (at rest after 40 s)
+		CHECK(biggestStep < 0.02f);									// (a frame turns by a degree at the most: soft)
+		CHECK(std::fabs(scene.Roll() - before) > 0.5f || std::fabs(before) > 0.5f);
+		CHECK(scene.GetWalker().Chapters() >= 2 && scene.GetWalker().Chapter() != chapter);
+		// (and never past the target: no swing)
+		Scene second(&snapshot, 12);
+		second.Turn();
+		const float aim = second.TurnTarget();
+		bool over = false;
+		for (int i = 0; i < 30 * 40; i++) {
+			second.Step(1.0f / 30);
+			over = over || (aim > 0 ? second.TurnAngle() > aim + 0.01f : second.TurnAngle() < aim - 0.01f);
+		}
+		CHECK(!over);
+		// a steered walk prefers the denser Context: a graph where one Context has three times as much around it
+		sen::graph::Graph lopsided;
+		for (int c = 0; c < 3; c++) {
+			const std::string context = "c" + std::to_string(c);
+			lopsided.AddNode(context, context, kContext);
+			const int members = c == 2 ? 60 : 8;
+			for (int i = 0; i < members; i++) {
+				const std::string id = context + "-" + std::to_string(i);
+				lopsided.AddNode(id, id, "text/markdown");
+				lopsided.AddEdge(context, id, "contains", "relation/contains", true);
+			}
+		}
+		const Snapshot dense(lopsided);
+		int toDense = 0, total = 0;
+		for (uint32_t seed = 1; seed <= 40; seed++) {
+			Walker walker(&dense, seed);
+			walker.SetChapterLength(12);
+			for (int i = 0; i < 4; i++)
+				walker.Next();
+			const int old = walker.Chapter();
+			walker.Steer();
+			walker.Next();
+			if (old == dense.IndexOf("c2"))
+				continue;
+			total++;
+			if (walker.Chapter() == dense.IndexOf("c2"))
+				toDense++;
+		}
+		CHECK(total > 10 && toDense * 10 > total * 6);			// (the dense one most of the time: unsteered it would be one in two)
+	}
+
 	printf("%d checks, %d failed\n", sChecks, sFailed);
 	return sFailed == 0 ? 0 : 1;
 }
