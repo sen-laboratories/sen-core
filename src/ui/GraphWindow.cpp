@@ -66,7 +66,6 @@ static const uint32 kShowUnconnected = 'GWsu';
 static const uint32 kShowPrivate = 'GWsp';
 static const uint32 kSave = 'GWsv';
 static const uint32 kSaveSelection = 'GWss';
-static const uint32 kFlow = 'GWfw';
 static const uint32 kSelectionChanged = 'GWse';
 static const uint32 kPreviewToggled = 'GWpv';
 #ifdef SEN_TESTING
@@ -1288,8 +1287,6 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	BButton* save = new BButton("save", "Save as SVG" B_UTF8_ELLIPSIS, new BMessage(kSave));
 	fSaveSelection = new BButton("saveSelection", "Save selection" B_UTF8_ELLIPSIS, new BMessage(kSaveSelection));
 	fSaveSelection->SetEnabled(false);
-	BButton* flow = new BButton("flow", "Flow", new BMessage(kFlow));
-	flow->SetToolTip("A slow flight through the graph (SEN Flow)");
 	fStatus = new BStringView("status", "");
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
@@ -1301,7 +1298,6 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 			.Add(fSync)
 			.AddGlue()
 			.Add(fFrame)
-			.Add(flow)
 			.Add(fSaveSelection)
 			.Add(save)
 			.Add(fRefresh)
@@ -1501,10 +1497,6 @@ GraphWindow::MessageReceived(BMessage* message)
 			break;
 		case kTimeFrame:
 			_Start(false);
-			break;
-		case kFlow:
-			// (a program of its own: a fault of the picture or of the music must not take the server down; a second start brings the window forward)
-			be_roster->Launch("application/x-vnd.sen-labs.sen-flow");
 			break;
 		case kShowMeta:
 		case kShowUnconnected:
