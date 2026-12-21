@@ -217,6 +217,11 @@ DeskbarView::IsServerCommand(uint32 command)
 }
 
 
+/** the menu item that starts SEN Flow (a program of its own, started from here like from the Graph window) */
+static const uint32 kOpenFlow = 'DBfl';
+static const char* const kFlowSignature = "application/x-vnd.sen-labs.sen-flow";
+
+
 /** the notes plugin, if its package is installed: it has the journal */
 static bool
 FindNotesPlugin(entry_ref* ref)
@@ -247,6 +252,11 @@ DeskbarView::MessageReceived(BMessage* message)
 				today.AddString("template", templateName);
 			be_roster->Launch(&plugin, &today);
 		}
+		return;
+	}
+	if (message->what == kOpenFlow) {
+		// (a second start brings the window of the running one forward)
+		be_roster->Launch(kFlowSignature);
 		return;
 	}
 	if (message->what == B_REFS_RECEIVED) {
@@ -972,6 +982,10 @@ DeskbarView::_BuildMenu()
 	_AddOntologyMenu(menu);
 	BString ellipsis(B_UTF8_ELLIPSIS);
 	menu->AddItem(new BMenuItem((BString("Graph") << ellipsis).String(), new BMessage(sen::cmd::kUiOpenGraph)));
+	// (the other way to look at the same graph: flying through it)
+	entry_ref flow;
+	if (be_roster->FindApp(kFlowSignature, &flow) == B_OK)
+		menu->AddItem(new BMenuItem((BString("SEN Flow") << ellipsis).String(), new BMessage(kOpenFlow)));
 	menu->AddSeparatorItem();
 
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));

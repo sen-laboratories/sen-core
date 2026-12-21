@@ -77,6 +77,8 @@ public:
 
 	/** how far a film is that the dialog has asked for (0 .. 1; less than 0: none): drawn as a blue bar over the flight, a click on it stops the film */
 	void			SetFilmProgress(float fraction, const char* text);
+	/** the sound is stopped at once (the program is quitting) */
+	void			Silence() { fSound.SetMuted(true); }
 
 	/** the theme that plays now, and the seed of the journey (what a film is offered as its beginning) */
 	int				ThemeIndex() const { return fScene ? fScene->ThemeIndex() : fOptions.theme; }

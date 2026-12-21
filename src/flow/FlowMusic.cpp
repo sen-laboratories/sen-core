@@ -62,7 +62,8 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Tag      Kalimba           */ {108, 79, 96, 42, 1.4f, 1.2f, 74, 100},
 		/* Node     Koto              */ {107, 62, 88, 52, 3.0f, 0.9f, 90, 100}},
 		/* Taiko: a stroke for every Context, and a light, steady beat */ {116, Accompaniment::kBeat, 43, 54, 44, 2.0f, 104, 110, 2.4f}, 0.0f,
-		/* the Flute, high and quick: little runs of notes between the notes of the nodes */ {true, 73, 76, 94, 54, 0.55f, 1.5f, 4.0f, 82, 108}},
+		/* the Flute, high and quick: little runs of notes between the notes of the nodes */ {true, 73, 76, 94, 54, 0.55f, 1.5f, 4.0f, 82, 108}, 0.0f,
+		/* every voice starts on a quarter of a stroke of the Taiko: one rhythm */ 4},
 	// Deep Space: synthesizer pads and a round sub-bass with hushed piano keys; a vast reverb, slow notes that cross-fade
 	{"Deep Space", kLydian, 7, kReverbDungeon, 1.2f, 1.4f, {
 		/* Context  Synth Bass 2      */ {39, 36, 47, 46, 6.0f, 5.0f, 78, 80},
@@ -83,12 +84,12 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
 		/* Muted Guitar: the chops on the offbeats */ {28, Accompaniment::kWithBed, 55, 67, 54, 0.3f, 82, 35, 0.0f}, 108.0f,
 		/* the Piano, soft, that frames the groove: a chord on the first beat of a round, an answer on the third, a pickup before a fill */ {true, 0, 52, 84, 50, 0.0f, 0.0f, 0.0f, 92, 55, false}},
-	// Epic (prog rock): keyboards and synths in a mid-sized hall: a round synth bass that drives, Hammond-style rock organ, an overdriven guitar that sustains, a polysynth, an electric piano and a square
+	// Epic (prog rock): keyboards and synths in a mid-sized hall: a round synth bass that drives, Hammond-style rock organ, a clean guitar that sustains, a polysynth, an electric piano and a square
 	// lead for the nodes; a Timpani pulse and a lead synth that sings little solos between the notes (slides, a late vibrato, a swelling tone); the loudness rises and falls in a wave of about a minute
 	{"Epic", kAeolian, 7, kReverbBallroom, 1.1f, 1.0f, {
 		/* Context  Synth Bass 1      */ {38, 36, 47, 70, 5.0f, 4.0f, 90, 45},
 		/* Topic    Rock Organ        */ {18, 48, 65, 58, 3.6f, 3.0f, 84, 60},
-		/* Concept  Overdriven Guitar */ {29, 55, 76, 66, 3.4f, 2.4f, 78, 55},
+		/* Concept  Clean Guitar      */ {27, 55, 76, 56, 3.4f, 2.4f, 74, 70},
 		/* Label    Polysynth         */ {90, 72, 88, 52, 2.2f, 1.6f, 80, 70},
 		/* Tag      Electric Piano 2  */ {5, 79, 96, 54, 1.4f, 1.2f, 84, 60},
 		/* Node     Square Lead       */ {80, 55, 79, 50, 3.0f, 0.9f, 74, 70}},
@@ -169,6 +170,7 @@ Composer::_Bed(double now, const SoundTheme& sound, bool entering, std::vector<N
 		_Groove(now, sound, entering, notes);
 		return;
 	}
+	const size_t firstNote = notes->size();
 	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Context)];
 	fBedNext = now + std::max(voice.cooldown, 1.0f);
 	int bottom = -1;
@@ -208,6 +210,9 @@ Composer::_Bed(double now, const SoundTheme& sound, bool entering, std::vector<N
 			break;
 		}
 	}
+	// (the notes of the bed too start on the parts of the beat, in a theme that has one)
+	for (size_t i = firstNote; i < notes->size(); i++)
+		(*notes)[i].delay = static_cast<float>(std::max(0.0, _Snap(now + (*notes)[i].delay, sound) - now));
 	fBedBeats++;
 	fLast[0] = now;
 	fLastNote[0] = bottom;
@@ -458,6 +463,8 @@ Composer::_Voice(const Item& item, int layer, int degree, float pan, float delay
 		note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(note.velocity * RoundWeight(fBedBeats)))));
 		swung = true;
 	}
+	if (!swung)
+		delay = static_cast<float>(std::max(0.0, _Snap(now + delay, sound) - now));
 	note.delay = delay;
 	note.duration = voice.duration * sound.durationScale * (0.85f + 0.3f * Fraction(hash, 20));
 	const float across = std::max(-1.0f, std::min(1.0f, pan));
@@ -516,6 +523,17 @@ ExpressionOf(const NoteEvent& note)
 }
 
 
+double
+Composer::_Snap(double time, const SoundTheme& sound) const
+{
+	const Accompaniment& other = sound.bed2;
+	if (sound.beatSnap <= 0 || other.mode != Accompaniment::kBeat || other.beat <= 0.2f || fBeatOrigin < 0)
+		return time;
+	const double grid = other.beat / sound.beatSnap;
+	return fBeatOrigin + std::ceil((time - fBeatOrigin) / grid - 1e-6) * grid;
+}
+
+
 uint32_t
 Composer::_Random()
 {
@@ -531,8 +549,10 @@ Composer::_Beat(double now, const SoundTheme& sound, std::vector<NoteEvent>* not
 	const Accompaniment& other = sound.bed2;
 	if (other.mode != Accompaniment::kBeat || other.beat <= 0.2f)
 		return;
-	if (fBeatNext <= 0 || now - fBeatNext > 3 * other.beat)
+	if (fBeatNext <= 0 || now - fBeatNext > 3 * other.beat) {
 		fBeatNext = now;		// (the start, or a long pause: no catching up)
+		fBeatOrigin = now;
+	}
 	while (now >= fBeatNext) {
 		static const int kAccent[4] = {100, 55, 72, 55};
 		int bottom = -1;
@@ -591,6 +611,8 @@ Composer::_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>
 		note.channel = kImprovChannel;
 		note.note = pitches[index];
 		note.velocity = std::max(1, std::min(127, static_cast<int>(std::lround(solo.velocity * (last ? 80 : 90 + static_cast<int>(_Random() % 15)) / 100.0f * SwellOf(now, sound)))));
+		// (in a theme with a beat the notes of the phrase start on its parts)
+		at = _Snap(now + at, sound) - now;
 		note.delay = static_cast<float>(at);
 		note.duration = solo.noteLength * (last ? 2.2f : 0.7f + 0.2f * static_cast<float>(_Random() % 4)) * sound.durationScale / 1.3f;
 		note.pan = 64 + static_cast<int>(_Random() % 25) - 12;
@@ -613,14 +635,19 @@ Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapsho
 	while (!fStarts.empty() && now - fStarts.front() > 5.0)
 		fStarts.pop_front();
 
+	// (the strokes of the beat are made first, so that the voices can start on its parts, and are added to the notes last)
+	std::vector<NoteEvent> beat;
+
 	// there is always a Context (the default one, if there is no other): the bass is there from the first moment, in the key of C until the flight enters a Context of its own
 	if (!fBed) {
 		fRoot = 0;
 		fContext = 0;
 		fBed = true;
 		fBedBeats = 0;
+		_Beat(now, sound, &beat);
 		_Bed(now, sound, true, notes);
 	}
+	_Beat(now, sound, &beat);
 
 	for (const FocusEvent& event : events) {
 		if (event.item < 0 || event.item >= snapshot.Count())
@@ -667,10 +694,9 @@ Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapsho
 		_Bed(now, sound, fRestarted, notes);
 		fRestarted = false;
 	}
-	if (fBed) {
-		_Beat(now, sound, notes);
+	if (fBed)
 		_Improvise(now, sound, notes);
-	}
+	notes->insert(notes->end(), beat.begin(), beat.end());
 }
 
 }	// namespace flow

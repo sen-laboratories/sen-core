@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 extern char** environ;
@@ -211,6 +212,87 @@ FilmWindow::~FilmWindow()
 {
 	delete fCheck;
 	delete fPanel;
+}
+
+
+namespace {
+
+const uint32 kFlushTick = 'FMft';
+
+class FlushView : public BView {
+public:
+	FlushView(BRect frame, const char* title, const char* text)
+		:
+		BView(frame, "flush", B_FOLLOW_ALL, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
+		fTitle(title),
+		fText(text),
+		fRunner(NULL)
+	{
+		SetViewColor(B_TRANSPARENT_COLOR);
+	}
+
+	virtual ~FlushView() { delete fRunner; }
+
+	virtual void AttachedToWindow()
+	{
+		BView::AttachedToWindow();
+		fRunner = new BMessageRunner(BMessenger(this), new BMessage(kFlushTick), 40000);
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what == kFlushTick)
+			Invalidate();
+		else
+			BView::MessageReceived(message);
+	}
+
+	virtual void Draw(BRect)
+	{
+		const BRect all = Bounds();
+		SetHighColor(4, 12, 16);
+		FillRect(all);
+		SetHighColor(150, 190, 198);
+		StrokeRect(all);
+		BFont bold(be_bold_font);
+		font_height metrics;
+		bold.GetHeight(&metrics);
+		SetFont(&bold);
+		SetHighColor(240, 246, 248);
+		DrawString(fTitle.String(), BPoint(18, 16 + metrics.ascent));
+		SetFont(be_plain_font);
+		be_plain_font->GetHeight(&metrics);
+		SetHighColor(214, 226, 230);
+		DrawString(fText.String(), BPoint(18, 40 + metrics.ascent));
+		// (the bar: a track, and a blue piece that sweeps along it)
+		const BRect track(18, all.bottom - 26, all.right - 18, all.bottom - 14);
+		SetHighColor(40, 70, 110);
+		FillRoundRect(track, 4, 4);
+		const double seconds = static_cast<double>(system_time()) / 1000000.0;
+		const double phase = std::fmod(seconds * 0.9, 2.0);
+		const double along = phase < 1.0 ? phase : 2.0 - phase;
+		const float piece = track.Width() * 0.3f;
+		const float left = track.left + static_cast<float>(along) * (track.Width() - piece);
+		SetHighColor(70, 150, 255);
+		FillRoundRect(BRect(left, track.top, left + piece, track.bottom), 4, 4);
+	}
+
+private:
+	BString			fTitle;
+	BString			fText;
+	BMessageRunner*	fRunner;
+};
+
+}	// namespace
+
+
+FlushWindow::FlushWindow(const char* title, const char* text)
+	:
+	BWindow(BRect(0, 0, 459, 89), title, B_NO_BORDER_WINDOW_LOOK, B_MODAL_ALL_WINDOW_FEEL,
+		B_NOT_MOVABLE | B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AVOID_FOCUS | B_NOT_MINIMIZABLE)
+{
+	AddChild(new FlushView(Bounds(), title, text));
+	CenterOnScreen();
 }
 
 
@@ -397,6 +479,7 @@ FilmWindow::_Stop()
 	fStopped = system_time();
 	BMessenger(NULL, fTeam).SendMessage(B_QUIT_REQUESTED);
 	fStatus->SetText("Stopping" B_UTF8_ELLIPSIS " what was made so far is kept.");
+	_Overlay(fLastFraction, "Stopped: flushing the buffer to disk" B_UTF8_ELLIPSIS);
 	_Update();
 }
 
@@ -483,7 +566,9 @@ FilmWindow::MessageReceived(BMessage* message)
 				fStatus->SetText(text.String());
 				BString overlay;
 				overlay << "Making the film " << static_cast<int>(100.0f * frames / of) << " %  (" << frames / fps << " of " << of / fps << " seconds)";
-				_Overlay(static_cast<float>(frames) / of, overlay.String());
+				fLastFraction = static_cast<float>(frames) / of;
+				if (fStopped == 0)
+					_Overlay(fLastFraction, overlay.String());
 			} else if (state == "done") {
 				fFinishedByReport = true;
 				fBar->SetTo(100, NULL, "100 %");

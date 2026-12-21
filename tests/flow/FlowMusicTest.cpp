@@ -118,7 +118,7 @@ main()
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
 		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[6] == 10 && epic.reverb == kReverbBallroom);
-		CHECK(epic.voices[0].program == 38 && epic.voices[1].program == 18 && epic.voices[2].program == 29 && epic.voices[3].program == 90 && epic.voices[4].program == 5 && epic.voices[5].program == 80);
+		CHECK(epic.voices[0].program == 38 && epic.voices[1].program == 18 && epic.voices[2].program == 27 && epic.voices[3].program == 90 && epic.voices[4].program == 5 && epic.voices[5].program == 80);
 		CHECK(epic.bed2.program == 47 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f);
 		CHECK(epic.improv.active && epic.improv.phrases && epic.improv.program == 81 && epic.swell > 0.2f && epic.swell < 0.5f);
 		CHECK(epic.cooldownScale < SoundThemeAt(1).cooldownScale);
@@ -235,8 +235,8 @@ main()
 					panBad++;
 				if (theme.voices[note.channel - 1].program >= 56 && theme.voices[note.channel - 1].program <= 63)
 					brass++;
-				if (note.delay == 0)
-					starts[note.channel].push_back(now);
+				if (note.delay == 0 || (theme.beatSnap > 0 && note.channel == 1))
+					starts[note.channel].push_back(now + note.delay);
 			}
 			if (composer.Root() != lastRoot) {
 				if (lastRoot >= 0)
@@ -251,7 +251,7 @@ main()
 		CHECK(brass == 0);
 		// the density: calm, not silent, not a wall (the flight is four minutes)
 		CHECK(total > 40 && total < (theme.bpm > 0 ? 1200 : 600));		// (a groove has a bass note about every two thirds of a second)
-		for (int layer = 1; layer < 6 && theme.bpm == 0; layer++) {
+		for (int layer = 1; layer < 6 && theme.bpm == 0 && theme.beatSnap == 0; layer++) {
 			// (the notes of a groove wait for the beat, so their start is not the time of the event: tested with the groove)
 			// the cooldown of the voice is kept
 			const VoiceSound& voice = theme.voices[layer];
@@ -269,8 +269,8 @@ main()
 			for (size_t i = 1; i < bed.size(); i++)
 				widest = std::max(widest, bed[i] - bed[i - 1]);
 			CHECK(bed.size() >= static_cast<size_t>(200 / period));
-			CHECK(widest <= period + 0.1);
-			CHECK(bed.back() >= 240 - period - 0.1);
+			CHECK(widest <= period + (theme.beatSnap > 0 ? 0.7 : 0.1));
+			CHECK(bed.back() >= 240 - period - (theme.beatSnap > 0 ? 0.7 : 0.1));
 		}
 		CHECK(keyChanges >= 1);
 		// the second voice: none, a stroke for every Context that is entered (at most once in a while), or a pad with every note of the bed
@@ -426,12 +426,12 @@ main()
 			event.layer = Layer::Node;
 			composer.Compose({event}, snapshot, 100, &notes);
 			CHECK(notes.size() == 1 + around.size());
-			CHECK(notes[0].channel == 6 && notes[0].delay == 0);
+			CHECK(notes[0].channel == 6 && notes[0].delay >= 0 && notes[0].delay <= 0.6f + 1e-4f);		// (on the next part of a stroke of the beat)
 			std::set<int> channels;
 			float last = 0;
 			for (size_t n = 1; n < notes.size(); n++) {
 				channels.insert(notes[n].channel);
-				CHECK(notes[n].delay > last);		// (one after the other)
+				CHECK(notes[n].delay >= last);		// (one after the other)
 				last = notes[n].delay;
 			}
 			for (Layer layer : around)
@@ -537,6 +537,35 @@ main()
 				newKey = newKey || (note.channel == 1 && note.note % 12 == composer.Root());
 		}
 		CHECK(newKey);
+	}
+
+	// the Asian theme: every voice (the nodes, the bed, the flute) starts on a quarter of a stroke of the Taiko, so that it is all in one rhythm
+	{
+		Scene scene(&snapshot, 5);
+		Composer composer;
+		composer.SetTheme(3);
+		std::vector<double> strokes, starts;
+		double now = 0;
+		for (int frame = 0; frame < 30 * 180; frame++) {
+			std::vector<FocusEvent> events;
+			scene.Step(1.0f / 30, &events);
+			now += 1.0 / 30;
+			std::vector<NoteEvent> notes;
+			composer.Compose(events, snapshot, now, &notes);
+			for (const NoteEvent& note : notes)
+				(note.channel == kAccompanimentChannel ? strokes : starts).push_back(now + note.delay);
+		}
+		const double grid = SoundThemeAt(3).bed2.beat / SoundThemeAt(3).beatSnap;
+		CHECK(strokes.size() > 50 && starts.size() > 150);
+		int off = 0;
+		for (double t : starts) {
+			const double k = (t - strokes[0]) / grid;
+			if (std::fabs(k - std::round(k)) > 0.01)
+				off++;
+		}
+		CHECK(off == 0);
+		for (int t = 0; t < kThemeCount; t++)
+			CHECK((t == 3) == (SoundThemeAt(t).beatSnap > 0));
 	}
 
 	// there is always a Context: the bass begins with the very first frame, before any event, in every theme, and a Context that is entered then changes the key

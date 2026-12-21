@@ -131,9 +131,19 @@ public:
 	/** a film that is being made is ended with Flow (its file is finished: left alone it would run on without anyone, and be unplayable until it is done), the dialog goes */
 	void EndFilm()
 	{
+		fView->Silence();		// (it stops at once: the rest is waiting)
 		if (fFilm == NULL)
 			return;
-		fFilm->EndFilm();
+		if (fFilm->Busy()) {
+			// the film program is finishing its file: a small dialog says so, with nothing else of Flow around it
+			if (!IsHidden())
+				Hide();
+			FlushWindow* flush = new FlushWindow("Saving the film", "Flushing the buffer to disk" B_UTF8_ELLIPSIS " the film is finished first.");
+			flush->Show();
+			fFilm->EndFilm();
+			if (flush->Lock())
+				flush->Quit();
+		}
 		if (fFilm->Lock()) {
 			fFilm->Quit();
 			fFilm = NULL;
@@ -207,10 +217,11 @@ public:
 
 	virtual bool QuitRequested()
 	{
-		// (the window may be gone already: it ended the film itself)
-		if (fWindow != NULL && BMessenger(fWindow).IsValid() && fWindow->Lock()) {
-			fWindow->EndFilm();
-			fWindow->Unlock();
+		// the window ends a film that is being made, in its own thread: waiting here would hold the lock of the application, and the small dialog that says what is being waited for could not be drawn
+		if (fWindow != NULL && BMessenger(fWindow).IsValid() && !fQuitAsked) {
+			fQuitAsked = true;
+			fWindow->PostMessage(B_QUIT_REQUESTED);
+			return false;
 		}
 		return BApplication::QuitRequested();
 	}
@@ -307,6 +318,7 @@ private:
 
 	FlowOptions		fOptions;
 	FlowWindow*		fWindow;
+	bool			fQuitAsked = false;
 };
 
 

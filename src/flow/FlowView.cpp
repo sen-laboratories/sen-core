@@ -1018,21 +1018,23 @@ FlowView::_OpenItem(int item)
 }
 
 
-/** a blue bar with a text in it, over whatever is drawn (a dark rim so that it shows on the bright and on the dark) */
+/** a bar with a text in it, on a panel that is as see-through as the help (the same dark glass, the same rim): the bar is blue, the text white */
 void
 FlowView::_DrawProgressBar(BView* target, BRect bar, float fraction, const char* text)
 {
 	target->PushState();
-	target->SetHighColor(0, 0, 0, 150);
 	target->SetDrawingMode(B_OP_ALPHA);
 	target->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-	target->FillRoundRect(bar.InsetByCopy(-3, -3), 6, 6);
-	target->SetHighColor(40, 70, 110);
+	const BRect panel = bar.InsetByCopy(-12, -10);
+	target->SetHighColor(4, 12, 16, 195);
+	target->FillRoundRect(panel, 10, 10);
+	target->SetHighColor(150, 190, 198, 90);
+	target->StrokeRoundRect(panel, 10, 10);
+	target->SetHighColor(70, 110, 150, 110);
 	target->FillRoundRect(bar, 4, 4);
-	target->SetHighColor(70, 150, 255);
+	target->SetHighColor(70, 150, 255, 235);
 	target->FillRoundRect(BRect(bar.left, bar.top, bar.left + std::max(8.0f, bar.Width() * std::min(1.0f, fraction)), bar.bottom), 4, 4);
-	target->SetDrawingMode(B_OP_COPY);
-	target->SetHighColor(255, 255, 255);
+	target->SetHighColor(240, 246, 248, 245);
 	font_height metrics;
 	target->GetFontHeight(&metrics);
 	BString label(text);
@@ -1060,7 +1062,7 @@ FlowView::SetFilmProgress(float fraction, const char* text)
 	fFilmFraction = fraction;
 	fFilmText = text != NULL ? text : "";
 	if (was || fraction >= 0)
-		Invalidate(_FilmBar().InsetByCopy(-6, -6));
+		Invalidate(_FilmBar().InsetByCopy(-14, -12));
 }
 
 
@@ -1113,7 +1115,7 @@ FlowView::MouseDown(BPoint where)
 	}
 	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
 		return;
-	if (fFilmFraction >= 0 && _FilmBar().InsetByCopy(-6, -6).Contains(where)) {
+	if (fFilmFraction >= 0 && _FilmBar().InsetByCopy(-12, -10).Contains(where)) {
 		Window()->PostMessage(kFlowFilmStop);		// (the bar of the film is a button: it stops it)
 		return;
 	}

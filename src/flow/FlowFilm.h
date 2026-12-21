@@ -47,6 +47,12 @@ inline constexpr const char* kFlowSignature = "application/x-vnd.sen-labs.sen-fl
  * The dialog "Make a film": the theme, the length, the size, the frame rate, the format, the music and the file. A film is made by a second Flow (`sen_flow --render ...`, which
  * flies as fast as the machine can and writes the frames), started from here; it reports how far it is, and Stop ends it.
  */
+/** A small borderless window with a bar that moves back and forth, the same dark glass as the help of Flow: it is shown while Flow waits for a film to be finished and written to disk, when it quits. */
+class FlushWindow : public BWindow {
+public:
+					FlushWindow(const char* title, const char* text);
+};
+
 class FilmWindow : public BWindow {
 public:
 					/** @p flight is the window of the flight, where the bar of the progress is drawn while the dialog is put away */
@@ -89,6 +95,7 @@ private:
 	BFilePanel*		fPanel;
 	BMessageRunner*	fCheck;
 	BMessenger		fFlight;
+	float			fLastFraction = 0;
 	uint32_t		fSeed;
 	team_id			fTeam;
 	bigtime_t		fStopped;		///< when Stop was asked, 0 = not

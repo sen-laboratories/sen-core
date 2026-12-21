@@ -82,6 +82,7 @@ struct SoundTheme {
 	float			bpm;				///< 0, or the tempo of a groove: the bass is a pattern on the beat, and the notes of the other voices snap to the eighth notes
 	Improvisation	improv;				///< a voice that plays along between the notes of the nodes (active = false: none)
 	float			swell = 0;			///< 0, or how far the loudness of the voices rises and falls in a slow wave of about a minute (0.3: a third louder at the crest, a third softer in the trough): intensity
+	int				beatSnap = 0;		///< 0, or into how many parts a stroke of the beat (bed2, kBeat) is divided: the voices start on these parts, so that everything is in the same rhythm
 };
 
 const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Epic
@@ -128,7 +129,7 @@ public:
 	int				Root() const { return fRoot; }
 
 	/** the bed starts again with the next frame (after a mute or a change of the theme) */
-	void			Restart() { fBedNext = 0; fGroovePos = 0; fBeatNext = 0; fImproNext = 0; fRestarted = true; }
+	void			Restart() { fBedNext = 0; fGroovePos = 0; fBeatNext = 0; fBeatOrigin = -1; fImproNext = 0; fRestarted = true; }
 
 	/** the notes for the events of one step of the scene; @p now is a clock in seconds that goes on while the flight is paused (the bass does not stop) */
 	void			Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes);
@@ -139,6 +140,8 @@ private:
 	/** the bass pattern of a groove: the next piece of it (a half bar), played ahead of time so that it stays on the beat */
 	void			_Groove(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes);
 	/** the steady pulse of a theme that has one (Accompaniment::kBeat) */
+	/** the time of the next part of a stroke of the beat from @p time on (the time itself in a theme without a snap, or before the beat has begun) */
+	double			_Snap(double time, const SoundTheme& sound) const;
 	void			_Beat(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
 	/** a phrase of the improvising voice, if it is time and the nodes are quiet */
 	void			_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
@@ -162,6 +165,8 @@ private:
 	std::deque<double>	fStarts;
 	bool			fRestarted = false;	///< the bed starts again after a change of the theme: it is an entrance, as when a Context is entered
 	double			fBeatNext = 0;
+	double			fBeatOrigin = -1;	///< the time of a stroke of the beat (the strokes are origin + k beats), -1 before the first
+
 	int				fBeatCount = 0;
 	double			fImproNext = 0;
 	int				fImproNote = -1;	///< the last note of the improvisation
