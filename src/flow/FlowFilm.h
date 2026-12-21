@@ -64,6 +64,8 @@ public:
 
 	/** the theme and the journey that the flight shows now, offered for the next movie (not while one is being made) */
 	void			Offer(int theme, uint32_t seed);
+	/** what the dialog is set to (length, size, speed, format, time frame, music, file, and where the window is) is kept for the next start of Flow */
+	void			SaveSettings();
 	/** a movie is being made */
 	bool			Busy() const { return fTeam >= 0; }
 	/** a movie that is being made is ended and its file is finished (the program is asked to quit and waited for, up to 15 s, then it is killed): when Flow itself quits */
@@ -71,6 +73,7 @@ public:
 
 private:
 	void			_Overlay(float fraction, const char* text);
+	void			_RestoreSettings();
 	void			_Start();
 	void			_Stop();
 	void			_Update();

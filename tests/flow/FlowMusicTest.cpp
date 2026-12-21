@@ -114,14 +114,14 @@ main()
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
 	// Epic (prog rock), after the specification: Dorian, the big hall (the cavern, with the high sends of the atmospheric voices and moderate ones for the plucked bass and guitar), fretless bass,
-	// rock organ, Mellotron-like synth strings, pan flute, brightness and a STEEL guitar (no electric one: harsh in a SoundFont), a Soundtrack pad whose strokes are the pulse, no improvising voice, a wave of intensity
+	// rock organ, Mellotron-like synth strings, pan flute, brightness and a mellow JAZZ guitar (the steel guitar was too close to the Asian pluck; no overdriven one), a Soundtrack pad whose strokes are the pulse, no improvising voice, a wave of intensity
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
 		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[5] == 9 && epic.scale[6] == 10 && epic.reverb == kReverbCavern);
-		CHECK(epic.voices[0].program == 35 && epic.voices[1].program == 18 && epic.voices[2].program == 51 && epic.voices[3].program == 75 && epic.voices[4].program == 100 && epic.voices[5].program == 25);
-		CHECK(epic.bed2.program == 97 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f && epic.beatSnap > 0 && !epic.improv.active);
+		CHECK(epic.voices[0].program == 35 && epic.voices[1].program == 18 && epic.voices[2].program == 51 && epic.voices[3].program == 75 && epic.voices[4].program == 100 && epic.voices[5].program == 26);
+		CHECK(epic.bed2.program == 97 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f && epic.beatSnap > 0 && epic.improv.active && epic.improv.phrases && epic.improv.program == 18 && !epic.improv.expressive && epic.voices[1].volume >= 100);
 		CHECK(epic.voices[1].velocity >= 38 && epic.voices[1].velocity <= 52 && epic.voices[2].velocity >= 38 && epic.voices[2].velocity <= 52);
-		CHECK(epic.voices[5].velocity >= 52 && epic.voices[5].velocity <= 68 && epic.voices[5].reverbSend >= 65 && epic.voices[5].reverbSend <= 75 && epic.voices[0].reverbSend >= 65 && epic.voices[0].reverbSend <= 75);
+		CHECK(epic.voices[5].velocity >= 38 && epic.voices[5].velocity <= 52 && epic.voices[5].reverbSend >= 65 && epic.voices[5].reverbSend <= 75 && epic.voices[0].reverbSend >= 65 && epic.voices[0].reverbSend <= 75);
 		CHECK(epic.voices[2].reverbSend >= 95 && epic.bed2.reverbSend >= 95 && epic.voices[4].reverbSend >= 95);
 		CHECK(epic.voices[1].duration * epic.durationScale >= 3.0f && epic.voices[2].duration * epic.durationScale >= 3.0f && epic.voices[2].duration * epic.durationScale <= 5.0f);
 		CHECK(epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale >= 0.4f - 1e-4f && epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale <= 0.55f + 1e-4f);
@@ -209,9 +209,11 @@ main()
 								lastExpression = step.value;
 							}
 						}
-						if (theme.improv.phrases && (!ordered || firstExpression < 0 || firstExpression > 70 || lastExpression < 80))
+						if (theme.improv.phrases && theme.improv.expressive && (!ordered || firstExpression < 0 || firstExpression > 70 || lastExpression < 80))
 							improvBad++;
 					}
+					if (!theme.improv.expressive && (note.expressive || note.bend != 0 || note.vibrato != 0))
+						improvBad++;
 					if (!theme.improv.active || note.note < theme.improv.low || note.note > theme.improv.high || !InScale(note.note, composer.Root(), theme)
 						|| note.velocity < 1 || note.velocity > theme.improv.velocity * (1.2 + theme.swell) + 1 || note.delay < 0 || note.duration <= 0.2f)
 						improvBad++;

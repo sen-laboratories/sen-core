@@ -6,6 +6,7 @@
 #include "FlowView.h"
 
 #include "FlowFilm.h"
+#include "FlowSettings.h"
 #include "FlowRaster.h"
 #include "FlowWave.h"
 
@@ -185,8 +186,11 @@ FlowView::AttachedToWindow()
 	MakeFocus(true);
 	fBitmapDirty = true;
 	// (the synthesiser starts while the graph is read)
-	if (fOptions.sound)
+	if (fOptions.sound) {
 		fSound.Start(fOptions.theme);
+		if (fOptions.render.empty() && !fOptions.background && !GetFlowBool("sound", true))
+			fSound.SetMuted(true);		// (it was switched off with M the last time)
+	}
 	fRunner = new BMessageRunner(BMessenger(this), new BMessage(kFlowTick), kFrameTime);
 }
 
@@ -291,6 +295,8 @@ FlowView::MessageReceived(BMessage* message)
 			}
 			_Frame();
 			const bigtime_t drawStart = system_time();
+			if (fFadeSeconds > 0)
+				fAllDirty = true;		// (a fade darkens the whole picture, every frame)
 			if (fAllDirty || fBitmap == NULL || fBitmap->Bounds().IntegerWidth() != Bounds().IntegerWidth()
 				|| fBitmap->Bounds().IntegerHeight() != Bounds().IntegerHeight()) {
 				Invalidate();
@@ -672,14 +678,14 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 		const float gap = fFonts[TextOp::kBar].StringWidth("MMMM");
 		float widths[kThemeCount], total = 0;
 		for (int i = 0; i < kThemeCount; i++) {
-			widths[i] = fFonts[i == fScene->ThemeIndex() ? TextOp::kBarSelected : TextOp::kBar].StringWidth(ThemeAt(i).name);
+			widths[i] = fFonts[i == fScene->ThemeIndex() ? TextOp::kBarSelected : TextOp::kBar].StringWidth(("1 " + std::string(ThemeAt(i).name)).c_str());
 			total += widths[i] + (i > 0 ? gap : 0);
 		}
 		float x = (width - total) / 2;
 		for (int i = 0; i < kThemeCount; i++) {
 			const bool selected = i == fScene->ThemeIndex();
 			TextOp op;
-			op.text = ThemeAt(i).name;
+			op.text = std::to_string(i + 1) + " " + ThemeAt(i).name;		// (the number is the key that chooses it)
 			op.x = x;
 			op.y = height - 30 - hintHeight.descent;
 			op.font = selected ? TextOp::kBarSelected : TextOp::kBar;
@@ -750,9 +756,31 @@ FlowView::_DrawText(BView* target)
 void
 FlowView::_NextTheme()
 {
+	if (fScene)
+		_SwitchTheme(fScene->ThemeIndex() + 1);
+}
+
+
+/** a number key chooses a theme, and Flow keeps it for the next start (the movie programs and the like do not) */
+void
+FlowView::_ChooseTheme(int theme)
+{
+	if (!fScene || theme < 0 || theme >= kThemeCount)
+		return;
+	_SwitchTheme(theme);
+	if (fOptions.render.empty() && !fOptions.background) {
+		SetFlowInt("theme", theme);
+		_Hint(std::string(ThemeAt(theme).name) + ": this theme is kept for the next start", 3.0f);
+	}
+}
+
+
+void
+FlowView::_SwitchTheme(int theme)
+{
 	if (!fScene)
 		return;
-	fScene->SetTheme(fScene->ThemeIndex() + 1);
+	fScene->SetTheme(theme);
 	fComposer.SetTheme(fScene->ThemeIndex());
 	fSound.ApplyTheme(fScene->ThemeIndex());
 	if (fAudio)
@@ -773,6 +801,7 @@ FlowView::_DrawHelp(BView* target)
 	static const char* const kLines[][2] = {
 		{"Space", "pause and go on flying"},
 		{"T", "the next theme: colours, speed and music"},
+		{"1 - 7", "a theme of your own choice, kept for the next start"},
 		{"A", "a new theme with every new Context, on or off"},
 		{"M", "sound on or off"},
 		{"I", "technical information: frames, times, size"},
@@ -840,6 +869,15 @@ FlowView::_ShowThemes(float seconds)
 
 
 void
+FlowView::FadeOut(float seconds)
+{
+	fFadeFrom = system_time();
+	fFadeSeconds = seconds;
+	fSound.FadeOut(seconds);
+}
+
+
+void
 FlowView::_Hint(const std::string& text, float seconds)
 {
 	fHint = text;
@@ -877,6 +915,16 @@ FlowView::Draw(BRect updateRect)
 		}
 		if (fFilmFraction >= 0)
 			_DrawProgressBar(this, _FilmBar(), fFilmFraction, fFilmText.c_str());
+		if (fFadeSeconds > 0) {
+			// the end: the picture goes dark (the music goes down with it)
+			const float t = std::min(1.0f, static_cast<float>(system_time() - fFadeFrom) / (fFadeSeconds * 1000000.0f));
+			PushState();
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			SetHighColor(0, 0, 0, static_cast<uint8>(255 * t * t * (3 - 2 * t)));
+			FillRect(Bounds());
+			PopState();
+		}
 		return;
 	}
 	// (nothing to fly through yet)
@@ -907,10 +955,15 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 		case 'T':
 			_NextTheme();
 			break;
+		case '1': case '2': case '3': case '4': case '5': case '6': case '7':
+			_ChooseTheme(bytes[0] - '1');
+			break;
 		case 'a':
 		case 'A':
 			fCycle = !fCycle;
 			fCycleContext = -1;
+			if (fOptions.render.empty() && !fOptions.background)
+				SetFlowBool("cycle", fCycle);
 			_Hint(fCycle ? "A new theme with every new Context" : "The theme stays", 2.5f);
 			break;
 		case 'h':
@@ -937,6 +990,8 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 		case 'm':
 		case 'M':
 			fSound.SetMuted(!fSound.Muted());
+			if (fOptions.render.empty() && !fOptions.background)
+				SetFlowBool("sound", !fSound.Muted());
 			if (!fSound.Muted())
 				fComposer.Restart();
 			_Hint(fSound.Muted() ? "Sound off" : (fSound.Working() || !fSound.Ready() ? "Sound on" : "Sound on, but there is no synthesiser"), 2.5f);
@@ -1007,6 +1062,11 @@ FlowView::_OpenItem(int item)
 {
 	if (item < 0 || item >= fSnapshot.Count())
 		return;
+	if (fFullScreen) {
+		// (the file manager and Shoji open behind the full screen window, out of sight)
+		_Hint("Opening a node is not possible in full screen mode (F or Esc leaves it)", 3.5f);
+		return;
+	}
 	const auto found = fFiles.find(fSnapshot.At(item).id);
 	if (found == fFiles.end()) {
 		_Hint("There is no file to open for this one", 2.5f);

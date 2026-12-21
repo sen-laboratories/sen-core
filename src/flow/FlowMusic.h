@@ -61,6 +61,7 @@ struct Improvisation {
 	int		volume;			///< controller 7
 	int		reverbSend;		///< controller 91
 	bool	phrases = true;	///< false: the voice plays no phrases of its own (the groove uses the channel for its piano)
+	bool	expressive = true;	///< slides into the notes and a late vibrato (a bowed string); false: the notes are plain (an organ)
 };
 
 inline constexpr int kAccompanimentChannel = 7;

@@ -220,6 +220,18 @@ FlowSound::SetMuted(bool muted)
 }
 
 
+void
+FlowSound::FadeOut(float seconds)
+{
+	fFadeStart = system_time();
+	fFadeLength = std::max<bigtime_t>(1, static_cast<bigtime_t>(seconds * 1000000.0f));
+	for (int index = 0; index < kChannelCount; index++)
+		fFadeSent[index] = -1;
+	fRamping = false;		// (the volumes are the fade's now)
+	fFading = true;
+}
+
+
 /** everything that rings is switched off, and what was waiting is dropped */
 void
 FlowSound::_Silence()
@@ -303,6 +315,17 @@ FlowSound::Tick()
 		fQueue.erase(fQueue.begin());
 		if (!fMuted)
 			_Send(event);
+	}
+	if (fFading && fSynth != NULL) {
+		// the volume of every channel goes down with the square of the time left: it sounds even, as a fade does
+		const float left = 1.0f - std::min(1.0f, static_cast<float>(now - fFadeStart) / static_cast<float>(fFadeLength));
+		for (int index = 0; index < kChannelCount; index++) {
+			const int volume = static_cast<int>(std::lround(fVolume[index] * left * left));
+			if (volume != fFadeSent[index]) {
+				fFadeSent[index] = volume;
+				fSynth->ControlChange(static_cast<uchar>(index + 1), kVolume, static_cast<uchar>(volume));
+			}
+		}
 	}
 	if (fRamping && fSynth != NULL) {
 		// 1.5 s, eased: what the channels were -> what the new theme wants

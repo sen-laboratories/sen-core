@@ -77,6 +77,10 @@ public:
 
 	/** how far a movie is that the dialog has asked for (0 .. 1; less than 0: none): drawn as a blue bar over the flight, a click on it stops the movie */
 	void			SetFilmProgress(float fraction, const char* text);
+	/** the picture goes dark and the music down over @p seconds (the program is quitting) */
+	void			FadeOut(float seconds);
+	/** the window covers the screen: a click on a node opens nothing, Shoji would be hidden behind it */
+	void			SetFullScreen(bool on) { fFullScreen = on; }
 	/** the sound is stopped at once (the program is quitting) */
 	void			Silence() { fSound.SetMuted(true); }
 
@@ -115,6 +119,9 @@ private:
 	void			_MarkTiles(float left, float top, float right, float bottom);
 	void			_ShowThemes(float seconds);
 	void			_NextTheme();
+	/** a theme that is chosen with a number key: it is kept for the next start */
+	void			_ChooseTheme(int theme);
+	void			_SwitchTheme(int theme);
 	void			_DrawHelp(BView* target);
 	void			_DrawProgressBar(BView* target, BRect area, float fraction, const char* text);
 	BRect			_FilmBar() const;
@@ -170,6 +177,9 @@ private:
 	std::string		fFilmError;		///< why the movie failed, for the report
 	uint32_t		fSeedUsed = 0;
 	bigtime_t		fLastReport = 0;
+	bool			fFullScreen = false;
+	bigtime_t		fFadeFrom = 0;		///< the picture fades out from this time ...
+	float			fFadeSeconds = 0;	///< ... for this long (0: not)
 	float			fFilmFraction = -1;	///< the movie that is being made: how far it is, less than 0 none
 	std::string		fFilmText;
 	float			fFixedStep;			///< seconds that a frame advances the flight, 0 = by the clock

@@ -43,6 +43,8 @@ public:
 	/** the instruments, volumes and the room of a theme; what rings goes on ringing */
 	void			ApplyTheme(int theme);
 	void			SetMuted(bool muted);
+	/** the volume of every channel goes down to nothing over @p seconds (the program is quitting: a soft end, not a cut) */
+	void			FadeOut(float seconds);
 	bool			Muted() const { return fMuted; }
 	bool			Ready() const { return fReady; }
 	/** true if there is a synthesiser with a SoundFont that will make sound (false: silent, Status() says why) */
@@ -84,6 +86,9 @@ private:
 	int				fVolumeFrom[kChannelCount], fReverbSendFrom[kChannelCount];
 	bigtime_t		fRampStart;
 	bool			fRamping;
+	bool			fFading = false;
+	bigtime_t		fFadeStart = 0, fFadeLength = 1;
+	int				fFadeSent[kChannelCount];
 	bool			fThemeApplied;						///< a theme has been set up before (the first one is set at once)
 	sem_id			fLock;			///< guards fStatus (the thread writes it)
 };

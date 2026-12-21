@@ -4,6 +4,7 @@
  */
 
 #include "FlowFilm.h"
+#include "FlowSettings.h"
 #include "FlowView.h"
 
 #include "../graph/GraphData.h"
@@ -31,19 +32,41 @@ using namespace sen::flow;
 
 static const uint32 kGraphRead = 'FLgr';
 static const uint32 kFlowCursorCheck = 'FLcc';
+static const uint32 kFlowFadeDone = 'FLfe';
+
+/** where the window was when Flow was left (a position and size that still show on the screen), else where it starts */
+static BRect
+InitialFrame(const FlowOptions& options)
+{
+	if (!options.render.empty())
+		return BRect(10, 30, 10 + options.renderWidth - 1, 30 + options.renderHeight - 1);
+	BRect frame(60, 60, 1019, 619);
+	BRect wanted;
+	if (!options.background && GetFlowRect("window", &wanted) && wanted.Width() >= 319 && wanted.Height() >= 199) {
+		const BRect screen = BScreen().Frame();
+		// (a screen that is gone, or smaller than before: at least a good part of the window must be on one)
+		const BRect shown = wanted & screen;
+		if (shown.IsValid() && shown.Width() >= 200 && shown.Height() >= 120)
+			frame = wanted;
+	}
+	return frame;
+}
+
 
 /** The window of Flow: just the picture. The full screen is a window without a border that covers the screen. */
 class FlowWindow : public BWindow {
 public:
 	FlowWindow(const FlowOptions& options)
 		:
-		BWindow(options.render.empty() ? BRect(60, 60, 1019, 619) : BRect(10, 30, 10 + options.renderWidth - 1, 30 + options.renderHeight - 1), "SEN Flow", B_TITLED_WINDOW, B_QUIT_ON_WINDOW_CLOSE | B_AUTO_UPDATE_SIZE_LIMITS),
+		BWindow(InitialFrame(options), "SEN Flow", B_TITLED_WINDOW, B_QUIT_ON_WINDOW_CLOSE | B_AUTO_UPDATE_SIZE_LIMITS),
 		fView(new FlowView(options)),
 		fFull(false),
 		fCursorHidden(false),
 		fLastMove(0),
 		fCursorRunner(NULL),
 		fFilm(NULL),
+		fFadeRunner(NULL),
+		fFading(false),
 		fSince(options.since),
 		fRendering(!options.render.empty())
 	{
@@ -55,6 +78,26 @@ public:
 
 	virtual bool QuitRequested()
 	{
+		// a soft end: the picture goes dark and the music down (not while a movie is made or finished: that has its own dialog, and the movie program has no one to hear it); a second request ends it at once
+		if (!fFading && !fRendering && !(fFilm != NULL && fFilm->Busy())) {
+			fFading = true;
+			fView->FadeOut(1.8f);
+			delete fFadeRunner;
+			fFadeRunner = new BMessageRunner(BMessenger(this), new BMessage(kFlowFadeDone), 1900000, 1);
+			return false;
+		}
+		delete fFadeRunner;
+		fFadeRunner = NULL;
+		if (!fRendering) {
+			// what Flow is left as is the way it starts the next time: the place and size of the window (the one it has when it is not full screen) and the full screen
+			const BRect frame = fFull ? fWindowFrame : Frame();
+			BMessage settings = ReadFlowSettings();
+			settings.RemoveName("window");
+			settings.RemoveName("full_screen");
+			settings.AddRect("window", frame);
+			settings.AddBool("full_screen", fFull);
+			WriteFlowSettings(settings);
+		}
 		_Full(false);
 		delete fCursorRunner;
 		fCursorRunner = NULL;
@@ -109,6 +152,10 @@ public:
 				if (fFilm != NULL)
 					fFilm->PostMessage('FMst');
 				break;
+			case kFlowFadeDone:
+				if (fFading)
+					PostMessage(B_QUIT_REQUESTED);		// (the fade is over: the second request is the real one)
+				break;
 			case kFlowMouseMoved:
 				// (in the full screen the pointer is shown while it moves, so that nodes can be pointed at, and goes away after a few seconds of rest)
 				fLastMove = system_time();
@@ -145,6 +192,7 @@ public:
 				flush->Quit();
 		}
 		if (fFilm->Lock()) {
+			fFilm->SaveSettings();
 			fFilm->Quit();
 			fFilm = NULL;
 		}
@@ -156,6 +204,7 @@ private:
 		if (on == fFull)
 			return;
 		fFull = on;
+		fView->SetFullScreen(on);
 		if (on) {
 			fWindowFrame = Frame();
 			const BRect screen = BScreen(this).Frame();
@@ -188,6 +237,8 @@ private:
 	bigtime_t	fLastMove;
 	BMessageRunner*	fCursorRunner;
 	FilmWindow*	fFilm;
+	BMessageRunner*	fFadeRunner;
+	bool		fFading;		///< the soft end has begun (the next request to quit is the real one)
 	time_t		fSince;			///< the time frame of a review (0: everything)
 	bool		fRendering;		///< this program makes a movie
 };
@@ -248,7 +299,10 @@ public:
 			else if (strcmp(argv[i], "--no-sound") == 0)
 				fOptions.sound = fOptions.renderSound = false;
 			else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
+			{
 				fOptions.theme = atoi(argv[++i]);
+				fThemeGiven = true;
+			}
 			else if (strcmp(argv[i], "--render") == 0 && i + 2 < argc) {
 				// --render <file.mkv|.avi|.ogv> <seconds> [<width>x<height> [<frames a second>]]: a video of the flight with its music, made as fast as the machine can (--no-sound: the picture only)
 				fOptions.render = argv[++i];
@@ -289,13 +343,24 @@ public:
 				}
 			}
 		}
+		if (fOptions.render.empty() && !fOptions.background) {
+			// what was chosen the last time: the theme (unless one is asked for) and a new theme with every Context
+			if (!fThemeGiven)
+				fOptions.theme = std::max(0, std::min(kThemeCount - 1, GetFlowInt("theme", fOptions.theme)));
+			if (!fOptions.cycle)
+				fOptions.cycle = GetFlowBool("cycle", false);
+		}
 		fWindow = new FlowWindow(fOptions);
 		// The movie that the dialog asks for is made in a window that is never shown: it is only there to have the size of the picture (a window that is shown, or
 		// minimised, comes to the front and hides the dialog, and every frame of it would be drawn on the screen as well).
 		if (fOptions.background)
 			fWindow->Run();
-		else
+		else {
 			fWindow->Show();
+			// (full screen, as it was left)
+			if (fOptions.render.empty() && GetFlowBool("full_screen", false))
+				fWindow->PostMessage(kFlowFullScreen);
+		}
 		thread_id reader = spawn_thread(_Read, "flow read", B_NORMAL_PRIORITY, new BMessenger(fWindow));
 		if (reader >= 0)
 			resume_thread(reader);
@@ -319,6 +384,7 @@ private:
 	FlowOptions		fOptions;
 	FlowWindow*		fWindow;
 	bool			fQuitAsked = false;
+	bool			fThemeGiven = false;		///< --theme: not what was kept
 };
 
 

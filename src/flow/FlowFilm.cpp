@@ -6,6 +6,7 @@
 #include "FlowFilm.h"
 
 #include "FlowScene.h"
+#include "FlowSettings.h"
 
 #include "../graph/TimeFrameSlider.h"
 
@@ -176,6 +177,8 @@ FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	fStart = new BButton("start", "Make movie", new BMessage(kStart));
 	fStart->MakeDefault(true);
 
+	_RestoreSettings();
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
 		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
@@ -317,9 +320,66 @@ bool
 FilmWindow::QuitRequested()
 {
 	// (the dialog is only put away: the movie that is being made goes on, and the dialog shows how far it is when it comes back)
+	SaveSettings();
 	if (!IsHidden())
 		Hide();
 	return false;
+}
+
+
+/** the dialog as it was left: what it was set to the last time (the theme is the one of the flight) */
+void
+FilmWindow::_RestoreSettings()
+{
+	auto mark = [](BMenuField* field, int count, auto matches) {
+		for (int i = 0; i < count; i++) {
+			BMenuItem* item = field->Menu()->ItemAt(i);
+			if (item != NULL && item->IsEnabled() && matches(i)) {
+				item->SetMarked(true);
+				return;
+			}
+		}
+	};
+	const BMessage settings = ReadFlowSettings();
+	const int length = settings.GetInt32("movie_length", 0), rate = settings.GetInt32("movie_rate", 0), width = settings.GetInt32("movie_width", 0);
+	const std::string format = settings.GetString("movie_format", "");
+	mark(fLengthField, sizeof(kLengths) / sizeof(kLengths[0]), [&](int i) { return kLengths[i].value == length; });
+	mark(fRateField, sizeof(kRates) / sizeof(kRates[0]), [&](int i) { return kRates[i].value == rate; });
+	mark(fSizeField, sizeof(kSizes) / sizeof(kSizes[0]), [&](int i) { return kSizes[i].width == width; });
+	mark(fFormatField, sizeof(kFormats) / sizeof(kFormats[0]), [&](int i) { return format == kFormats[i].extension; });
+	const int frame = settings.GetInt32("movie_time_frame", -1);
+	if (frame >= 0 && frame < sen::graph::kTimeFrameCount)
+		fFrame->SetValue(frame);
+	fMusic->SetValue(settings.GetBool("movie_music", true) ? B_CONTROL_ON : B_CONTROL_OFF);
+	const std::string file = settings.GetString("movie_file", "");
+	if (!file.empty() && file[0] == '/')
+		fFile->SetText(file.c_str());
+	// (the window where it was, if that is still on the screen)
+	BPoint place;
+	if (settings.FindPoint("movie_window", &place) == B_OK) {
+		const BRect screen = BScreen().Frame(), size(place.x, place.y, place.x + Bounds().Width(), place.y + Bounds().Height());
+		const BRect shown = size & screen;
+		if (shown.IsValid() && shown.Width() >= 120 && shown.Height() >= 80)
+			MoveTo(place);
+	}
+}
+
+
+void
+FilmWindow::SaveSettings()
+{
+	BMessage settings = ReadFlowSettings();
+	for (const char* name : {"movie_length", "movie_rate", "movie_width", "movie_format", "movie_time_frame", "movie_music", "movie_file", "movie_window"})
+		settings.RemoveName(name);
+	settings.AddInt32("movie_length", kLengths[MarkedIndex(fLengthField)].value);
+	settings.AddInt32("movie_rate", kRates[MarkedIndex(fRateField)].value);
+	settings.AddInt32("movie_width", kSizes[MarkedIndex(fSizeField)].width);
+	settings.AddString("movie_format", kFormats[MarkedIndex(fFormatField)].extension);
+	settings.AddInt32("movie_time_frame", fFrame->Value());
+	settings.AddBool("movie_music", fMusic->Value() == B_CONTROL_ON);
+	settings.AddString("movie_file", _Path().c_str());
+	settings.AddPoint("movie_window", Frame().LeftTop());
+	WriteFlowSettings(settings);
 }
 
 
@@ -455,6 +515,7 @@ FilmWindow::_Start()
 		fStatus->SetText("The movie could not be started.");
 		return;
 	}
+	SaveSettings();
 	fStopped = 0;
 	fFinishedByReport = false;
 	fBar->Reset();
