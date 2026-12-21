@@ -52,5 +52,13 @@ status_t Rename(const BMessage& settings, const char* from, const char* to);
  */
 status_t Resolve(const BMessage& settings, const char* context, const char* type, bool create, BPath* folder, std::string* contextUsed);
 
+/**
+ * Fills an empty Library with the folders of all entity types that are installed, each named by the plural of its type, so that a new context starts with the same skeleton as the others have
+ * grown (and its menu in the Deskbar is not a dead end). A Library that has anything in it is left alone: a folder that the user removed is not made again.
+ * @param library the folder of the Library (made already)
+ * @return B_OK (also when nothing was to be done), or the error of making a folder
+ */
+status_t MakeSkeleton(const BPath& library);
+
 }	// namespace library
 }	// namespace sen

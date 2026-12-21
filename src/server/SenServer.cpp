@@ -915,6 +915,12 @@ void SenServer::MessageReceived(BMessage* message)
             result = sen::library::Resolve(settings, message->GetString(sen::key::kContext, ""), message->GetString(sen::key::kType, ""),
                 message->GetBool(sen::key::kCreate, true), &folder, &context);
             if (result == B_OK && message->GetBool(sen::key::kCreate, true)) {
+                // (the Library itself, asked for by the menu or a context that is new: an empty one gets the folders of the entity types)
+                if (message->GetString(sen::key::kType, "")[0] == '\0') {
+                    const status_t skeleton = sen::library::MakeSkeleton(folder);
+                    if (skeleton != B_OK)
+                        spdlog::warn("could not make the folders of the entity types in the Library of context '{}': {}", context, strerror(skeleton));
+                }
                 // (a context with a Library has the folders for its classifications as well, whatever made it)
                 const status_t classifications = senConfigHandler->EnsureClassificationFolders(context.c_str());
                 if (classifications != B_OK)

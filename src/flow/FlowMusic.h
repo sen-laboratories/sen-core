@@ -51,6 +51,9 @@ struct Accompaniment {
 
 inline constexpr int kAccompanimentChannel = 7;
 
+/** How much of the cooldown of a voice (and of the cooldown scale of its theme) counts: the themes are tuned against each other, this makes them all denser (the music was too thin on a real graph). */
+inline constexpr float kCooldownFactor = 0.65f;
+
 struct SoundTheme {
 	const char*		name;
 	const int*		scale;				///< the intervals above the root

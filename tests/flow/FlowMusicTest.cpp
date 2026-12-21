@@ -227,7 +227,7 @@ main()
 			const std::vector<double>& times = starts[layer + 1];
 			bool kept = true;
 			for (size_t i = 1; i < times.size(); i++)
-				kept = kept && times[i] - times[i - 1] >= voice.cooldown * theme.cooldownScale - 1e-6;
+				kept = kept && times[i] - times[i - 1] >= voice.cooldown * theme.cooldownScale * kCooldownFactor - 1e-6;
 			CHECK(kept);
 		}
 		// the basso continuo never stops: from the first Context on, a note of the bed starts at least every `period` (and the key is that of the Context)
@@ -250,7 +250,7 @@ main()
 			CHECK(accompanied >= 2 && accompanied <= keyChanges + 3 && accompanied < 25);
 		if (theme.bed2.mode == Accompaniment::kWithBed)
 			CHECK(accompanied >= static_cast<int>(starts[1].size()) - 1 && accompanied <= static_cast<int>(starts[1].size()) + 1);
-		// no more than seven notes within five seconds, apart from the beds
+		// no more than eleven notes within five seconds, apart from the beds
 		int worst = 0;
 		std::vector<double> all;
 		for (int layer = 2; layer <= 6; layer++)
@@ -262,7 +262,7 @@ main()
 				n++;
 			worst = std::max(worst, n);
 		}
-		CHECK(worst <= 8);
+		CHECK(worst <= 12);
 		if (getenv("FLOW_MUSIC_VERBOSE"))
 			printf("%s: %d notes in four minutes, key changes %d, per layer %d %d %d %d %d %d, most in five seconds %d\n", theme.name, total, keyChanges, perLayer[0],
 				perLayer[1], perLayer[2], perLayer[3], perLayer[4], perLayer[5], worst);

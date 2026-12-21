@@ -19,7 +19,10 @@
 #include <StringView.h>
 #include <TextView.h>
 
+#include <math.h>
 #include <string.h>
+
+#include <algorithm>
 
 #include <sen/SenAttrValues.h>
 #include <sen/SenAttributes.h>
@@ -97,7 +100,14 @@ Description(const std::string& text)
 	font.SetSize(font.Size() * 0.92f);
 	const rgb_color color = tint_color(ui_color(B_PANEL_TEXT_COLOR), B_LIGHTEN_1_TINT);
 	view->SetFontAndColor(&font, B_FONT_ALL, &color);
-	view->SetExplicitMinSize(BSize(be_plain_font->Size() * 28, B_SIZE_UNSET));
+	// (a text view that wraps has no height of its own before it has a width: the layout then made the window too low and cut off the buttons; work out how many lines it needs)
+	const float width = be_plain_font->Size() * 28;
+	font_height height;
+	font.GetHeight(&height);
+	const float lineHeight = ceilf(height.ascent + height.descent + height.leading);
+	const int lines = std::max(1, (int)ceilf(font.StringWidth(text.c_str()) * 1.12f / width));
+	view->SetExplicitMinSize(BSize(width, lines * lineHeight + 2));
+	view->SetExplicitPreferredSize(BSize(width, lines * lineHeight + 2));
 	return view;
 }
 
@@ -227,7 +237,7 @@ AccessWindow::AccessWindow(const std::vector<entry_ref>& refs)
 
 	fStatus = new BStringView("status", "");
 	fCancel = new BButton("cancel", "Cancel", new BMessage(kCancel));
-	fSet = new BButton("set", "Set", new BMessage(kSet));
+	fSet = new BButton("set", "Apply", new BMessage(kSet));
 	fSet->MakeDefault(true);
 	layout.Add(fStatus)
 		.AddGroup(B_HORIZONTAL)

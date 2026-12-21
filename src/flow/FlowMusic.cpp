@@ -280,11 +280,11 @@ bool
 Composer::_Voice(const Item& item, int layer, int degree, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
 {
 	const VoiceSound& voice = sound.voices[layer];
-	// breathing room: the cooldown of the voice, and no more than seven notes in five seconds
-	if (now - fLast[layer] < voice.cooldown * sound.cooldownScale)
+	// breathing room: the cooldown of the voice, and no more than eleven notes in five seconds
+	if (now - fLast[layer] < voice.cooldown * sound.cooldownScale * kCooldownFactor)
 		return false;
 	const int busy = static_cast<int>(fStarts.size());
-	if (busy >= 7)
+	if (busy >= 11)
 		return false;
 
 	const std::vector<int> pitches = ScaleNotes(fRoot, sound.scale, sound.scaleSize, voice.low, voice.high);

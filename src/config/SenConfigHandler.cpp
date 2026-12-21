@@ -793,7 +793,9 @@ status_t SenConfigHandler::CreateContext(const char* name, entry_ref* ref)
         BMessage settings;
         GetConfig(&settings);
         BPath library;
-        const status_t made = sen::library::Resolve(settings, name, NULL, true, &library, NULL);
+        status_t made = sen::library::Resolve(settings, name, NULL, true, &library, NULL);
+        if (made == B_OK)
+            made = sen::library::MakeSkeleton(library);
         if (made != B_OK)
             spdlog::warn("could not make the Library of context '{}': {}", name, strerror(made));
     }

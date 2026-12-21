@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="SEN Flow Icon">
+  <defs>
+    
+    <radialGradient id="flowBg" cx="50%" cy="48%" r="62%">
+      <stop offset="0%" stop-color="#226678" />
+      <stop offset="48%" stop-color="#123a47" />
+      <stop offset="100%" stop-color="#091f28" />
+    </radialGradient>
+
+    
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#c9fdf8" stop-opacity="0.72" />
+      <stop offset="42%" stop-color="#4de8d9" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#123a47" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="blurTL" x1="100%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#56ebe0" stop-opacity="0" />
+      <stop offset="55%" stop-color="#56ebe0" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#a8fcf5" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="blurTR" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f29b6e" stop-opacity="0" />
+      <stop offset="55%" stop-color="#f29b6e" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#f7b792" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="blurBL" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f5ede0" stop-opacity="0" />
+      <stop offset="55%" stop-color="#f5ede0" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#fffdf9" stop-opacity="0.65" />
+    </linearGradient>
+    <linearGradient id="blurBR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ab0bd" stop-opacity="0" />
+      <stop offset="55%" stop-color="#6ab0bd" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#8cd0dc" stop-opacity="0.74" />
+    </linearGradient>
+    <linearGradient id="blurTop" x1="50%" y1="100%" x2="50%" y2="0%">
+      <stop offset="0%" stop-color="#56ebe0" stop-opacity="0" />
+      <stop offset="100%" stop-color="#8cf7ee" stop-opacity="0.58" />
+    </linearGradient>
+    <linearGradient id="blurBottom" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#fae094" stop-opacity="0" />
+      <stop offset="100%" stop-color="#fae094" stop-opacity="0.62" />
+    </linearGradient>
+
+    
+    <radialGradient id="nodeCyan" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#dcfffb" />
+      <stop offset="55%" stop-color="#56ebe0" />
+      <stop offset="100%" stop-color="#1e9c94" />
+    </radialGradient>
+    <linearGradient id="nodeTerra" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6ad82" />
+      <stop offset="100%" stop-color="#b84a27" />
+    </linearGradient>
+    <linearGradient id="nodeSand" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fffdf9" />
+      <stop offset="68%" stop-color="#f2e6d2" />
+      <stop offset="100%" stop-color="#cfb997" />
+    </linearGradient>
+    <linearGradient id="nodeTeal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7ec4d1" />
+      <stop offset="100%" stop-color="#2b6b7a" />
+    </linearGradient>
+    <linearGradient id="nodeGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fce7a4" />
+      <stop offset="100%" stop-color="#cc8829" />
+    </linearGradient>
+  </defs>
+
+  
+  <ellipse cx="32" cy="59.2" rx="23" ry="3.2" fill="#091f28" opacity="0.20" />
+
+  
+  <rect x="6" y="8" width="52" height="50" rx="12" fill="#0d2b36" stroke="#091d24" stroke-width="1.1" />
+  <rect x="6" y="5" width="52" height="50" rx="12" fill="url(#flowBg)" stroke="#133a47" stroke-width="1.2" />
+  <rect x="7.4" y="6.4" width="49.2" height="47.2" rx="10.8" fill="none" stroke="#63adb9" stroke-width="0.7" opacity="0.38" />
+
+  
+  <circle cx="32" cy="30" r="14.5" fill="url(#coreGlow)" />
+  <circle cx="32" cy="30" r="1.4" fill="#fffdf9" opacity="0.92" />
+
+  
+  <g stroke-linecap="round">
+    <line x1="27.5" y1="26.5" x2="12.5" y2="12.5" stroke="#56ebe0" stroke-width="0.75" opacity="0.32" />
+    <line x1="36.5" y1="26.5" x2="51.5" y2="11.5" stroke="#f29b6e" stroke-width="0.75" opacity="0.32" />
+    <line x1="26.5" y1="31.0" x2="10.5" y2="32.5" stroke="#fffdf9" stroke-width="0.7" opacity="0.28" />
+    <line x1="37.5" y1="29.0" x2="53.5" y2="27.5" stroke="#fffdf9" stroke-width="0.7" opacity="0.28" />
+    <line x1="28.0" y1="35.0" x2="12.5" y2="49.5" stroke="#f5ede0" stroke-width="0.75" opacity="0.28" />
+    <line x1="36.5" y1="34.5" x2="52.0" y2="48.5" stroke="#56ebe0" stroke-width="0.75" opacity="0.30" />
+  </g>
+
+  
+  <g stroke="#4de8d9" stroke-width="0.85" stroke-linecap="round" opacity="0.46">
+    <line x1="15.0" y1="17.0" x2="31.5" y2="14.2" />
+    <line x1="31.5" y1="14.2" x2="48.0" y2="16.0" />
+    <line x1="15.0" y1="17.0" x2="16.5" y2="43.5" />
+    <line x1="48.0" y1="16.0" x2="47.5" y2="42.5" />
+    <line x1="16.5" y1="43.5" x2="33.0" y2="46.8" />
+    <line x1="33.0" y1="46.8" x2="47.5" y2="42.5" />
+    <line x1="23.2" y1="29.5" x2="31.5" y2="14.2" opacity="0.55" />
+    <line x1="40.8" y1="28.5" x2="47.5" y2="42.5" opacity="0.55" />
+  </g>
+
+  
+  
+  
+  
+  <polygon points="29.5,28.1 17.2,14.1 12.8,19.9" fill="url(#blurTL)" />
+  
+  <polygon points="34.5,27.8 45.5,13.1 50.5,18.9" fill="url(#blurTR)" />
+  
+  <polygon points="29.5,32.2 14.1,40.8 18.9,46.2" fill="url(#blurBL)" />
+  
+  <polygon points="34.5,32.0 49.7,39.8 45.3,45.2" fill="url(#blurBR)" />
+  
+  <polygon points="31.9,26.2 29.8,14.2 33.2,14.2" fill="url(#blurTop)" />
+  <polygon points="32.2,33.5 30.2,46.8 35.8,46.8" fill="url(#blurBottom)" />
+
+  
+  <circle cx="18.6" cy="19.8" r="3.1" fill="#56ebe0" opacity="0.28" />
+  <polygon points="44.4,15.5 47.9,19.0 44.4,22.5 40.9,19.0" fill="#f29b6e" opacity="0.26" />
+  <rect x="40.8" y="36.4" width="5.8" height="5.8" rx="1.4" fill="#6ab0bd" opacity="0.28" />
+
+  
+  <circle cx="23.2" cy="29.5" r="1.75" fill="url(#nodeTerra)" stroke="#133a47" stroke-width="0.65" />
+  <circle cx="40.8" cy="28.5" r="1.65" fill="url(#nodeSand)" stroke="#133a47" stroke-width="0.65" />
+  <circle cx="31.5" cy="14.2" r="2.35" fill="url(#nodeCyan)" stroke="#133a47" stroke-width="0.75" />
+
+  
+  
+  
+  
+  <circle cx="15.0" cy="17.0" r="4.2" fill="url(#nodeCyan)" stroke="#133a47" stroke-width="0.95" />
+
+  
+  <polygon points="48.0,11.2 52.8,16.0 48.0,20.8 43.2,16.0" fill="url(#nodeTerra)" stroke="#133a47" stroke-width="0.95" stroke-linejoin="round" />
+
+  
+  <polygon points="16.5,39.3 20.1,41.4 20.1,45.6 16.5,47.7 12.9,45.6 12.9,41.4" fill="url(#nodeSand)" stroke="#133a47" stroke-width="0.95" stroke-linejoin="round" />
+
+  
+  <rect x="43.8" y="38.8" width="7.4" height="7.4" rx="1.8" fill="url(#nodeTeal)" stroke="#133a47" stroke-width="0.95" />
+  <line x1="45.6" y1="41.4" x2="49.4" y2="41.4" stroke="#fffdf9" stroke-width="0.9" stroke-linecap="round" opacity="0.85" />
+
+  
+  <polygon points="33.0,43.2 36.6,49.2 29.4,49.2" fill="url(#nodeGold)" stroke="#133a47" stroke-width="0.85" stroke-linejoin="round" />
+</svg>

@@ -17,6 +17,7 @@
 #include <TypeConstants.h>
 #include <fs_attr.h>
 #include <String.h>
+#include <StringList.h>
 
 #include <errno.h>
 #include <stdio.h>
@@ -290,6 +291,38 @@ Resolve(const BMessage& settings, const char* context, const char* type, bool cr
 			return result;
 	}
 	return B_OK;
+}
+
+
+status_t
+MakeSkeleton(const BPath& library)
+{
+	BDirectory directory(library.Path());
+	if (directory.InitCheck() != B_OK)
+		return directory.InitCheck();
+	// (anything in it, a file or a folder, even a hidden one, counts: it is not new)
+	if (directory.CountEntries() > 0)
+		return B_OK;
+
+	BMessage installed;
+	BStringList types;
+	if (BMimeType::GetInstalledTypes("entity", &installed) != B_OK || installed.FindStrings("types", &types) != B_OK)
+		return B_OK;
+	status_t result = B_OK;
+	for (int32 i = 0; i < types.CountStrings(); i++) {
+		const std::string name = FolderNameOf(types.StringAt(i).String());
+		if (name.empty())
+			continue;
+		BPath folder(library);
+		if (folder.Append(name.c_str()) != B_OK)
+			continue;
+		const status_t made = create_directory(folder.Path(), kFolderMode);
+		if (made != B_OK && made != B_FILE_EXISTS) {
+			spdlog::warn("could not make the folder {} in the Library: {}", folder.Path(), strerror(made));
+			result = made;
+		}
+	}
+	return result;
 }
 
 }	// namespace library

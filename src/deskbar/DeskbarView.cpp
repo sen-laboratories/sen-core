@@ -580,6 +580,9 @@ DeskbarView::_AddLibraryMenu(BMenu* menu)
 	entry_ref ref;
 	bool found = sen::library::Resolve(settings, NULL, NULL, false, &folder, &context) == B_OK && get_ref_for_path(folder.Path(), &ref) == B_OK
 		&& BEntry(&ref, true).IsDirectory();
+	// (a Library that is empty is asked of the server as well: it fills it with the folders of the entity types, which are what the menu shows)
+	if (found && BDirectory(&ref).CountEntries() == 0)
+		sen::library::FolderFor(NULL, &ref);
 	if (!found)
 		found = sen::library::FolderFor(NULL, &ref) == B_OK && BEntry(&ref, true).IsDirectory();
 
