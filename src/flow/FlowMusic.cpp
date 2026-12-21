@@ -16,7 +16,8 @@ namespace {
 const int kLydian[] = {0, 2, 4, 6, 7, 9, 11};
 const int kDorian[] = {0, 2, 3, 5, 7, 9, 10};
 const int kMixolydian[] = {0, 2, 4, 5, 7, 9, 10};		// the sunny scale of the groove
-const int kHirajoshi[] = {0, 2, 3, 7, 8};		// the Japanese pentatonic scale of the Asian theme: no dissonant neighbours
+const int kHirajoshi[] = {0, 2, 3, 7, 8};
+const int kAeolian[] = {0, 2, 3, 5, 7, 8, 10};		// the natural minor of the Epic theme: brooding and wide		// the Japanese pentatonic scale of the Asian theme: no dissonant neighbours
 
 /** the keys that a Context may have: a chain of fifths (B flat, F, C, G, D), so that the change from one to the next shares nearly all notes */
 const int kRoots[] = {10, 5, 0, 7, 2};
@@ -79,6 +80,16 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Tag      Marimba                */ {12, 72, 90, 58, 0.9f, 1.2f, 86, 45},
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
 		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 98.0f},
+	// Epic: a sub-bass bed with one distant timpani stroke when a Context is entered, string ensembles, clean guitars drenched in reverb, glockenspiel, tremolo strings and an electronic
+	// choir for the nodes; long notes and wide cooldowns, so that dense clusters swell into chords; the deepest reverb (no brass)
+	{"Epic", kAeolian, 7, kReverbDungeon, 1.5f, 1.4f, {
+		/* Context  Synth Bass 2      */ {39, 36, 47, 50, 8.0f, 6.0f, 84, 90},
+		/* Topic    String Ensemble 1 */ {48, 48, 65, 54, 3.2f, 3.0f, 94, 90},
+		/* Concept  Clean Guitar      */ {27, 55, 76, 54, 4.0f, 2.4f, 86, 110},
+		/* Label    Glockenspiel      */ {9, 72, 88, 48, 2.2f, 1.6f, 80, 88},
+		/* Tag      Tremolo Strings   */ {44, 67, 88, 46, 3.0f, 1.2f, 82, 105},
+		/* Node     Synth Voice       */ {54, 55, 79, 56, 3.0f, 0.9f, 92, 110}},
+		/* Timpani, once */ {47, Accompaniment::kOnEntering, 36, 47, 56, 3.5f, 110, 115}, 0.0f},
 };
 
 float

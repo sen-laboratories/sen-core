@@ -108,8 +108,8 @@ struct Theme {
 	float		sway;			///< how much roll and sway
 };
 
-inline constexpr int kThemeCount = 6;
-const Theme& ThemeAt(int index);	///< 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space
+inline constexpr int kThemeCount = 7;
+const Theme& ThemeAt(int index);	///< 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Epic
 
 /** the look between two themes (@p t 0 is @p from, 1 is @p to; the name is that of @p to) */
 Theme BlendThemes(const Theme& from, const Theme& to, float t);

@@ -93,7 +93,7 @@ main()
 	}
 	CHECK(SoundThemeAt(0).voices[5].program == 0);		// Classical: the piano
 	CHECK(SoundThemeAt(1).reverb == kReverbCavern);
-	CHECK(SoundThemeAt(7).reverb == SoundThemeAt(1).reverb);	// (the index wraps)
+	CHECK(SoundThemeAt(1 + kThemeCount).reverb == SoundThemeAt(1).reverb);	// (the index wraps)
 	// the two themes of the second kind: pentatonic Asian with the Taiko stroke, Deep Space with a pad that goes with the bed and the deepest reverb
 	CHECK(std::string(SoundThemeAt(3).name) == "Asian (Zen)" && SoundThemeAt(3).scaleSize == 5 && SoundThemeAt(3).bed2.program == 116);
 	CHECK(SoundThemeAt(3).bed2.mode == Accompaniment::kOnEntering && SoundThemeAt(4).bed2.mode == Accompaniment::kWithBed);
@@ -111,8 +111,24 @@ main()
 		CHECK(SoundThemeAt(3).voices[v].velocity <= 70);
 	// Warm Groove: a tempo of its own (98), the sunny Mixolydian scale, no brass, the bass is the Electric Bass (Finger)
 	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 98.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
-	for (int t = 0; t < 5; t++)
-		CHECK(SoundThemeAt(t).bpm == 0.0f);
+	for (int t = 0; t < kThemeCount; t++)
+		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
+	// Epic: the natural minor, the deepest reverb, a single timpani stroke when a Context is entered (soft), slow voices (the sound of the choir, the strings and the tremolo are long)
+	{
+		const SoundTheme& epic = SoundThemeAt(6);
+		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[6] == 10 && epic.reverb == kReverbDungeon);
+		CHECK(epic.voices[0].program == 39 && epic.voices[1].program == 48 && epic.voices[2].program == 27 && epic.voices[3].program == 9 && epic.voices[4].program == 44 && epic.voices[5].program == 54);
+		CHECK(epic.bed2.program == 47 && epic.bed2.mode == Accompaniment::kOnEntering && epic.bed2.velocity >= 45 && epic.bed2.velocity <= 60);
+		for (int v : {1, 4, 5}) {
+			const float seconds = epic.voices[v].duration * epic.durationScale;
+			CHECK(seconds >= 2.5f && seconds <= 5.0f);
+		}
+		CHECK(epic.voices[5].cooldown * epic.cooldownScale >= 0.8f && epic.voices[5].cooldown * epic.cooldownScale <= 1.4f);
+		for (int v : {2, 4, 5})
+			CHECK(epic.voices[v].reverbSend >= 95 && epic.voices[v].reverbSend <= 120);
+		CHECK(epic.voices[1].reverbSend >= 80 && epic.voices[1].reverbSend <= 95 && epic.voices[3].reverbSend >= 80 && epic.voices[3].reverbSend <= 95);
+		CHECK(epic.durationScale >= SoundThemeAt(1).durationScale * 0.9f && epic.cooldownScale >= SoundThemeAt(1).cooldownScale);	// (as slow as the Cathedral)
+	}
 	// Deep Space: the piano is hushed
 	CHECK(SoundThemeAt(4).voices[5].program == 0 && SoundThemeAt(4).voices[5].velocity <= 55);
 
