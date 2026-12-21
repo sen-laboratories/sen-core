@@ -31,17 +31,17 @@ Unit(std::mt19937& random)
 }
 
 const Theme kThemes[kThemeCount] = {
-	{"Classical", {0x0d, 0x35, 0x40}, {0x07, 0x18, 0x1e}, {0xe0, 0x7a, 0x52}, {0x38, 0xc5, 0xd8}, 1.0f, 1.0f},
-	{"Cathedral", {0x14, 0x20, 0x3a}, {0x0a, 0x0f, 0x1f}, {0xe6, 0xa7, 0x57}, {0xc8, 0x68, 0x3f}, 0.75f, 0.5f},
-	{"Modern", {0x17, 0x33, 0x3a}, {0x10, 0x1a, 0x1d}, {0x3f, 0xd8, 0xec}, {0x7b, 0xe0, 0xee}, 1.2f, 1.2f},
+	{"Classical", {0x0d, 0x35, 0x40}, {0x07, 0x18, 0x1e}, {0xe0, 0x7a, 0x52}, {0x38, 0xc5, 0xd8}, 1.0f, 1.0f, 1.0f},
+	{"Cathedral", {0x14, 0x20, 0x3a}, {0x0a, 0x0f, 0x1f}, {0xe6, 0xa7, 0x57}, {0xc8, 0x68, 0x3f}, 0.75f, 0.5f, 0.75f},
+	{"Modern", {0x17, 0x33, 0x3a}, {0x10, 0x1a, 0x1d}, {0x3f, 0xd8, 0xec}, {0x7b, 0xe0, 0xee}, 1.2f, 1.2f, 1.2f},
 	// muted ink-indigo over deep jade, warm terracotta and a soft cyan; unhurried
-	{"Asian (Zen)", {0x15, 0x2a, 0x3f}, {0x09, 0x11, 0x21}, {0xe0, 0x7a, 0x52}, {0x6c, 0xc8, 0xd6}, 0.85f, 0.8f},
+	{"Asian (Zen)", {0x15, 0x2a, 0x3f}, {0x09, 0x11, 0x21}, {0xe0, 0x7a, 0x52}, {0x6c, 0xc8, 0xd6}, 0.85f, 0.8f, 0.8f},
 	// the deepest midnight-teal, luminous cyan and a little terracotta; slow, with a wide weightless roll
-	{"Deep Space", {0x07, 0x22, 0x2c}, {0x02, 0x08, 0x0e}, {0x4f, 0xe6, 0xf5}, {0xc8, 0x68, 0x3f}, 0.8f, 1.4f},
+	{"Deep Space", {0x07, 0x22, 0x2c}, {0x02, 0x08, 0x0e}, {0x4f, 0xe6, 0xf5}, {0xc8, 0x68, 0x3f}, 0.8f, 1.4f, 0.8f},
 	// a warmer petrol-teal with an amber dusk, bright terracotta and a warm cyan; an upbeat, fluid drive that goes with the pulse of the bass
-	{"Warm Groove", {0x17, 0x36, 0x38}, {0x0e, 0x1d, 0x1d}, {0xee, 0x80, 0x4c}, {0x62, 0xd2, 0xd0}, 1.25f, 1.0f},
+	{"Warm Groove", {0x17, 0x36, 0x38}, {0x0e, 0x1d, 0x1d}, {0xee, 0x80, 0x4c}, {0x62, 0xd2, 0xd0}, 1.25f, 1.0f, 1.25f},
 	// a deep storm-petrol over an indigo horizon, radiant terracotta and a luminous cyan; a sweeping, majestic glide with a slow, cinematic roll
-	{"Epic", {0x12, 0x2b, 0x47}, {0x07, 0x0f, 0x24}, {0xf2, 0x8a, 0x56}, {0x5c, 0xe4, 0xf2}, 0.95f, 0.7f},
+	{"Epic", {0x12, 0x2b, 0x47}, {0x07, 0x0f, 0x24}, {0xf2, 0x8a, 0x56}, {0x5c, 0xe4, 0xf2}, 0.95f, 0.7f, 0.55f},
 };
 
 Rgb
@@ -91,6 +91,7 @@ BlendThemes(const Theme& from, const Theme& to, float t)
 	theme.accentSoft = MixRgb(from.accentSoft, to.accentSoft, t);
 	theme.speed = from.speed + (to.speed - from.speed) * t;
 	theme.sway = from.sway + (to.sway - from.sway) * t;
+	theme.pace = from.pace + (to.pace - from.pace) * t;
 	return theme;
 }
 
@@ -365,6 +366,7 @@ Scene::Scene(const Snapshot* snapshot, uint32_t seed, const SceneParams& params)
 {
 	fSpeed = params.speed * ThemeAt(0).speed;
 	fSway = ThemeAt(0).sway;
+	fPace = ThemeAt(0).pace;
 	_Fill();
 }
 
@@ -438,14 +440,18 @@ Scene::Step(float seconds, std::vector<FocusEvent>* events)
 	const float ease = 1 - std::exp(-1.6f * seconds);
 	fSpeed += (target - fSpeed) * ease;
 	fSway += (theme.sway - fSway) * (1 - std::exp(-0.8f * seconds));
+	fPace += (theme.pace - fPace) * (1 - std::exp(-0.8f * seconds));
 	fCamera += fSpeed * seconds;
 	fTime += seconds;
 
 	// roll and sway: slow sines of different lengths, so that it does not repeat at once; +-6 degrees at the most
-	const float turn = 2 * kPi * fTime;
+	// (the time of the roll, the sway and the turn runs at the pace of the theme: in step with its music, a slow theme turns slowly)
+	fPhase += seconds * fPace;
+	const float turn = 2 * kPi * fPhase;
 	// the turn: a spring that is critically damped (about ten seconds to come to rest, and it starts and ends softly); the bend of the path eases back
-	fTurnSpeed += (0.12f * (fTurnTarget - fTurn) - 0.7f * fTurnSpeed) * seconds;
-	fTurn += fTurnSpeed * seconds;
+	const float turnSeconds = seconds * fPace;
+	fTurnSpeed += (0.12f * (fTurnTarget - fTurn) - 0.7f * fTurnSpeed) * turnSeconds;
+	fTurn += fTurnSpeed * turnSeconds;
 	fBendX *= std::exp(-0.05f * seconds);
 	if (std::fabs(fTurnTarget) > 2 * kPi && std::fabs(fTurn) > 2 * kPi) {
 		const float whole = 2 * kPi * (fTurnTarget > 0 ? 1.0f : -1.0f);

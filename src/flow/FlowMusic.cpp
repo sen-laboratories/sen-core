@@ -85,16 +85,16 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* the Piano, soft, that frames the groove: a chord on the first beat of a round, an answer on the third, a pickup before a fill */ {true, 0, 52, 84, 50, 0.0f, 0.0f, 0.0f, 92, 55, false}},
 	// Epic (prog rock), after the specification: a widescreen soundscape of warm keyboards and a resonant acoustic guitar, with nothing brittle in it (no electric guitar: its patches are harsh in a SoundFont):
 	// a singing fretless bass under a slowly breathing Soundtrack pad (a stroke of the pad every four seconds is the pulse that all the voices start on), Hammond-style Rock Organ swells, Mellotron-like
-	// Synth Strings, a breathy Pan Flute, shimmering Brightness for the tags and a mellow jazz guitar for the nodes (a Hammond that also plays slow phrases of its own between the notes), in the Dorian mode; a big hall; the loudness rises and falls in a slow wave (swell)
+	// Synth Strings, a breathy Pan Flute, shimmering Brightness for the tags and a mellow jazz guitar for the nodes (a Hammond that sustains, as if the pedal were held, and also plays slow phrases of its own between the notes), in the Dorian mode; a big hall; the loudness rises and falls in a slow wave (swell)
 	{"Epic", kDorian, 7, kReverbCavern, 1.1f, 1.0f, {
 		/* Context  Fretless Bass      */ {35, 36, 47, 60, 5.0f, 4.0f, 90, 70},
-		/* Topic    Rock Organ (Hammond) */ {18, 43, 64, 52, 4.5f, 2.0f, 110, 60},
+		/* Topic    Rock Organ (Hammond) */ {18, 43, 64, 46, 7.0f, 2.0f, 88, 70},
 		/* Concept  Synth Strings 2    */ {51, 55, 76, 46, 4.5f, 2.4f, 82, 105},
 		/* Label    Pan Flute          */ {75, 72, 88, 54, 2.2f, 1.6f, 80, 85},
 		/* Tag      FX Brightness      */ {100, 79, 96, 44, 1.6f, 1.2f, 76, 105},
 		/* Node     Jazz Guitar        */ {26, 52, 76, 50, 3.0f, 0.55f, 92, 70}},
 		/* FX Soundtrack: a long swell for every Context and then one every four seconds (the pulse) */ {97, Accompaniment::kBeat, 48, 67, 44, 6.0f, 84, 105, 4.0f}, 0.0f,
-		/* the Hammond: slow organ phrases between the notes, plain, like a keyboard solo in the haze of the pad */ {true, 18, 52, 76, 50, 0.9f, 3.0f, 7.0f, 100, 60, true, false}, 0.2f,
+		/* the Hammond: slow organ phrases between the notes, plain, like a keyboard solo in the haze of the pad */ {true, 18, 52, 76, 44, 2.0f, 2.5f, 6.0f, 76, 70, true, false}, 0.2f,
 		/* every voice starts on a quarter of that pulse: one rhythm */ 4},
 };
 

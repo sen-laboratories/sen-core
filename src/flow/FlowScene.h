@@ -111,6 +111,7 @@ struct Theme {
 	Rgb			accentSoft;
 	float		speed;			///< the drift, 1 = balanced
 	float		sway;			///< how much roll and sway
+	float		pace;			///< how fast the roll, the sway and the turn go, in step with the tempo of the music (1 = a stroke every two seconds; the Epic pad every four: 0.55)
 };
 
 inline constexpr int kThemeCount = 7;
@@ -211,6 +212,7 @@ private:
 	float			fCamera;		///< how far the camera has flown
 	float			fSpeed;			///< the current speed (eased towards the wanted one)
 	float			fTime;
+	float			fPace = 1, fPhase = 0;		///< the pace of the theme now (it eases over), and the time of the roll that runs at that pace
 	float			fRoll;
 	float			fTurn = 0, fTurnSpeed = 0, fTurnTarget = 0;	///< the turn: angle, its speed, where it comes to rest
 	float			fBendX = 0;		///< the path of the nodes is drawn to this side (in the picture as it is after the turn), and eases back

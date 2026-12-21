@@ -214,6 +214,10 @@ main()
 	// Epic: a majestic glide a little slower than the classical one, with a slow, cinematic roll; the indigo horizon is a little brighter than the Cathedral's
 	CHECK(std::string(ThemeAt(6).name) == "Epic" && ThemeAt(6).speed < ThemeAt(0).speed && ThemeAt(6).speed > ThemeAt(3).speed && ThemeAt(6).sway < ThemeAt(0).sway);
 	// the new themes keep to the pace of the specification (0.85 and 0.8) and have the widest sway in Deep Space
+	// the roll, the sway and the turn go at the pace of the music: a stroke every two seconds is 1, the pad of the Epic every four is the slowest, the groove the fastest
+	CHECK(ThemeAt(0).pace == 1.0f && ThemeAt(6).pace < ThemeAt(1).pace && ThemeAt(6).pace < ThemeAt(3).pace && ThemeAt(5).pace > ThemeAt(2).pace);
+	for (int t = 0; t < kThemeCount; t++)
+		CHECK(ThemeAt(t).pace >= 0.5f && ThemeAt(t).pace <= 1.3f);
 	CHECK(ThemeAt(3).speed < 1.0f && ThemeAt(4).speed < ThemeAt(3).speed && ThemeAt(4).sway > ThemeAt(2).sway);
 	// the look between two themes: the ends are the themes, the middle is between
 	{
