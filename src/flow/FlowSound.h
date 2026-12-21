@@ -56,6 +56,7 @@ private:
 		int		note;
 		int		velocity;		///< 0: off
 		int		pan;
+		int		control = 0;	///< 0 a note, else a ControlStep::Kind: `note` is the value
 	};
 
 	static int32	_Run(void* self);
@@ -75,12 +76,12 @@ private:
 	std::string		fStatus;
 	std::multimap<bigtime_t, Pending>	fQueue;
 	std::map<int, int>	fHeld;			///< how many notes of a channel and pitch ring (the bass is played again before the last one ends: only the last end switches it off)
-	int				fProgram[7];	///< what each channel is to play
+	int				fProgram[kChannelCount];	///< what each channel is to play
 	// The change of a theme is a ramp: the volume and the reverb send of every channel go from what they were to what the new theme wants over a moment (the new instrument comes
 	// in with its first note at once, the old note rings out under it), so that there is no jump in the bass.
-	int				fVolume[7], fReverbSend[7];			///< what the channels have now
-	int				fVolumeTo[7], fReverbSendTo[7];		///< where they are going
-	int				fVolumeFrom[7], fReverbSendFrom[7];
+	int				fVolume[kChannelCount], fReverbSend[kChannelCount];			///< what the channels have now
+	int				fVolumeTo[kChannelCount], fReverbSendTo[kChannelCount];		///< where they are going
+	int				fVolumeFrom[kChannelCount], fReverbSendFrom[kChannelCount];
 	bigtime_t		fRampStart;
 	bool			fRamping;
 	bool			fThemeApplied;						///< a theme has been set up before (the first one is set at once)

@@ -144,11 +144,12 @@ OfflineSynth::ApplyTheme(int theme)
 	fluid_synth_t* synth = static_cast<fluid_synth_t*>(fSynth);
 	const SoundTheme& sound = SoundThemeAt(theme);
 	SetRoom(synth, sound.reverb);
-	for (int index = 0; index < kAccompanimentChannel; index++) {
+	for (int index = 0; index < kChannelCount; index++) {
 		const bool layer = index < 6;
-		const int program = layer ? sound.voices[index].program : sound.bed2.program;
-		const int volume = layer ? sound.voices[index].volume : sound.bed2.volume;
-		const int reverb = layer ? sound.voices[index].reverbSend : sound.bed2.reverbSend;
+		const bool improv = index == kImprovChannel - 1;
+		const int program = layer ? sound.voices[index].program : improv ? sound.improv.program : sound.bed2.program;
+		const int volume = layer ? sound.voices[index].volume : improv ? (sound.improv.active ? sound.improv.volume : 0) : sound.bed2.volume;
+		const int reverb = layer ? sound.voices[index].reverbSend : improv ? sound.improv.reverbSend : sound.bed2.reverbSend;
 		fProgram[index] = program;
 		fluid_synth_cc(synth, index, kBankSelect, 0);
 		fluid_synth_program_change(synth, index, program);
@@ -182,6 +183,10 @@ OfflineSynth::Play(const std::vector<NoteEvent>& notes)
 		const Pending on = {note.channel, note.note, note.velocity, note.pan};
 		const Pending off = {note.channel, note.note, 0, note.pan};
 		const double start = fTime + note.delay;
+		for (const ControlStep& step : ExpressionOf(note)) {
+			const Pending control = {note.channel, step.value, 0, note.pan, step.kind};
+			fQueue.insert(std::make_pair(step.at > 0.001f ? start + step.at : start - 1e-6, control));
+		}
 		fQueue.insert(std::make_pair(start, on));
 		fQueue.insert(std::make_pair(start + note.duration, off));
 	}
@@ -193,9 +198,21 @@ OfflineSynth::_Send(const Pending& event)
 {
 	fluid_synth_t* synth = static_cast<fluid_synth_t*>(fSynth);
 	const int channel = event.channel - 1;
+	if (event.control == ControlStep::kPitchBend) {
+		fluid_synth_pitch_bend(synth, channel, event.note);
+		return;
+	}
+	if (event.control == ControlStep::kModulation) {
+		fluid_synth_cc(synth, channel, 1, event.note);
+		return;
+	}
+	if (event.control == ControlStep::kExpression) {
+		fluid_synth_cc(synth, channel, 11, event.note);
+		return;
+	}
 	const int key = event.channel * 128 + event.note;
 	if (event.velocity > 0) {
-		if (event.channel >= 1 && event.channel <= kAccompanimentChannel) {
+		if (event.channel >= 1 && event.channel <= kChannelCount) {
 			fluid_synth_cc(synth, channel, kBankSelect, 0);
 			fluid_synth_program_change(synth, channel, fProgram[event.channel - 1]);
 		}
@@ -227,7 +244,7 @@ OfflineSynth::Advance(double seconds, int frames, std::vector<int16_t>* out)
 	if (fRamping) {
 		const float t = std::min(1.0f, static_cast<float>((fTime - fRampStart) / 1.5));
 		const float eased = t * t * (3 - 2 * t);
-		for (int index = 0; index < kAccompanimentChannel; index++) {
+		for (int index = 0; index < kChannelCount; index++) {
 			const int volume = static_cast<int>(std::lround(fVolumeFrom[index] + (fVolumeTo[index] - fVolumeFrom[index]) * eased));
 			const int reverb = static_cast<int>(std::lround(fReverbSendFrom[index] + (fReverbSendTo[index] - fReverbSendFrom[index]) * eased));
 			if (volume != fVolume[index]) {

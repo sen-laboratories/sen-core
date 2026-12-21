@@ -96,7 +96,7 @@ main()
 	CHECK(SoundThemeAt(1 + kThemeCount).reverb == SoundThemeAt(1).reverb);	// (the index wraps)
 	// the two themes of the second kind: pentatonic Asian with the Taiko stroke, Deep Space with a pad that goes with the bed and the deepest reverb
 	CHECK(std::string(SoundThemeAt(3).name) == "Asian (Zen)" && SoundThemeAt(3).scaleSize == 5 && SoundThemeAt(3).bed2.program == 116);
-	CHECK(SoundThemeAt(3).bed2.mode == Accompaniment::kOnEntering && SoundThemeAt(4).bed2.mode == Accompaniment::kWithBed);
+	CHECK(SoundThemeAt(3).bed2.mode == Accompaniment::kBeat && SoundThemeAt(4).bed2.mode == Accompaniment::kWithBed);
 	CHECK(SoundThemeAt(4).reverb == kReverbDungeon && SoundThemeAt(3).reverb == kReverbBallroom);
 	CHECK(SoundThemeAt(0).bed2.mode == Accompaniment::kNone && SoundThemeAt(1).bed2.mode == Accompaniment::kNone && SoundThemeAt(2).bed2.mode == Accompaniment::kNone);
 	for (int t = 0; t < kThemeCount; t++) {
@@ -169,7 +169,7 @@ main()
 		composer.SetTheme(t);
 		std::map<int, std::vector<double>> starts;
 		std::vector<std::pair<double, int>> contexts;		// the time of a Context, its key
-		int total = 0, bad = 0, outside = 0, loud = 0, panBad = 0, brass = 0, accompanied = 0, accompanyBad = 0;
+		int total = 0, bad = 0, outside = 0, loud = 0, panBad = 0, brass = 0, accompanied = 0, accompanyBad = 0, improvised = 0, improvBad = 0;
 		std::vector<double> entered;
 		double now = 0;
 		int lastRoot = -1, keyChanges = 0;
@@ -181,6 +181,32 @@ main()
 			std::vector<NoteEvent> notes;
 			composer.Compose(events, snapshot, now, &notes);
 			for (const NoteEvent& note : notes) {
+				if (note.channel == kImprovChannel) {
+					// the improvising voice: only where a theme has one, in its register, in the scale, softly
+					improvised++;
+					// a bowed note: a slide, a swell from soft to full and a late vibrato, in the order of time and in range
+					{
+						const std::vector<ControlStep> steps = ExpressionOf(note);
+						float last = -1;
+						int firstExpression = -1, lastExpression = -1;
+						bool ordered = note.expressive && !steps.empty();
+						for (const ControlStep& step : steps) {
+							ordered = ordered && step.at >= last && step.at <= note.duration && step.value >= 0 && step.value <= (step.kind == ControlStep::kPitchBend ? 16383 : 127);
+							last = step.at;
+							if (step.kind == ControlStep::kExpression) {
+								if (firstExpression < 0)
+									firstExpression = step.value;
+								lastExpression = step.value;
+							}
+						}
+						if (!ordered || firstExpression < 0 || firstExpression > 70 || lastExpression < 80)
+							improvBad++;
+					}
+					if (!theme.improv.active || note.note < theme.improv.low || note.note > theme.improv.high || !InScale(note.note, composer.Root(), theme)
+						|| note.velocity < 1 || note.velocity > theme.improv.velocity * 1.2 + 1 || note.delay < 0 || note.duration <= 0.3f)
+						improvBad++;
+					continue;
+				}
 				if (note.channel == kAccompanimentChannel) {
 					// the second voice of the bed: only in the themes that have one, in its register, in the scale, at the time of the bed
 					accompanied++;
@@ -248,6 +274,13 @@ main()
 			CHECK(accompanied == 0);
 		if (theme.bed2.mode == Accompaniment::kOnEntering)
 			CHECK(accompanied >= 2 && accompanied <= keyChanges + 3 && accompanied < 25);
+		if (theme.bed2.mode == Accompaniment::kBeat)
+			CHECK(accompanied >= static_cast<int>(0.95 * 240 / theme.bed2.beat) && accompanied <= static_cast<int>(1.15 * 240 / theme.bed2.beat) + 3);
+		CHECK(improvBad == 0);
+		if (!theme.improv.active)
+			CHECK(improvised == 0);
+		else
+			CHECK(improvised >= 30 && improvised <= 400);
 		if (theme.bed2.mode == Accompaniment::kWithBed)
 			CHECK(accompanied >= static_cast<int>(starts[1].size()) - 1 && accompanied <= static_cast<int>(starts[1].size()) + 1);
 		// no more than eleven notes within five seconds, apart from the beds

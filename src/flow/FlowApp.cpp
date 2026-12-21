@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
  */
 
+#include "FlowFilm.h"
 #include "FlowView.h"
 
 #include "../graph/GraphData.h"
@@ -10,6 +11,9 @@
 #include <Application.h>
 #include <GroupLayout.h>
 #include <LayoutBuilder.h>
+#include <MessageRunner.h>
+#include <Roster.h>
+#include <List.h>
 #include <Screen.h>
 #include <View.h>
 #include <Window.h>
@@ -25,6 +29,7 @@
 using namespace sen::flow;
 
 static const uint32 kGraphRead = 'FLgr';
+static const uint32 kFlowCursorCheck = 'FLcc';
 
 /** The window of Flow: just the picture. The full screen is a window without a border that covers the screen. */
 class FlowWindow : public BWindow {
@@ -34,7 +39,10 @@ public:
 		BWindow(options.render.empty() ? BRect(60, 60, 1019, 619) : BRect(10, 30, 10 + options.renderWidth - 1, 30 + options.renderHeight - 1), "SEN Flow", B_TITLED_WINDOW, B_QUIT_ON_WINDOW_CLOSE | B_AUTO_UPDATE_SIZE_LIMITS),
 		fView(new FlowView(options)),
 		fFull(false),
-		fCursorHidden(false)
+		fCursorHidden(false),
+		fLastMove(0),
+		fCursorRunner(NULL),
+		fFilm(NULL)
 	{
 		// (the picture fills the window: a view without a layout would keep its size of nothing)
 		BLayoutBuilder::Group<>(this, B_VERTICAL, 0).Add(fView);
@@ -45,6 +53,12 @@ public:
 	virtual bool QuitRequested()
 	{
 		_Full(false);
+		delete fCursorRunner;
+		fCursorRunner = NULL;
+		if (fFilm != NULL && fFilm->Lock()) {
+			fFilm->Quit();		// (a film that is being made goes on without the dialog)
+			fFilm = NULL;
+		}
 		be_app->PostMessage(B_QUIT_REQUESTED);
 		return true;
 	}
@@ -67,6 +81,36 @@ public:
 			case kFlowLeaveFullScreen:
 				_Full(false);
 				break;
+			case kFlowFilmDialog:
+				if (fFilm == NULL)
+					fFilm = new FilmWindow(fView->ThemeIndex(), fView->Seed());
+				else
+					fFilm->Offer(fView->ThemeIndex(), fView->Seed());
+				if (fFilm->Lock()) {
+					if (fFilm->IsHidden())
+						fFilm->Show();
+					fFilm->Activate();
+					fFilm->Unlock();
+				}
+				break;
+			case kFlowFilmProgress:
+				if (fFilm != NULL)
+					fFilm->PostMessage(message);
+				break;
+			case kFlowMouseMoved:
+				// (in the full screen the pointer is shown while it moves, so that nodes can be pointed at, and goes away after a few seconds of rest)
+				fLastMove = system_time();
+				if (fFull && fCursorHidden) {
+					be_app->ShowCursor();
+					fCursorHidden = false;
+				}
+				break;
+			case kFlowCursorCheck:
+				if (fFull && !fCursorHidden && system_time() - fLastMove > 3000000) {
+					be_app->HideCursor();
+					fCursorHidden = true;
+				}
+				break;
 			default:
 				BWindow::MessageReceived(message);
 		}
@@ -85,11 +129,13 @@ private:
 			SetFeel(B_MODAL_ALL_WINDOW_FEEL);
 			MoveTo(screen.LeftTop());
 			ResizeTo(screen.Width(), screen.Height());
-			if (!fCursorHidden) {
-				be_app->HideCursor();
-				fCursorHidden = true;
-			}
+			// (the pointer stays for the first seconds, then it hides itself when it rests: see kFlowCursorCheck)
+			fLastMove = system_time();
+			delete fCursorRunner;
+			fCursorRunner = new BMessageRunner(BMessenger(this), new BMessage(kFlowCursorCheck), 1000000);
 		} else {
+			delete fCursorRunner;
+			fCursorRunner = NULL;
 			if (fCursorHidden) {
 				be_app->ShowCursor();
 				fCursorHidden = false;
@@ -105,13 +151,33 @@ private:
 	bool		fFull;
 	bool		fCursorHidden;
 	BRect		fWindowFrame;
+	bigtime_t	fLastMove;
+	BMessageRunner*	fCursorRunner;
+	FilmWindow*	fFilm;
 };
 
 
 /** sen_flow: the application of SEN Flow, a slow flight through the graph of the objects. A separate program, so that the picture (and later the music) never burdens or endangers the server. */
 class FlowApp : public BApplication {
 public:
-	FlowApp() : BApplication("application/x-vnd.sen-labs.sen-flow"), fWindow(NULL) {}
+	/** @p signature is the one of Flow, or the one of the program that makes a film (a copy of Flow that runs next to it: see FilmWindow) */
+	FlowApp(const char* signature) : BApplication(signature), fWindow(NULL) {}
+
+	/** the reports of a film that is being made, and the like: they go to the window */
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what == kFlowFilmProgress && fWindow != NULL)
+			fWindow->PostMessage(message);
+		else if (message->what == B_SILENT_RELAUNCH && fWindow != NULL) {
+			if (fWindow->Lock()) {
+				if (fWindow->IsMinimized())
+					fWindow->Minimize(false);
+				fWindow->Activate();
+				fWindow->Unlock();
+			}
+		} else
+			BApplication::MessageReceived(message);
+	}
 
 	virtual void ArgvReceived(int32 argc, char** argv)
 	{
@@ -126,6 +192,8 @@ public:
 				fOptions.keys = true;
 			else if (strcmp(argv[i], "--cycle") == 0)
 				fOptions.cycle = true;
+			else if (strcmp(argv[i], "--background") == 0)
+				fOptions.background = true;
 			else if (strcmp(argv[i], "--no-sound") == 0)
 				fOptions.sound = fOptions.renderSound = false;
 			else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
@@ -157,7 +225,23 @@ public:
 
 	virtual void ReadyToRun()
 	{
+		// One flight at a time: a second start brings the first to the front (the film program has a signature of its own and runs beside it)
+		if (strcmp(Signature(), kFlowSignature) == 0 && fOptions.render.empty()) {
+			BList teams;
+			be_roster->GetAppList(kFlowSignature, &teams);
+			for (int32 i = 0; i < teams.CountItems(); i++) {
+				const team_id team = static_cast<team_id>(reinterpret_cast<addr_t>(teams.ItemAt(i)));
+				if (team != Team()) {
+					BMessenger(NULL, team).SendMessage(B_SILENT_RELAUNCH);
+					PostMessage(B_QUIT_REQUESTED);
+					return;
+				}
+			}
+		}
 		fWindow = new FlowWindow(fOptions);
+		// (the film that the dialog asks for is made in a window that is put away: it is only there to have the size of the picture)
+		if (fOptions.background)
+			fWindow->Minimize(true);
 		fWindow->Show();
 		thread_id reader = spawn_thread(_Read, "flow read", B_NORMAL_PRIORITY, new BMessenger(fWindow));
 		if (reader >= 0)
@@ -185,10 +269,14 @@ private:
 
 
 int
-main()
+main(int argc, char** argv)
 {
 	spdlog::set_level(spdlog::level::warn);
-	FlowApp app;
+	// (a film is made by a copy of Flow with a signature of its own: the one of Flow is a single launch, and the flight goes on in the first one)
+	bool film = false;
+	for (int i = 1; i < argc; i++)
+		film = film || strcmp(argv[i], "--render") == 0;
+	FlowApp app(film ? kFilmSignature : kFlowSignature);
 	app.Run();
 	return 0;
 }

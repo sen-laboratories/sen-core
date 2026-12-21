@@ -5,11 +5,13 @@
 
 #include "FlowView.h"
 
+#include "FlowFilm.h"
 #include "FlowRaster.h"
 #include "FlowWave.h"
 
 #include <Application.h>
 #include <Bitmap.h>
+#include <Cursor.h>
 #include <BitmapStream.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -83,6 +85,11 @@ FlowView::FlowView(const FlowOptions& options)
 	fRunner(NULL),
 	fLast(0),
 	fFocused(-1),
+	fMouseIn(false),
+	fHovered(-1),
+	fHoverGlow(0),
+	fSelected(-1),
+	fHandCursor(false),
 	fDumped(0),
 	fNextDump(options.dumpEvery),
 	fStatsSince(0),
@@ -149,6 +156,7 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	uint32_t seed = fOptions.seed;
 	if (seed == 0)
 		seed = static_cast<uint32_t>(system_time() & 0x7fffffff) | 1;
+	fSeedUsed = seed;
 	fScene.reset(new Scene(&fSnapshot, seed));
 	fScene->SetTheme(fOptions.theme);
 	fComposer.SetTheme(fOptions.theme);
@@ -366,6 +374,40 @@ FlowView::_Frame()
 	std::vector<EdgeLine> lines;
 	fScene->Project(width, height, &nodes, &lines);
 
+	// The node that is most in focus (Enter opens it) is found before anything is lit by hand: then the node under the mouse comes up in a glow, and the one that was clicked stays lit.
+	fFocused = -1;
+	float best = 0.3f;
+	for (const Projected& node : nodes) {
+		if (node.focus > best && node.alpha > 0.5f) {
+			best = node.focus;
+			fFocused = node.item;
+		}
+	}
+	fNodes = nodes;
+	const int hovered = fMouseIn && fMessage.empty() ? _NodeAt(fMouse) : -1;
+	if (hovered != fHovered) {
+		fHovered = hovered;
+		fHoverGlow = 0;
+	}
+	if (fHovered >= 0)
+		fHoverGlow = std::min(0.9f, fHoverGlow + (seconds > 0 ? seconds : 0.033f) * 5.0f);
+	bool selectedThere = false;
+	for (const Projected& node : nodes)
+		selectedThere = selectedThere || (node.item == fSelected && node.alpha > 0.05f);
+	if (!selectedThere)
+		fSelected = -1;
+	for (Projected& node : nodes) {
+		if (node.item == fHovered)
+			node.focus = std::max(node.focus, fHoverGlow);
+		if (node.item == fSelected)
+			node.focus = std::max(node.focus, 1.0f);
+	}
+	if ((fHovered >= 0) != fHandCursor) {
+		fHandCursor = fHovered >= 0;
+		BCursor cursor(fHandCursor ? B_CURSOR_ID_FOLLOW_LINK : B_CURSOR_ID_SYSTEM_DEFAULT);
+		SetViewCursor(&cursor);
+	}
+
 	Canvas canvas;
 	canvas.bits = static_cast<uint8_t*>(fBitmap->Bits());
 	canvas.width = static_cast<int>(width);
@@ -445,8 +487,6 @@ FlowView::_Frame()
 		const bool lit = std::max(a.focus, b.focus) > 0.2f;
 		DrawLine(canvas, a.x, a.y, b.x, b.y, lit ? theme.accent : theme.accentSoft, line.strength * 0.8f);
 	}
-	fFocused = -1;
-	float best = 0.3f;
 	for (const Projected& node : nodes) {
 		const Item& item = fSnapshot.At(node.item);
 		Picture picture;
@@ -456,10 +496,6 @@ FlowView::_Frame()
 			has = fPictures.Get(node.item, &picture);
 		}
 		DrawNode(canvas, node, item.layer, theme, has ? &picture : NULL);
-		if (node.focus > best && node.alpha > 0.5f) {
-			best = node.focus;
-			fFocused = node.item;
-		}
 	}
 	const bigtime_t partLabels = system_time();
 	_PlanText(nodes, seconds);
@@ -743,7 +779,9 @@ FlowView::_DrawHelp(BView* target)
 		{"F", "full screen on or off"},
 		{"Esc", "leave the full screen"},
 		{"S", "save a picture of the frame on the Desktop"},
-		{"Enter", "open the item in focus"},
+		{"V", "make a film of a flight, with its music"},
+		{"Click", "select a node (it lights up); a double click or Enter opens it"},
+		{"Enter", "open the selected node, or the one in focus"},
 		{"H", "this help"},
 	};
 	const int count = sizeof(kLines) / sizeof(kLines[0]);
@@ -875,6 +913,11 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 			fInfoSince = 0;
 			fInfoLines[0] = fInfoLines[1] = fInfoLines[2] = "";
 			break;
+		case 'v':
+		case 'V':
+			if (Window() != NULL && fOptions.render.empty())
+				Window()->PostMessage(kFlowFilmDialog);
+			break;
 		case 'm':
 		case 'M':
 			fSound.SetMuted(!fSound.Muted());
@@ -934,18 +977,94 @@ FlowView::_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height
 }
 
 
-/** the node in focus is opened as the file manager opens it (Akita opens an object with the program of its type) */
+/** the node that was clicked, or else the one in focus, is opened */
 void
 FlowView::_OpenFocused()
 {
-	if (fFocused < 0 || fFocused >= fSnapshot.Count())
+	_OpenItem(fSelected >= 0 ? fSelected : fFocused);
+}
+
+
+/** a node is opened as the file manager opens it (Akita opens an object with the program of its type) */
+void
+FlowView::_OpenItem(int item)
+{
+	if (item < 0 || item >= fSnapshot.Count())
 		return;
-	const auto found = fFiles.find(fSnapshot.At(fFocused).id);
-	if (found == fFiles.end())
+	const auto found = fFiles.find(fSnapshot.At(item).id);
+	if (found == fFiles.end()) {
+		_Hint("There is no file to open for this one", 2.5f);
 		return;
+	}
 	BMessage open(B_REFS_RECEIVED);
 	open.AddRef("refs", &found->second);
 	BMessenger("application/x-vnd.Be-TRAK").SendMessage(&open);
+}
+
+
+int
+FlowView::_NodeAt(BPoint where) const
+{
+	if (fBitmap == NULL)
+		return -1;
+	// (the view and the picture may differ a little in size: the point is in pixels of the picture)
+	const float sx = (fBitmap->Bounds().Width() + 1) / (Bounds().Width() + 1), sy = (fBitmap->Bounds().Height() + 1) / (Bounds().Height() + 1);
+	const float x = where.x * sx, y = where.y * sy;
+	int found = -1;
+	float nearest = 0;
+	for (const Projected& node : fNodes) {
+		if (node.alpha < 0.35f)
+			continue;
+		// (a small node far away is hard to hit: it has a margin of a few pixels)
+		const float reach = std::max(node.radius, 7.0f) + 4.0f;
+		if (std::hypot(node.x - x, node.y - y) > reach)
+			continue;
+		if (found < 0 || node.depth < nearest) {
+			found = node.item;
+			nearest = node.depth;
+		}
+	}
+	return found;
+}
+
+
+void
+FlowView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
+{
+	fMouse = where;
+	fMouseIn = transit != B_EXITED_VIEW;
+	if (Window() != NULL)
+		Window()->PostMessage(kFlowMouseMoved);
+	BView::MouseMoved(where, transit, dragMessage);
+}
+
+
+void
+FlowView::MouseDown(BPoint where)
+{
+	MakeFocus(true);
+	BMessage* current = Window() != NULL ? Window()->CurrentMessage() : NULL;
+	int32 buttons = 0, clicks = 1;
+	if (current != NULL) {
+		current->FindInt32("buttons", &buttons);
+		current->FindInt32("clicks", &clicks);
+	}
+	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
+		return;
+	fMouse = where;
+	fMouseIn = true;
+	const int item = _NodeAt(where);
+	if (item < 0) {
+		fSelected = -1;
+		return;
+	}
+	if (clicks >= 2) {
+		fSelected = item;
+		_OpenItem(item);
+		return;
+	}
+	fSelected = item;
+	_Hint("Enter or a double click opens it", 2.5f);
 }
 
 
@@ -998,7 +1117,7 @@ FlowView::_StartMovie()
 		}
 	}
 	if (!found) {
-		fprintf(stderr, "flow: no file format for .%s that takes video (try .mkv, .avi or .ogv)\n", extension.c_str());
+		_FilmFailed("There is no file format for ." + extension + " that takes video (try .mkv, .avi or .ogv).");
 		return false;
 	}
 	const char* wanted = extension == "ogv" ? "theora" : "mpeg4";
@@ -1018,7 +1137,7 @@ FlowView::_StartMovie()
 			break;
 	}
 	if (!haveCodec) {
-		fprintf(stderr, "flow: no video encoder for %s\n", format.pretty_name);
+		_FilmFailed(std::string("There is no video encoder for ") + format.pretty_name + ".");
 		return false;
 	}
 	BEntry entry(path.c_str());
@@ -1032,13 +1151,13 @@ FlowView::_StartMovie()
 	}
 	fMovie = new BMediaFile(&ref, &format);
 	if (fMovie->InitCheck() != B_OK) {
-		fprintf(stderr, "flow: cannot write %s: %s\n", path.c_str(), strerror(fMovie->InitCheck()));
+		_FilmFailed("The file " + path + " cannot be written: " + strerror(fMovie->InitCheck()));
 		return false;
 	}
 	media_format input = raw;
 	fTrack = fMovie->CreateTrack(&input, &codec);
 	if (fTrack == NULL) {
-		fprintf(stderr, "flow: cannot make a video track with %s\n", codec.pretty_name);
+		_FilmFailed(std::string("A video track cannot be made with ") + codec.pretty_name + ".");
 		return false;
 	}
 	fTrack->SetQuality(0.9f);
@@ -1062,7 +1181,7 @@ FlowView::_StartMovie()
 		}
 	}
 	if (fMovie->CommitHeader() != B_OK) {
-		fprintf(stderr, "flow: cannot write the header\n");
+		_FilmFailed("The header of the file cannot be written.");
 		return false;
 	}
 	fprintf(stderr, "flow: video %s, %s in %s, %d" "\xc3\x97" "%d, %d a second, %d seconds\n", path.c_str(), codec.pretty_name, format.pretty_name,
@@ -1072,6 +1191,28 @@ FlowView::_StartMovie()
 	fRenderPaint = new BView(fRenderBitmap->Bounds(), "render", B_FOLLOW_NONE, B_WILL_DRAW);
 	fRenderBitmap->AddChild(fRenderPaint);
 	return fRenderBitmap->IsValid();
+}
+
+
+void
+FlowView::_FilmFailed(const std::string& text)
+{
+	fFilmError = text;
+	fprintf(stderr, "flow: %s\n", text.c_str());
+}
+
+
+void
+FlowView::_FilmReport(const char* state, const char* text)
+{
+	BMessage report(kFlowFilmProgress);
+	report.AddString("state", state);
+	report.AddInt32("done", fRenderFrame / std::max(1, fOptions.renderFps));
+	report.AddInt32("total", fOptions.renderSeconds);
+	report.AddString("path", fOptions.render.c_str());
+	if (text != NULL)
+		report.AddString("text", text);
+	BMessenger(kFlowSignature).SendMessage(&report);
 }
 
 
@@ -1118,13 +1259,17 @@ FlowView::_RenderTick()
 		if (width != fOptions.renderWidth || height != fOptions.renderHeight) {
 			if (++fRenderTries < 100)
 				return;		// (the window is not of the size yet)
-			fprintf(stderr, "flow: the window is %d" "\xc3\x97" "%d, not %d" "\xc3\x97" "%d\n", width, height, fOptions.renderWidth, fOptions.renderHeight);
+			char text[160];
+			snprintf(text, sizeof(text), "The window for the film is %d" "\xc3\x97" "%d, not %d" "\xc3\x97" "%d (does the size fit on the screen?).", width, height, fOptions.renderWidth, fOptions.renderHeight);
+			_FilmFailed(text);
+			_FilmReport("failed", fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
 			return;
 		}
 		fRenderStarted = true;
 		if (!_StartMovie()) {
 			_FinishMovie();
+			_FilmReport("failed", fFilmError.empty() ? "The film could not be started." : fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
 			return;
 		}
@@ -1140,8 +1285,9 @@ FlowView::_RenderTick()
 		fRenderBitmap->Unlock();
 	}
 	if (fTrack->WriteFrames(fRenderBitmap->Bits(), 1) != B_OK) {
-		fprintf(stderr, "flow: a frame could not be written\n");
+		_FilmFailed("A frame could not be written (is the disk full?).");
 		_FinishMovie();
+		_FilmReport("failed", fFilmError.c_str());
 		be_app->PostMessage(B_QUIT_REQUESTED);
 		return;
 	}
@@ -1153,8 +1299,9 @@ FlowView::_RenderTick()
 		fAudio->Advance(fFixedStep, frames, &samples);
 		fAudioFrames = wanted;
 		if (!fWave->Write(samples.data(), frames)) {
-			fprintf(stderr, "flow: the music could not be written\n");
+			_FilmFailed("The music could not be written (is the disk full?).");
 			_FinishMovie();
+			_FilmReport("failed", fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
 			return;
 		}
@@ -1162,6 +1309,7 @@ FlowView::_RenderTick()
 	fRenderFrame++;
 	if (fRenderFrame % fOptions.renderFps == 0) {
 		fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, fOptions.renderSeconds);
+		_FilmReport("running");
 		Invalidate();		// (a look at what is being made)
 	}
 	if (fRenderFrame >= fOptions.renderSeconds * fOptions.renderFps) {
@@ -1169,6 +1317,7 @@ FlowView::_RenderTick()
 			fprintf(stderr, "flow: loudest sample %.2f\n", fAudio->Peak());
 		_FinishMovie();
 		fprintf(stderr, "flow: done, %s\n", fOptions.render.c_str());
+		_FilmReport("done");
 		be_app->PostMessage(B_QUIT_REQUESTED);
 		return;
 	}

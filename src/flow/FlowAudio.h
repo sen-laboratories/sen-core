@@ -11,6 +11,8 @@
 
 #include "FlowMusic.h"
 
+#include "FlowMusic.h"
+
 namespace sen {
 namespace flow {
 
@@ -48,6 +50,7 @@ private:
 		int		note;
 		int		velocity;		///< 0: off
 		int		pan;
+		int		control = 0;	///< 0 a note, else a ControlStep::Kind: `note` is the value
 	};
 
 	void			_Send(const Pending& event);
@@ -59,10 +62,10 @@ private:
 	double			fTime;
 	std::multimap<double, Pending>	fQueue;
 	std::map<int, int>	fHeld;
-	int				fProgram[7];
-	int				fVolume[7], fReverbSend[7];
-	int				fVolumeTo[7], fReverbSendTo[7];
-	int				fVolumeFrom[7], fReverbSendFrom[7];
+	int				fProgram[kChannelCount];
+	int				fVolume[kChannelCount], fReverbSend[kChannelCount];
+	int				fVolumeTo[kChannelCount], fReverbSendTo[kChannelCount];
+	int				fVolumeFrom[kChannelCount], fReverbSendFrom[kChannelCount];
 	double			fRampStart;
 	bool			fRamping;
 	bool			fThemeApplied;

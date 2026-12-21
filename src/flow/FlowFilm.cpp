@@ -1,0 +1,455 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+
+#include "FlowFilm.h"
+
+#include "FlowScene.h"
+
+#include <Alert.h>
+#include <Application.h>
+#include <Button.h>
+#include <CheckBox.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <FilePanel.h>
+#include <FindDirectory.h>
+#include <LayoutBuilder.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <MessageRunner.h>
+#include <Path.h>
+#include <PopUpMenu.h>
+#include <Roster.h>
+#include <Screen.h>
+#include <StatusBar.h>
+#include <StringView.h>
+#include <TextControl.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <algorithm>
+#include <vector>
+
+extern char** environ;
+
+namespace sen {
+namespace flow {
+
+const char* const kFilmSignature = "application/x-vnd.sen-labs.sen-flow-film";
+
+namespace {
+
+const uint32 kStart = 'FMgo';
+const uint32 kStop = 'FMst';
+const uint32 kChoose = 'FMch';
+const uint32 kFormatChanged = 'FMfc';
+const uint32 kCheck = 'FMck';
+
+struct Choice {
+	const char*	label;
+	int			value;
+};
+
+const Choice kLengths[] = {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}, {"5 minutes", 300}, {"10 minutes", 600}};
+const Choice kRates[] = {{"24 frames a second", 24}, {"25 frames a second", 25}, {"30 frames a second", 30}};
+// (the size is the size of a window of the film program: only what fits on the screen is offered)
+const struct {
+	const char*	label;
+	int			width, height;
+} kSizes[] = {{"854 \xc3\x97 480", 854, 480}, {"1280 \xc3\x97 720 (HD)", 1280, 720}, {"1920 \xc3\x97 1080 (Full HD)", 1920, 1080}};
+const struct {
+	const char*	label;
+	const char*	extension;
+} kFormats[] = {{"Matroska (.mkv)", "mkv"}, {"AVI (.avi)", "avi"}, {"Ogg Theora (.ogv)", "ogv"}};
+
+
+BMenuField*
+MakeField(const char* name, const char* label, BMenu* menu, uint32 changed = 0)
+{
+	BMenuField* field = new BMenuField(name, label, menu);
+	(void) changed;
+	return field;
+}
+
+
+/** the item of a popup that is marked (its index), the first if none */
+int
+MarkedIndex(const BMenuField* field)
+{
+	const BMenu* menu = field->Menu();
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		if (menu->ItemAt(i)->IsMarked())
+			return i;
+	}
+	return 0;
+}
+
+}	// namespace
+
+
+FilmWindow::FilmWindow(int theme, uint32_t seed)
+	:
+	BWindow(BRect(120, 100, 560, 420), "Make a film", B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
+	fPanel(NULL),
+	fCheck(NULL),
+	fSeed(seed),
+	fTeam(-1),
+	fStopped(0),
+	fFinishedByReport(false)
+{
+	BPopUpMenu* themes = new BPopUpMenu("theme");
+	for (int i = 0; i < kThemeCount; i++) {
+		BMenuItem* item = new BMenuItem(ThemeAt(i).name, NULL);
+		themes->AddItem(item);
+		if (i == theme)
+			item->SetMarked(true);
+	}
+	BPopUpMenu* lengths = new BPopUpMenu("length");
+	for (const Choice& choice : kLengths) {
+		BMenuItem* item = new BMenuItem(choice.label, NULL);
+		lengths->AddItem(item);
+		if (choice.value == 60)
+			item->SetMarked(true);
+	}
+	BPopUpMenu* sizes = new BPopUpMenu("size");
+	const BRect screen = BScreen(this).Frame();
+	bool marked = false;
+	for (const auto& size : kSizes) {
+		BMenuItem* item = new BMenuItem(size.label, NULL);
+		sizes->AddItem(item);
+		const bool fits = size.width <= screen.Width() + 1 && size.height <= screen.Height() - 40;
+		item->SetEnabled(fits);
+		if (size.width == 1280 && fits) {
+			item->SetMarked(true);
+			marked = true;
+		}
+	}
+	if (!marked && sizes->CountItems() > 0) {
+		sizes->ItemAt(0)->SetMarked(true);
+		sizes->ItemAt(0)->SetEnabled(true);
+	}
+	BPopUpMenu* rates = new BPopUpMenu("rate");
+	for (const Choice& choice : kRates) {
+		BMenuItem* item = new BMenuItem(choice.label, NULL);
+		rates->AddItem(item);
+		if (choice.value == 30)
+			item->SetMarked(true);
+	}
+	BPopUpMenu* formats = new BPopUpMenu("format");
+	for (const auto& format : kFormats) {
+		BMenuItem* item = new BMenuItem(format.label, new BMessage(kFormatChanged));
+		formats->AddItem(item);
+		if (strcmp(format.extension, "mkv") == 0)
+			item->SetMarked(true);
+	}
+	formats->SetTargetForItems(this);
+
+	fThemeField = MakeField("theme", "Theme:", themes);
+	fLengthField = MakeField("length", "Length:", lengths);
+	fSizeField = MakeField("size", "Size:", sizes);
+	fRateField = MakeField("rate", "Speed:", rates);
+	fFormatField = MakeField("format", "Format:", formats);
+	fMusic = new BCheckBox("music", "With the music of the theme (a WAV file beside the film)", NULL);
+	fMusic->SetValue(B_CONTROL_ON);
+
+	BPath home;
+	find_directory(B_USER_DIRECTORY, &home);
+	BPath path(home.Path(), "SEN Flow.mkv");
+	fFile = new BTextControl("file", "File:", path.Path(), NULL);
+	fFile->SetModificationMessage(NULL);
+	fChoose = new BButton("choose", "Choose" B_UTF8_ELLIPSIS, new BMessage(kChoose));
+	fBar = new BStatusBar("progress", NULL);
+	fBar->SetMaxValue(100);
+	fStatus = new BStringView("status", "A second Flow makes the film while this one flies on.");
+	fStatus->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
+	fClose = new BButton("close", "Close", new BMessage(B_QUIT_REQUESTED));
+	fStart = new BButton("start", "Make film", new BMessage(kStart));
+	fStart->MakeDefault(true);
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+		.SetInsets(B_USE_WINDOW_INSETS)
+		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+			.Add(fThemeField->CreateLabelLayoutItem(), 0, 0)
+			.Add(fThemeField->CreateMenuBarLayoutItem(), 1, 0)
+			.Add(fLengthField->CreateLabelLayoutItem(), 0, 1)
+			.Add(fLengthField->CreateMenuBarLayoutItem(), 1, 1)
+			.Add(fSizeField->CreateLabelLayoutItem(), 0, 2)
+			.Add(fSizeField->CreateMenuBarLayoutItem(), 1, 2)
+			.Add(fRateField->CreateLabelLayoutItem(), 0, 3)
+			.Add(fRateField->CreateMenuBarLayoutItem(), 1, 3)
+			.Add(fFormatField->CreateLabelLayoutItem(), 0, 4)
+			.Add(fFormatField->CreateMenuBarLayoutItem(), 1, 4)
+		.End()
+		.Add(fMusic)
+		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+			.Add(fFile)
+			.Add(fChoose)
+		.End()
+		.Add(fBar)
+		.Add(fStatus)
+		.AddGroup(B_HORIZONTAL)
+			.AddGlue()
+			.Add(fClose)
+			.Add(fStart)
+		.End();
+	fBar->Hide();
+	_Update();
+}
+
+
+FilmWindow::~FilmWindow()
+{
+	delete fCheck;
+	delete fPanel;
+}
+
+
+bool
+FilmWindow::QuitRequested()
+{
+	// (the dialog is only put away: the film that is being made goes on, and the dialog shows how far it is when it comes back)
+	if (!IsHidden())
+		Hide();
+	return false;
+}
+
+
+void
+FilmWindow::Offer(int theme, uint32_t seed)
+{
+	if (Busy())
+		return;
+	fSeed = seed;
+	BMenu* menu = fThemeField->Menu();
+	if (theme >= 0 && theme < menu->CountItems())
+		menu->ItemAt(theme)->SetMarked(true);
+}
+
+
+std::string
+FilmWindow::_Path() const
+{
+	return fFile->Text();
+}
+
+
+/** the file name ends in the extension of the chosen format */
+void
+FilmWindow::_FixExtension()
+{
+	const int format = MarkedIndex(fFormatField);
+	std::string path = _Path();
+	const size_t slash = path.rfind('/');
+	const size_t dot = path.rfind('.');
+	if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
+		path = path.substr(0, dot);
+	fFile->SetText((path + "." + kFormats[format].extension).c_str());
+}
+
+
+void
+FilmWindow::_Update()
+{
+	const bool busy = Busy();
+	for (BMenuField* field : {fThemeField, fLengthField, fSizeField, fRateField, fFormatField})
+		field->SetEnabled(!busy);
+	fMusic->SetEnabled(!busy);
+	fFile->SetEnabled(!busy);
+	fChoose->SetEnabled(!busy);
+	fStart->SetLabel(busy ? "Stop" : "Make film");
+	fStart->SetMessage(new BMessage(busy ? kStop : kStart));
+	fStart->SetEnabled(!busy || fStopped == 0);
+}
+
+
+/** Flow is started again with the arguments that make a film: its own file, as a program of its own (not through the roster, which would only bring this Flow to the front) */
+bool
+FilmWindow::_Launch(const std::string& path)
+{
+	app_info info;
+	if (be_app->GetAppInfo(&info) != B_OK)
+		return false;
+	BPath executable(&info.ref);
+	const int theme = MarkedIndex(fThemeField);
+	const int length = kLengths[MarkedIndex(fLengthField)].value;
+	const auto& size = kSizes[MarkedIndex(fSizeField)];
+	const int rate = kRates[MarkedIndex(fRateField)].value;
+	char dimensions[32], seconds[16], frames[16], themeText[16], seedText[16];
+	snprintf(dimensions, sizeof(dimensions), "%dx%d", size.width, size.height);
+	snprintf(seconds, sizeof(seconds), "%d", length);
+	snprintf(frames, sizeof(frames), "%d", rate);
+	snprintf(themeText, sizeof(themeText), "%d", theme);
+	snprintf(seedText, sizeof(seedText), "%u", static_cast<unsigned>(fSeed));
+	std::vector<const char*> arguments = {executable.Path(), "--render", path.c_str(), seconds, dimensions, frames, "--theme", themeText, "--background"};
+	if (fSeed != 0) {
+		arguments.push_back("--seed");
+		arguments.push_back(seedText);
+	}
+	if (fMusic->Value() != B_CONTROL_ON)
+		arguments.push_back("--no-sound");
+	arguments.push_back(NULL);
+	const thread_id thread = load_image(static_cast<int32>(arguments.size() - 1), arguments.data(), const_cast<const char**>(environ));
+	if (thread < 0)
+		return false;
+	thread_info threadInfo;
+	if (get_thread_info(thread, &threadInfo) != B_OK) {
+		kill_thread(thread);
+		return false;
+	}
+	fTeam = threadInfo.team;
+	resume_thread(thread);
+	return true;
+}
+
+
+void
+FilmWindow::_Start()
+{
+	if (Busy())
+		return;
+	const std::string path = _Path();
+	if (path.empty() || path[0] != '/') {
+		fStatus->SetText("Give the file with its whole path, or choose one.");
+		return;
+	}
+	BEntry entry(path.c_str());
+	if (entry.Exists()) {
+		BAlert* alert = new BAlert("exists", "A file with this name is there already. Replace it?", "Cancel", "Replace", NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetShortcut(0, B_ESCAPE);
+		if (alert->Go() != 1)
+			return;
+	}
+	if (!_Launch(path)) {
+		fStatus->SetText("The film could not be started.");
+		return;
+	}
+	fStopped = 0;
+	fFinishedByReport = false;
+	fBar->Reset();
+	fBar->SetMaxValue(100);
+	if (fBar->IsHidden())
+		fBar->Show();
+	fStatus->SetText("Starting" B_UTF8_ELLIPSIS " (the objects are read first)");
+	delete fCheck;
+	fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
+	_Update();
+}
+
+
+void
+FilmWindow::_Stop()
+{
+	if (!Busy() || fStopped != 0)
+		return;
+	fStopped = system_time();
+	BMessenger(NULL, fTeam).SendMessage(B_QUIT_REQUESTED);
+	fStatus->SetText("Stopping" B_UTF8_ELLIPSIS " what was made so far is kept.");
+	_Update();
+}
+
+
+void
+FilmWindow::_Finished(const char* text, bool ok)
+{
+	fTeam = -1;
+	fStopped = 0;
+	delete fCheck;
+	fCheck = NULL;
+	if (!fBar->IsHidden() && !ok)
+		fBar->Hide();
+	fStatus->SetText(text);
+	_Update();
+}
+
+
+void
+FilmWindow::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kStart:
+			_Start();
+			break;
+		case kStop:
+			_Stop();
+			break;
+		case kFormatChanged:
+			_FixExtension();
+			break;
+		case kChoose:
+		{
+			if (fPanel == NULL) {
+				BMessenger target(this);
+				fPanel = new BFilePanel(B_SAVE_PANEL, &target, NULL, B_FILE_NODE, false, NULL, NULL, true, true);
+			}
+			BPath path(_Path().c_str());
+			if (path.InitCheck() == B_OK && path.GetParent(&path) == B_OK)
+				fPanel->SetPanelDirectory(path.Path());
+			const std::string full = _Path();
+			const size_t slash = full.rfind('/');
+			fPanel->SetSaveText(slash == std::string::npos ? full.c_str() : full.c_str() + slash + 1);
+			fPanel->Show();
+			break;
+		}
+		case B_SAVE_REQUESTED:
+		{
+			entry_ref directory;
+			const char* name = NULL;
+			if (message->FindRef("directory", &directory) == B_OK && message->FindString("name", &name) == B_OK && name != NULL) {
+				BPath path(&directory);
+				path.Append(name);
+				fFile->SetText(path.Path());
+				// (the format follows the name that was typed, if the name ends in one that there is)
+				const std::string typed = path.Path();
+				const size_t dot = typed.rfind('.');
+				const std::string extension = dot == std::string::npos ? "" : typed.substr(dot + 1);
+				for (size_t i = 0; i < sizeof(kFormats) / sizeof(kFormats[0]); i++) {
+					if (extension == kFormats[i].extension)
+						fFormatField->Menu()->ItemAt(static_cast<int32>(i))->SetMarked(true);
+				}
+				_FixExtension();
+			}
+			break;
+		}
+		case kFlowFilmProgress:
+		{
+			const BString state = message->GetString("state", "");
+			if (state == "running") {
+				const int done = message->GetInt32("done", 0), total = std::max(1, message->GetInt32("total", 1));
+				fBar->SetTo(100.0f * done / total);
+				BString text;
+				text << "Making the film: " << done << " of " << total << " seconds";
+				fStatus->SetText(text.String());
+			} else if (state == "done") {
+				fFinishedByReport = true;
+				fBar->SetTo(100);
+				_Finished("The film is made.", true);
+			} else if (state == "failed") {
+				fFinishedByReport = true;
+				_Finished(message->GetString("text", "The film could not be made."), false);
+			}
+			break;
+		}
+		case kCheck:
+		{
+			if (!Busy())
+				break;
+			team_info info;
+			if (get_team_info(fTeam, &info) != B_OK) {
+				// (it is gone without a word: it was stopped, or it could not start: a second film program that runs, a crash)
+				_Finished(fStopped != 0 ? "Stopped. What was made so far is kept." : "The film program ended without a report.", fStopped != 0);
+			} else if (fStopped != 0 && system_time() - fStopped > 10000000) {
+				kill_team(fTeam);		// (the program that was started here, and does not answer)
+			}
+			break;
+		}
+		default:
+			BWindow::MessageReceived(message);
+	}
+}
+
+}	// namespace flow
+}	// namespace sen

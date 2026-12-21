@@ -39,7 +39,7 @@ struct VoiceSound {
 
 /** a second voice of the bed (MIDI channel 7), played with the bass of the Context: a pad that sounds with every note of the bed, or a single stroke when a Context is entered */
 struct Accompaniment {
-	enum Mode { kNone = 0, kWithBed = 1, kOnEntering = 2 };
+	enum Mode { kNone = 0, kWithBed = 1, kOnEntering = 2, kBeat = 3 };		// (kBeat: a stroke when a Context is entered and a steady, slow pulse all the while)
 	int		program;		///< General MIDI, 0 based (ignored for kNone)
 	int		mode;
 	int		low, high;		///< the register, the root of the key is the lowest note of its pitch class in it
@@ -47,9 +47,24 @@ struct Accompaniment {
 	float	duration;		///< seconds
 	int		volume;			///< controller 7
 	int		reverbSend;		///< controller 91
+	float	beat;			///< kBeat: seconds between two strokes (the root of the key; every fourth is the strong one)
+};
+
+/** A voice that improvises between the notes of the nodes (MIDI channel 8): a short phrase on the scale now and then, when it has been quiet for a while, moving by steps. */
+struct Improvisation {
+	bool	active;
+	int		program;		///< General MIDI, 0 based
+	int		low, high;		///< the register
+	int		velocity;
+	float	noteLength;		///< seconds of a note (the last of a phrase is held longer)
+	float	gapMin, gapMax;	///< seconds of rest between two phrases
+	int		volume;			///< controller 7
+	int		reverbSend;		///< controller 91
 };
 
 inline constexpr int kAccompanimentChannel = 7;
+inline constexpr int kImprovChannel = 8;
+inline constexpr int kChannelCount = 8;		///< the six layers, the second voice of the bed, the improvising voice
 
 /** How much of the cooldown of a voice (and of the cooldown scale of its theme) counts: the themes are tuned against each other, this makes them all denser (the music was too thin on a real graph). */
 inline constexpr float kCooldownFactor = 0.65f;
@@ -64,6 +79,7 @@ struct SoundTheme {
 	VoiceSound		voices[6];			///< by Layer
 	Accompaniment	bed2;				///< what plays with the bass of the Context, if anything
 	float			bpm;				///< 0, or the tempo of a groove: the bass is a pattern on the beat, and the notes of the other voices snap to the eighth notes
+	Improvisation	improv;				///< a voice that plays along between the notes of the nodes (active = false: none)
 };
 
 const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Epic
@@ -76,7 +92,22 @@ struct NoteEvent {
 	float	delay = 0;
 	float	duration = 1;
 	int		pan = 64;			///< controller 10, 0..127
+	// the expression of a bowed note (the improvising voice): it slides up into the note, swells from a soft bow stroke and the vibrato comes in late, as a player of a kokyu does it
+	bool	expressive = false;
+	float	bend = 0;			///< semitones below the note that it starts at, 0 = dead on (the range of the pitch bend is the two semitones of General MIDI)
+	float	vibrato = 0;		///< 0 .. 1, how deep the vibrato (modulation wheel) becomes after about a third of a second
 };
+
+/** a controller that is set some time after the start of a note */
+struct ControlStep {
+	enum Kind { kPitchBend = 1, kModulation = 2, kExpression = 3 };
+	float	at;					///< seconds after the start of the note
+	int		kind;
+	int		value;				///< kPitchBend 0..16383 (8192 is the middle), kModulation and kExpression 0..127
+};
+
+/** the controllers of an expressive note, in the order of time (nothing for a note that is not) */
+std::vector<ControlStep> ExpressionOf(const NoteEvent& note);
 
 /** the notes of a scale (root: a pitch class 0..11) between low and high, both included, ascending */
 std::vector<int> ScaleNotes(int root, const int* scale, int size, int low, int high);
@@ -95,7 +126,7 @@ public:
 	int				Root() const { return fRoot; }
 
 	/** the bed starts again with the next frame (after a mute or a change of the theme) */
-	void			Restart() { fBedNext = 0; fGroovePos = 0; }
+	void			Restart() { fBedNext = 0; fGroovePos = 0; fBeatNext = 0; fImproNext = 0; fRestarted = true; }
 
 	/** the notes for the events of one step of the scene; @p now is a clock in seconds that goes on while the flight is paused (the bass does not stop) */
 	void			Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes);
@@ -105,6 +136,11 @@ private:
 	/** one note of the voice of a layer for an item, if the voice is not resting; true if it sounds */
 	/** the bass pattern of a groove: the next piece of it (a half bar), played ahead of time so that it stays on the beat */
 	void			_Groove(double now, const SoundTheme& sound, bool entering, std::vector<NoteEvent>* notes);
+	/** the steady pulse of a theme that has one (Accompaniment::kBeat) */
+	void			_Beat(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	/** a phrase of the improvising voice, if it is time and the nodes are quiet */
+	void			_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	uint32_t		_Random();
 	bool			_Voice(const Item& item, int layer, int degree, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
 
 	int				fTheme;
@@ -119,6 +155,12 @@ private:
 	double			fLast[6];
 	int				fLastNote[6];
 	std::deque<double>	fStarts;
+	bool			fRestarted = false;	///< the bed starts again after a change of the theme: it is an entrance, as when a Context is entered
+	double			fBeatNext = 0;
+	int				fBeatCount = 0;
+	double			fImproNext = 0;
+	int				fImproNote = -1;	///< the last note of the improvisation
+	uint32_t		fRandom = 2463534242u;
 };
 
 }	// namespace flow

@@ -3,7 +3,8 @@
 
 resource app_signature "application/x-vnd.sen-labs.sen-flow";
 
-resource app_flags B_SINGLE_LAUNCH;
+// (several instances may run: a film is made by a second Flow; a second start of the flight is handled in the program, see ReadyToRun)
+resource app_flags B_MULTIPLE_LAUNCH;
 
 resource app_version {
 	 major = 1,

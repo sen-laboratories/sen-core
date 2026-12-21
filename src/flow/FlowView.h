@@ -37,6 +37,9 @@ static const uint32 kFlowFullScreen = 'FLfs';
 /** to the window: leave the full screen (Esc does nothing in a window) */
 static const uint32 kFlowLeaveFullScreen = 'FLlf';
 
+/** to the window: the mouse moved (in the full screen the pointer is shown again for a while) */
+static const uint32 kFlowMouseMoved = 'FLmm';
+
 /** What the command line asks for. */
 struct FlowOptions {
 	uint32_t	seed = 0;			///< 0: a different journey every time
@@ -48,6 +51,7 @@ struct FlowOptions {
 	int			renderSeconds = 0;
 	int			renderWidth = 0, renderHeight = 0;
 	int			renderFps = 30;
+	bool		background = false;	///< --background: the film is made in a window that is put away (the film program that the dialog Make a film starts)
 	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the film (--no-sound: the picture only)
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
@@ -67,6 +71,10 @@ public:
 					FlowView(const FlowOptions& options);
 	virtual			~FlowView();
 
+	/** the theme that plays now, and the seed of the journey (what a film is offered as its beginning) */
+	int				ThemeIndex() const { return fScene ? fScene->ThemeIndex() : fOptions.theme; }
+	uint32_t		Seed() const { return fSeedUsed; }
+
 	/** the graph to fly through: the view takes the snapshot and the files of its nodes */
 	void			SetGraph(const graph::Graph& graph, const std::map<std::string, entry_ref>& files);
 	void			SetMessage(const char* text);
@@ -76,6 +84,8 @@ public:
 	virtual void	FrameResized(float width, float height);
 	virtual void	Draw(BRect updateRect);
 	virtual void	KeyDown(const char* bytes, int32 numBytes);
+	virtual void	MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage);
+	virtual void	MouseDown(BPoint where);
 	virtual void	MessageReceived(BMessage* message);
 
 private:
@@ -98,6 +108,9 @@ private:
 	void			_NextTheme();
 	void			_DrawHelp(BView* target);
 	void			_OpenFocused();
+	void			_OpenItem(int item);
+	/** the node under a point of the view (the item, -1 for none): the nearest one that the point is on, in the nodes of the last frame */
+	int				_NodeAt(BPoint where) const;
 	void			_Hint(const std::string& text, float seconds);
 	void			_Dump();
 	bool			_SavePicture(const char* path);
@@ -105,6 +118,9 @@ private:
 	void			_RenderTick();
 	bool			_StartMovie();
 	void			_FinishMovie();
+	void			_FilmFailed(const std::string& text);
+	/** tells the Flow that asked for the film how far it is (state: running, done or failed) */
+	void			_FilmReport(const char* state, const char* text = NULL);
 	void			_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height);
 	std::string		_TypeName(const std::string& type);
 
@@ -136,6 +152,8 @@ private:
 	int				fRenderFrame;
 	int				fRenderTries;
 	bool			fRenderStarted;
+	std::string		fFilmError;		///< why the film failed, for the report
+	uint32_t		fSeedUsed = 0;
 	float			fFixedStep;			///< seconds that a frame advances the flight, 0 = by the clock
 	bool			fHelp;				///< the list of the keys is shown (key H)
 	bool			fCycle;				///< the theme changes with every new Context (key A)
@@ -166,6 +184,13 @@ private:
 	std::map<std::string, std::string>	fTypeNames;
 	bigtime_t		fLast;
 	int				fFocused;		///< the node that is most in focus, -1 none
+	std::vector<Projected>	fNodes;		///< the nodes of the last frame (pixels of the picture): what the mouse can point at
+	BPoint			fMouse;
+	bool			fMouseIn;
+	int				fHovered;		///< the node under the mouse, -1 none; it glows
+	float			fHoverGlow;		///< 0 .. 1, the glow of the node under the mouse comes up in a moment
+	int				fSelected;		///< the node that was clicked, -1 none; Enter or a double click opens it
+	bool			fHandCursor;
 	int				fDumped;
 	float			fNextDump;
 	// the time of the frames

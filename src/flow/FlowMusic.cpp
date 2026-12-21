@@ -33,7 +33,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Flute             */ {73, 72, 88, 46, 2.2f, 1.6f, 84, 90},
 		/* Tag      Orchestral Harp   */ {46, 79, 96, 44, 1.4f, 1.2f, 80, 90},
 		/* Node     Acoustic Piano    */ {0, 55, 84, 60, 3.0f, 0.9f, 100, 80}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 0.0f},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
 	// Cathedral: stone, slow voices, longer notes that blend into chords
 	{"Cathedral", kDorian, 7, kReverbCavern, 1.6f, 1.25f, {
 		/* Context  Church Organ      */ {19, 36, 47, 44, 9.0f, 7.0f, 72, 100},
@@ -42,7 +42,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Recorder          */ {74, 72, 88, 44, 2.2f, 1.6f, 80, 110},
 		/* Tag      Celesta           */ {8, 79, 96, 42, 1.4f, 1.2f, 80, 110},
 		/* Node     Choir Aahs        */ {52, 55, 79, 52, 3.0f, 0.9f, 92, 105}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 0.0f},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
 	// Modern: pads, open space
 	{"Modern", kLydian, 7, kReverbGarage, 1.3f, 1.0f, {
 		/* Context  Warm Pad          */ {89, 36, 53, 46, 9.0f, 8.0f, 78, 95},
@@ -51,17 +51,18 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Crystal           */ {98, 72, 88, 44, 2.2f, 1.6f, 80, 105},
 		/* Tag      Kalimba           */ {108, 79, 96, 44, 1.4f, 1.2f, 82, 100},
 		/* Node     Electric Piano 1  */ {4, 55, 84, 58, 3.0f, 0.9f, 98, 95}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 0.0f},
-	// Asian (Zen): East Asian instruments of General MIDI on a pentatonic scale; sparse, with a deep Taiko stroke when a Context is entered
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
+	// Asian (Zen): East Asian instruments of General MIDI on a pentatonic scale, a Taiko that keeps a slow beat, and a Fiddle that improvises between the notes
 	// (the plucked strings and the woodblock are kept soft: the small SoundFont has sharp attacks there)
-	{"Asian (Zen)", kHirajoshi, 5, kReverbBallroom, 1.3f, 1.5f, {
+	{"Asian (Zen)", kHirajoshi, 5, kReverbBallroom, 1.3f, 1.2f, {
 		/* Context  Warm Pad          */ {89, 36, 53, 44, 9.0f, 8.0f, 72, 95},
 		/* Topic    Shakuhachi        */ {77, 52, 69, 52, 5.0f, 3.0f, 84, 100},
 		/* Concept  Dulcimer          */ {15, 60, 79, 46, 4.0f, 2.4f, 80, 100},
 		/* Label    Tinkle Bell       */ {112, 74, 90, 42, 2.2f, 1.6f, 72, 105},
 		/* Tag      Woodblock         */ {115, 72, 90, 40, 1.4f, 1.2f, 70, 90},
 		/* Node     Koto              */ {107, 55, 84, 52, 3.0f, 0.9f, 90, 100}},
-		/* Taiko, once */ {116, Accompaniment::kOnEntering, 36, 47, 40, 2.5f, 112, 110}, 0.0f},
+		/* Taiko: a stroke for every Context, and a slow, steady beat */ {116, Accompaniment::kBeat, 36, 47, 58, 2.5f, 112, 110, 2.4f}, 0.0f,
+		/* the Fiddle, the nearest that General MIDI has to a kokyu: phrases between the notes of the nodes */ {true, 110, 62, 82, 50, 1.5f, 1.5f, 4.0f, 80, 108}},
 	// Deep Space: synthesizer pads and a round sub-bass with hushed piano keys; a vast reverb, slow notes that cross-fade
 	{"Deep Space", kLydian, 7, kReverbDungeon, 1.2f, 1.4f, {
 		/* Context  Synth Bass 2      */ {39, 36, 47, 46, 6.0f, 5.0f, 78, 80},
@@ -70,7 +71,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Echoes            */ {102, 72, 88, 40, 2.2f, 1.6f, 74, 110},
 		/* Tag      Rain              */ {96, 79, 96, 38, 1.4f, 1.2f, 74, 100},
 		/* Node     Piano, hushed     */ {0, 55, 84, 50, 3.0f, 0.9f, 84, 80}},
-		/* Sweep Pad, with the bed */ {95, Accompaniment::kWithBed, 48, 59, 40, 7.0f, 80, 110}, 0.0f},
+		/* Sweep Pad, with the bed */ {95, Accompaniment::kWithBed, 48, 59, 40, 7.0f, 80, 110, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
 	// Warm Groove: a pulsing bass on the beat (98 beats a minute), a Rhodes and a vibraphone, organ swells, a jazz guitar and marimba plucks; a tight room
 	{"Warm Groove", kMixolydian, 7, kReverbBallroom, 1.0f, 0.9f, {
 		/* Context  Electric Bass (Finger) */ {33, 36, 47, 90, 1.0f, 4.0f, 84, 40},
@@ -79,7 +80,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Vibraphone             */ {11, 72, 88, 62, 1.8f, 1.6f, 90, 65},
 		/* Tag      Marimba                */ {12, 72, 90, 58, 0.9f, 1.2f, 86, 45},
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0}, 98.0f},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 98.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
 	// Epic: a sub-bass bed with one distant timpani stroke when a Context is entered, string ensembles, clean guitars drenched in reverb, glockenspiel, tremolo strings and an electronic
 	// choir for the nodes; long notes and wide cooldowns, so that dense clusters swell into chords; the deepest reverb (no brass)
 	{"Epic", kAeolian, 7, kReverbDungeon, 1.5f, 1.4f, {
@@ -89,7 +90,7 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Label    Glockenspiel      */ {9, 72, 88, 48, 2.2f, 1.6f, 80, 88},
 		/* Tag      Tremolo Strings   */ {44, 67, 88, 46, 3.0f, 1.2f, 82, 105},
 		/* Node     Synth Voice       */ {54, 55, 79, 56, 3.0f, 0.9f, 92, 110}},
-		/* Timpani, once */ {47, Accompaniment::kOnEntering, 36, 47, 56, 3.5f, 110, 115}, 0.0f},
+		/* Timpani, once */ {47, Accompaniment::kOnEntering, 36, 47, 56, 3.5f, 110, 115, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}},
 };
 
 float
@@ -190,7 +191,7 @@ Composer::_Bed(double now, const SoundTheme& sound, bool entering, std::vector<N
 	}
 	// the second voice: a pad with every note of the bed, or one stroke when the Context is entered
 	const Accompaniment& other = sound.bed2;
-	if ((other.mode == Accompaniment::kWithBed) || (other.mode == Accompaniment::kOnEntering && entering)) {
+	if ((other.mode == Accompaniment::kWithBed) || ((other.mode == Accompaniment::kOnEntering || other.mode == Accompaniment::kBeat) && entering)) {
 		for (int note = other.low; note <= other.high; note++) {
 			if (note % 12 != fRoot)
 				continue;
@@ -322,6 +323,127 @@ Composer::_Voice(const Item& item, int layer, int degree, float pan, float delay
 }
 
 
+std::vector<ControlStep>
+ExpressionOf(const NoteEvent& note)
+{
+	std::vector<ControlStep> steps;
+	if (!note.expressive)
+		return steps;
+	// the pitch: it starts below the note and slides up into it over about a tenth of a second (the same rise for every note, so that it sounds like a habit)
+	const int slides = note.bend > 0.01f ? 5 : 0;
+	for (int i = 0; i <= slides; i++) {
+		const float t = slides > 0 ? static_cast<float>(i) / slides : 1.0f;
+		const float left = note.bend * (1.0f - t) * (1.0f - t);
+		steps.push_back({0.12f * t * (slides > 0 ? 1.0f : 0.0f), ControlStep::kPitchBend, 8192 - static_cast<int>(std::lround(left * 4096.0f))});
+	}
+	// the swell (expression, CC 11): the bow starts softly, the tone blooms within a third of a second, and a long note dies away a little at its end
+	steps.push_back({0.0f, ControlStep::kExpression, 62});
+	steps.push_back({0.15f, ControlStep::kExpression, 88});
+	steps.push_back({0.4f, ControlStep::kExpression, 112});
+	if (note.duration > 1.0f)
+		steps.push_back({note.duration * 0.8f, ControlStep::kExpression, 84});
+	// the vibrato: none at first, then it grows
+	steps.push_back({0.0f, ControlStep::kModulation, 0});
+	if (note.vibrato > 0.01f && note.duration > 0.6f) {
+		steps.push_back({0.35f, ControlStep::kModulation, static_cast<int>(std::lround(127 * note.vibrato * 0.3f))});
+		steps.push_back({0.55f, ControlStep::kModulation, static_cast<int>(std::lround(127 * note.vibrato * 0.65f))});
+		steps.push_back({0.8f, ControlStep::kModulation, static_cast<int>(std::lround(127 * note.vibrato))});
+	}
+	std::stable_sort(steps.begin(), steps.end(), [](const ControlStep& a, const ControlStep& b) { return a.at < b.at; });
+	return steps;
+}
+
+
+uint32_t
+Composer::_Random()
+{
+	fRandom = fRandom * 1664525u + 1013904223u;
+	return fRandom >> 8;
+}
+
+
+/** A slow, steady pulse on the root of the key, as long as the music plays: a strong stroke, then three softer ones. The first one comes at once. */
+void
+Composer::_Beat(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+{
+	const Accompaniment& other = sound.bed2;
+	if (other.mode != Accompaniment::kBeat || other.beat <= 0.2f)
+		return;
+	if (fBeatNext <= 0 || now - fBeatNext > 3 * other.beat)
+		fBeatNext = now;		// (the start, or a long pause: no catching up)
+	while (now >= fBeatNext) {
+		static const int kAccent[4] = {100, 55, 72, 55};
+		int bottom = -1;
+		for (int note = other.low; note <= other.high && bottom < 0; note++) {
+			if (note % 12 == fRoot)
+				bottom = note;
+		}
+		if (bottom >= 0) {
+			NoteEvent stroke;
+			stroke.channel = kAccompanimentChannel;
+			stroke.note = bottom;
+			stroke.velocity = std::max(1, other.velocity * kAccent[fBeatCount % 4] / 100);
+			stroke.delay = static_cast<float>(std::max(0.0, fBeatNext - now));
+			stroke.duration = other.duration * sound.durationScale;
+			stroke.pan = 64;
+			notes->push_back(stroke);
+		}
+		fBeatCount++;
+		fBeatNext += other.beat;
+	}
+}
+
+
+/** A phrase of three to five notes on the scale, mostly by steps, the last one held: it plays when the voices of the nodes have been quiet for a moment, and then rests for a while. */
+void
+Composer::_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+{
+	const Improvisation& solo = sound.improv;
+	if (!solo.active || now < fImproNext)
+		return;
+	if (!fStarts.empty() && now - fStarts.back() < 1.2) {
+		fImproNext = now + 0.4;		// (a node has just sounded: after it)
+		return;
+	}
+	const std::vector<int> pitches = ScaleNotes(fRoot, sound.scale, sound.scaleSize, solo.low, solo.high);
+	if (pitches.size() < 3)
+		return;
+	int index = fImproNote < 0 ? static_cast<int>(pitches.size() / 2) : 0;
+	if (fImproNote >= 0) {
+		for (size_t i = 0; i < pitches.size(); i++) {
+			if (pitches[i] <= fImproNote)
+				index = static_cast<int>(i);
+		}
+	}
+	const int count = 3 + static_cast<int>(_Random() % 3);
+	double at = 0;
+	for (int i = 0; i < count; i++) {
+		// the steps: mostly the neighbour, sometimes the next but one, now and then the same note again; toward the middle of the register when it has gone far
+		const uint32_t roll = _Random() % 100;
+		int step = roll < 62 ? 1 : roll < 85 ? 2 : roll < 93 ? 0 : 3;
+		const int middle = static_cast<int>(pitches.size() / 2);
+		const bool up = (_Random() % 100) < (index < middle ? 62 : 38);
+		index = std::max(0, std::min(static_cast<int>(pitches.size()) - 1, index + (up ? step : -step)));
+		const bool last = i == count - 1;
+		NoteEvent note;
+		note.channel = kImprovChannel;
+		note.note = pitches[index];
+		note.velocity = std::max(1, solo.velocity * (last ? 80 : 90 + static_cast<int>(_Random() % 15)) / 100);
+		note.delay = static_cast<float>(at);
+		note.duration = solo.noteLength * (last ? 2.2f : 0.7f + 0.2f * static_cast<float>(_Random() % 4)) * sound.durationScale / 1.3f;
+		note.pan = 64 + static_cast<int>(_Random() % 25) - 12;
+		// (a bowed string: most notes are slid up into from below, and the long ones get a vibrato that comes in late)
+		note.expressive = true;
+		note.bend = (_Random() % 100) < 65 ? (last ? 1.0f : 0.6f + 0.4f * static_cast<float>(_Random() % 2)) : 0.0f;
+		note.vibrato = note.duration > 1.0f ? 0.55f : 0.0f;
+		notes->push_back(note);
+		fImproNote = note.note;
+		at += note.duration * (last ? 1.0 : 0.85);
+	}
+	fImproNext = now + at + solo.gapMin + (solo.gapMax - solo.gapMin) * (_Random() % 1000) / 1000.0;
+}
+
+
 void
 Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes)
 {
@@ -378,9 +500,15 @@ Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapsho
 		}
 	}
 
-	// the bass goes on, whatever happens (a new Context has just made its own bed: then it is not due)
-	if (fBed && now >= fBedNext)
-		_Bed(now, sound, false, notes);
+	// the bass goes on, whatever happens (a new Context has just made its own bed: then it is not due); after a change of the theme it is an entrance
+	if (fBed && now >= fBedNext) {
+		_Bed(now, sound, fRestarted, notes);
+		fRestarted = false;
+	}
+	if (fBed) {
+		_Beat(now, sound, notes);
+		_Improvise(now, sound, notes);
+	}
 }
 
 }	// namespace flow

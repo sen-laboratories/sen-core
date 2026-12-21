@@ -179,11 +179,12 @@ FlowSound::ApplyTheme(int theme)
 	fTheme = theme;
 	const SoundTheme& sound = SoundThemeAt(theme);
 	be_synth->SetReverb(static_cast<reverb_mode>(sound.reverb));
-	for (int index = 0; index < kAccompanimentChannel; index++) {
+	for (int index = 0; index < kChannelCount; index++) {
 		const bool layer = index < 6;
-		const int program = layer ? sound.voices[index].program : sound.bed2.program;
-		const int volume = layer ? sound.voices[index].volume : sound.bed2.volume;
-		const int reverb = layer ? sound.voices[index].reverbSend : sound.bed2.reverbSend;
+		const bool improv = index == kImprovChannel - 1;
+		const int program = layer ? sound.voices[index].program : improv ? sound.improv.program : sound.bed2.program;
+		const int volume = layer ? sound.voices[index].volume : improv ? (sound.improv.active ? sound.improv.volume : 0) : sound.bed2.volume;
+		const int reverb = layer ? sound.voices[index].reverbSend : improv ? sound.improv.reverbSend : sound.bed2.reverbSend;
 		const uchar channel = static_cast<uchar>(index + 1);
 		// (the voices that ring keep the instrument they began with; the new instrument is for the notes that follow)
 		fProgram[index] = program;
@@ -227,7 +228,7 @@ FlowSound::_Silence()
 	fHeld.clear();
 	if (fSynth == NULL)
 		return;
-	for (int channel = 1; channel <= kAccompanimentChannel; channel++)
+	for (int channel = 1; channel <= kChannelCount; channel++)
 		fSynth->ControlChange(static_cast<uchar>(channel), kAllNotesOff, 0);
 }
 
@@ -242,6 +243,11 @@ FlowSound::Play(const std::vector<NoteEvent>& notes)
 		Pending on = {note.channel, note.note, note.velocity, note.pan};
 		Pending off = {note.channel, note.note, 0, note.pan};
 		const bigtime_t start = now + static_cast<bigtime_t>(note.delay * 1000000.0f);
+		// (the expression of a note comes before it: its pitch is where it starts when the note begins)
+		for (const ControlStep& step : ExpressionOf(note)) {
+			Pending control = {note.channel, step.value, 0, note.pan, step.kind};
+			fQueue.insert(std::make_pair(step.at > 0.001f ? start + static_cast<bigtime_t>(step.at * 1000000.0f) : start - 1, control));
+		}
 		fQueue.insert(std::make_pair(start, on));
 		fQueue.insert(std::make_pair(start + static_cast<bigtime_t>(note.duration * 1000000.0f), off));
 	}
@@ -252,10 +258,22 @@ void
 FlowSound::_Send(const Pending& event)
 {
 	const uchar channel = static_cast<uchar>(event.channel);
+	if (event.control == ControlStep::kPitchBend) {
+		fSynth->PitchBend(channel, static_cast<uchar>(event.note & 0x7f), static_cast<uchar>((event.note >> 7) & 0x7f));
+		return;
+	}
+	if (event.control == ControlStep::kModulation) {
+		fSynth->ControlChange(channel, 1, static_cast<uchar>(event.note));
+		return;
+	}
+	if (event.control == ControlStep::kExpression) {
+		fSynth->ControlChange(channel, 11, static_cast<uchar>(event.note));
+		return;
+	}
 	const int key = event.channel * 128 + event.note;
 	if (event.velocity > 0) {
 		// (the instrument is set again with every note: a note must never sound with another voice than the one of the theme)
-		if (event.channel >= 1 && event.channel <= kAccompanimentChannel) {
+		if (event.channel >= 1 && event.channel <= kChannelCount) {
 			fSynth->ControlChange(channel, kBankSelect, 0);
 			fSynth->ProgramChange(channel, static_cast<uchar>(fProgram[event.channel - 1]));
 		}
@@ -290,7 +308,7 @@ FlowSound::Tick()
 		// 1.5 s, eased: what the channels were -> what the new theme wants
 		const float t = std::min(1.0f, static_cast<float>(now - fRampStart) / 1500000.0f);
 		const float eased = t * t * (3 - 2 * t);
-		for (int index = 0; index < kAccompanimentChannel; index++) {
+		for (int index = 0; index < kChannelCount; index++) {
 			const int volume = static_cast<int>(std::lround(fVolumeFrom[index] + (fVolumeTo[index] - fVolumeFrom[index]) * eased));
 			const int reverb = static_cast<int>(std::lround(fReverbSendFrom[index] + (fReverbSendTo[index] - fReverbSendFrom[index]) * eased));
 			const uchar channel = static_cast<uchar>(index + 1);
