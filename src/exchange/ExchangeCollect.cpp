@@ -5,6 +5,8 @@
 
 #include "Exchange.h"
 
+#include "AttrRules.h"
+
 #include "../config/Library.h"
 #include "../config/SenConfigHandler.h"
 #include "../relations/RelationHandler.h"
@@ -31,6 +33,8 @@
 #include <sen/Sen.h>
 #include <sen/SenAccess.h>
 #include <sen/SenId.h>
+#include <sen/SenList.h>
+#include <sen/SenRdf.h>
 #include <sen/SenSha256.h>
 
 #include <spdlog/spdlog.h>
@@ -167,6 +171,27 @@ IsLeftOut(const char* name)
 }
 
 
+/** a message attribute that holds data (its name is one of an ontology: the authors of a paper, the places where a copy is), not the state of a program */
+bool
+IsDataMessage(const char* name)
+{
+	return strcmp(name, kAnnotations) == 0 || strncmp(name, "SEN:", 4) == 0 || rdf::Expand(name).compare(0, strlen(rdf::ns::kAttr), rdf::ns::kAttr) != 0;
+}
+
+
+/** whether the thumbnail of a file of this type is a picture from elsewhere (a photo, a logo, a poster, a cover), for which there should be a credit */
+bool
+HasForeignPicture(const std::string& type)
+{
+	static const char* const kTypes[] = {"person", "organization", "institution", "place", "movie", "book", "account"};
+	for (const char* name : kTypes) {
+		if (type == std::string("entity/x-vnd.sen-labs.entity.") + name)
+			return true;
+	}
+	return false;
+}
+
+
 /** a relation can have an access level of its own (a property of it); without one it is as open as its ends */
 bool
 RelationAllowed(const Relation& relation, access::Levels levels)
@@ -188,6 +213,7 @@ struct Reader {
 	std::set<std::string> ids;
 	std::set<std::string> withheld;	///< the entities that are left out for their access level
 	std::vector<Relation> found;
+	AttrRules			rules;
 
 	void
 	ReadFile(const entry_ref& ref)
@@ -224,6 +250,7 @@ struct Reader {
 
 		char name[B_ATTR_NAME_LENGTH];
 		node.RewindAttrs();
+		const std::string declaredType = entity.semanticType.empty() ? entity.mimeType : entity.semanticType;
 		while (node.GetNextAttrName(name) == B_OK) {
 			attr_info info;
 			if (node.GetAttrInfo(name, &info) != B_OK)
@@ -233,13 +260,15 @@ struct Reader {
 					ReadRelations(node, id, name, info);
 				continue;
 			}
+			if (strcmp(name, "Media:Thumbnail") == 0)
+				entity.picture = HasForeignPicture(declaredType);
 			if (IsLeftOut(name))
 				continue;
 			Property property;
 			property.name = name;
 			if (info.type == B_MESSAGE_TYPE) {
-				// the annotations of the file are data of the user (W3C Web Annotation statements under the attribute); the other messages are the state of programs
-				if (strcmp(name, kAnnotations) != 0 || !ReadMessageAttribute(node, name, info, &property.value)) {
+				// the annotations of the file (W3C Web Annotation statements) and what has the name of an ontology are data; the other messages are the state of programs
+				if (!IsDataMessage(name) || !ReadMessageAttribute(node, name, info, &property.value)) {
 					collected->messageAttributes++;
 					continue;
 				}
@@ -248,6 +277,15 @@ struct Reader {
 			}
 			if (!ReadAttribute(node, name, info, &property.value))
 				continue;
+			// a list is written as its values, one statement each (not as the one text with separators that the file holds)
+			const AttrRules::Rule rule = rules.Of(declaredType, name);
+			if (rule.list.isList && property.value.type == Value::kString) {
+				for (const std::string& value : sen::list::Split(property.value.text, rule.list.separator)) {
+					property.value.text = value;
+					entity.attributes.push_back(property);
+				}
+				continue;
+			}
 			entity.attributes.push_back(property);
 		}
 		if (!contentFolder.empty() && node.IsFile())

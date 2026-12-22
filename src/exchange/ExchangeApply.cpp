@@ -5,6 +5,8 @@
 
 #include "Exchange.h"
 
+#include "AttrRules.h"
+
 #include "../config/Library.h"
 #include "../config/SenConfigHandler.h"
 #include "../relations/RelationHandler.h"
@@ -21,6 +23,7 @@
 #include <TypeConstants.h>
 #include <fs_attr.h>
 
+#include <ctype.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +34,9 @@
 #include <map>
 
 #include <sen/Sen.h>
+#include <sen/SenAttrValues.h>
+#include <sen/SenAttribution.h>
+#include <sen/SenList.h>
 #include <sen/SenSha256.h>
 
 #include <spdlog/spdlog.h>
@@ -184,11 +190,122 @@ FileNameOf(const exchange::Entity& entity)
 	return name;
 }
 
+/** letters and digits only, in small letters: `Non-profit` and `nonprofit` are the same */
+std::string
+Plain(const std::string& text)
+{
+	std::string plain;
+	for (char c : text) {
+		if (static_cast<unsigned char>(c) >= 0x80 || isalnum(static_cast<unsigned char>(c)))
+			plain += static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	}
+	return plain;
+}
+
+/** the value as the type declares the attribute: a text that names a time or a number is one; one of the common values of the type is written as the type writes it */
+Value
+AsDeclared(const Value& given, const AttrRules::Rule& rule, const sen::attrvalues::Values& common)
+{
+	Value value = given;
+	if (value.type == Value::kString) {
+		for (size_t i = 0; i < common.texts.size(); i++) {
+			const std::string stored = i < common.stored.size() ? common.stored[i] : common.texts[i];
+			if (Plain(value.text) == Plain(common.texts[i]) || value.text == stored) {
+				value.text = stored;
+				break;
+			}
+		}
+	}
+	if (!rule.declared)
+		return value;
+	char* end = NULL;
+	int64_t seconds;
+	switch (rule.type) {
+		case B_TIME_TYPE:
+			if (value.type == Value::kString && IsoToTime(value.text, &seconds))
+				value.type = Value::kTime;
+			break;
+		case B_INT32_TYPE:
+		case B_INT64_TYPE:
+			if (value.type == Value::kString && !value.text.empty()) {
+				strtoll(value.text.c_str(), &end, 10);
+				if (*end == '\0')
+					value.type = Value::kInteger;
+			}
+			break;
+		case B_FLOAT_TYPE:
+		case B_DOUBLE_TYPE:
+			if ((value.type == Value::kString || value.type == Value::kInteger) && !value.text.empty()) {
+				strtod(value.text.c_str(), &end);
+				if (*end == '\0')
+					value.type = Value::kReal;
+			}
+			break;
+		case B_STRING_TYPE:
+			// (a day is a text where the type keeps it as one)
+			if (value.type == Value::kTime && value.text.size() == 20 && value.text.compare(10, 10, "T00:00:00Z") == 0)
+				value.text.resize(10);
+			if (value.type != Value::kGroup)
+				value.type = Value::kString;
+			break;
+	}
+	return value;
+}
+
+/**
+ * The attributes of an entity as a file holds them: one value each. Several statements of one attribute are the values of a list; where the type says that the attribute
+ * has one value only, the first is taken and that is noted.
+ */
+std::vector<Property>
+AsAttributes(const exchange::Entity& entity, AttrRules& rules, std::vector<std::string>* notes)
+{
+	const std::string type = entity.semanticType.empty() ? entity.mimeType : entity.semanticType;
+	std::vector<std::string> names;
+	std::map<std::string, std::vector<Value>> values;
+	for (const Property& attribute : entity.attributes) {
+		if (values.find(attribute.name) == values.end())
+			names.push_back(attribute.name);
+		values[attribute.name].push_back(attribute.value);
+	}
+
+	std::vector<Property> out;
+	for (const std::string& name : names) {
+		const AttrRules::Rule rule = rules.Of(type, name);
+		sen::attrvalues::Values common;
+		sen::attrvalues::Load(type.c_str(), name.c_str(), &common);
+
+		const std::vector<Value>& given = values[name];
+		Property property;
+		property.name = name;
+		property.value = AsDeclared(given[0], rule, common);
+		if (given.size() > 1) {
+			bool texts = true;
+			std::vector<std::string> list;
+			for (const Value& value : given) {
+				const Value declared = AsDeclared(value, rule, common);
+				texts = texts && declared.type != Value::kGroup;
+				if (std::find(list.begin(), list.end(), declared.text) == list.end())
+					list.push_back(declared.text);
+			}
+			// (an attribute that no type declares keeps all values, nothing says that it has one only)
+			if (texts && (rule.list.isList || !rule.declared)) {
+				property.value = Value();
+				property.value.type = Value::kString;
+				property.value.text = sen::list::Join(list, rule.list.isList ? rule.list.separator : ';');
+			} else if (list.size() > 1 && notes->size() < 5) {
+				notes->push_back(entity.fileName + ": " + name + " has one value only, the first one is kept");
+			}
+		}
+		out.push_back(property);
+	}
+	return out;
+}
+
 /** adds what a file lacks (never changes what it has) */
 void
-AddMissing(BNode& node, const exchange::Entity& entity)
+AddMissing(BNode& node, const exchange::Entity& entity, AttrRules& rules, std::vector<std::string>* notes)
 {
-	for (const Property& attribute : entity.attributes) {
+	for (const Property& attribute : AsAttributes(entity, rules, notes)) {
 		attr_info info;
 		if (node.GetAttrInfo(attribute.name.c_str(), &info) != B_OK)
 			WriteValue(node, attribute.name, attribute.value);
@@ -229,6 +346,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 
 	std::map<std::string, entry_ref> files;		// by SEN:ID: what is here now
 	std::map<std::string, std::string> renamed;	// the id that the file brings -> the id of the classification that is here with the same name (a topic is its name)
+	AttrRules rules;
 	int32 done = 0;
 	for (const exchange::Entity& entity : dataset.entities) {
 		if (progress && done++ % 20 == 0 && !progress("Importing " + std::to_string(done) + " of " + std::to_string(dataset.entities.size())))
@@ -239,7 +357,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		if (relations->QueryForUniqueSenId(entity.id.c_str(), &existing, true) == B_OK) {
 			BNode node(&existing);
 			if (node.InitCheck() == B_OK)
-				AddMissing(node, entity);
+				AddMissing(node, entity, rules, &applied->notes);
 			files[entity.id] = existing;
 			applied->merged++;
 			continue;
@@ -301,7 +419,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 			if (same.Exists() && same.GetRef(&sameRef) == B_OK && relations->GetOrCreateId(&sameRef, sameId, true) == B_OK) {
 				BNode node(&sameRef);
 				if (node.InitCheck() == B_OK)
-					AddMissing(node, entity);
+					AddMissing(node, entity, rules, &applied->notes);
 				files[entity.id] = sameRef;
 				renamed[entity.id] = sameId;
 				applied->merged++;
@@ -338,7 +456,16 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		Value id;
 		id.text = entity.id;
 		WriteValue(file, sen::attr::kId, id);
-		AddMissing(file, entity);
+		AddMissing(file, entity, rules, &applied->notes);
+		// who shared it and on what terms stays with what is new here (W3C PROV, Dublin Core)
+		const std::string rights = RightsOf(dataset, entity);
+		if (!rights.empty()) {
+			Entity shared;
+			shared.attributes.push_back(Text("dcterms:rights", rights));
+			if (!dataset.creator.empty())
+				shared.attributes.push_back(Text("prov:wasAttributedTo", dataset.creator));
+			AddMissing(file, shared, rules, &applied->notes);
+		}
 		file.Unset();
 
 		BEntry entry(&directory, name.c_str());

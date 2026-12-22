@@ -24,6 +24,7 @@
 #include <RadioButton.h>
 #include <ScrollView.h>
 #include <ControlLook.h>
+#include <FindDirectory.h>
 #include <StringView.h>
 #include <TextControl.h>
 
@@ -32,7 +33,9 @@
 #include <vector>
 
 #include <sen/Sen.h>
+#include <sen/SenAttribution.h>
 #include <sen/SenContexts.h>
+#include <sen/SenImportMap.h>
 #include <sen/SenRdf.h>
 
 #include <spdlog/spdlog.h>
@@ -121,6 +124,86 @@ ReadAll(const entry_ref& ref, std::string* text)
 	if (size > 0 && file.Read(&(*text)[0], static_cast<size_t>(size)) != size)
 		return B_IO_ERROR;
 	return B_OK;
+}
+
+/** who shares an export and under which licence: what the user chose last (a flattened message in the settings of SEN) */
+status_t
+SharingSettingsPath(BPath* path)
+{
+	status_t result = find_directory(B_USER_SETTINGS_DIRECTORY, path);
+	if (result == B_OK)
+		result = path->Append("sen/export.settings");
+	return result;
+}
+
+void
+LoadSharing(std::string* creator, std::string* license)
+{
+	BPath path;
+	BMessage settings;
+	if (SharingSettingsPath(&path) != B_OK)
+		return;
+	BFile file(path.Path(), B_READ_ONLY);
+	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
+		return;
+	*creator = settings.GetString("creator", "");
+	*license = settings.GetString("license", "");
+}
+
+void
+SaveSharing(const std::string& creator, const std::string& license)
+{
+	BPath path;
+	if (SharingSettingsPath(&path) != B_OK)
+		return;
+	BMessage settings('EXsh');
+	settings.AddString("creator", creator.c_str());
+	settings.AddString("license", license.c_str());
+	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	if (file.InitCheck() == B_OK)
+		settings.Flatten(&file);
+}
+
+/** a text below the controls: as many lines as it needs (`BStringView` draws the lines that the text has, it does not break them itself) */
+BStringView*
+Line(const char* name)
+{
+	BStringView* view = new BStringView(name, "");
+	view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	return view;
+}
+
+/** shows the text, broken at blanks to the width of the view; an empty one hides it */
+void
+SetLine(BStringView* view, const BString& text)
+{
+	const float room = std::max(view->Bounds().Width(), be_plain_font->StringWidth("m") * 28);
+	BString wrapped, line;
+	int32 start = 0;
+	while (start < text.Length()) {
+		int32 end = text.FindFirst(' ', start);
+		if (end < 0)
+			end = text.Length();
+		BString word;
+		text.CopyInto(word, start, end - start);
+		BString longer(line);
+		if (!longer.IsEmpty())
+			longer << " ";
+		longer << word;
+		if (!line.IsEmpty() && view->StringWidth(longer.String()) > room) {
+			wrapped << line << "\n";
+			line = word;
+		} else
+			line = longer;
+		start = end + 1;
+	}
+	wrapped << line;
+	view->SetText(wrapped.String());
+	if (text.IsEmpty()) {
+		if (!view->IsHidden())
+			view->Hide();
+	} else if (view->IsHidden())
+		view->Show();
 }
 
 }	// namespace
@@ -257,14 +340,37 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 		fLevels[level]->SetToolTip(levelTips[level]);
 		fLevels[level]->SetValue(level == access::kPublic ? B_CONTROL_ON : B_CONTROL_OFF);
 	}
-	fStatus = new BStringView("status", "");
+	std::string creator, license;
+	LoadSharing(&creator, &license);
+	fAuthor = new BTextControl("author", NULL, creator.c_str(), new BMessage(kFieldChanged));
+	fAuthor->SetToolTip("Your name, or the name of your project or organisation, for the credits. It goes into the export; leave it empty to share without a name.");
+	BPopUpMenu* licenses = new BPopUpMenu("license");
+	BMenuItem* none = new BMenuItem("None: ask before passing on", new BMessage(kFieldChanged));
+	licenses->AddItem(none);
+	none->SetMarked(true);
+	for (const exchange::License& known : exchange::Licenses()) {
+		BMessage* message = new BMessage(kFieldChanged);
+		message->AddString("iri", known.iri);
+		BMenuItem* item = new BMenuItem(known.name, message);
+		licenses->AddItem(item);
+		if (license == known.iri)
+			item->SetMarked(true);
+	}
+	fLicense = new BMenuField("license", NULL, licenses);
+	fLicense->SetToolTip("The licence of your own work: what you wrote and how you put it together. Data and pictures from other sources keep their own terms.");
+
+	fStatus = Line("status");
+	fCredits = Line("credits");
+	fCredits->Hide();
 	fCancel = new BButton("cancel", "Cancel", new BMessage(kCancelJob));
 	fExport = new BButton("export", "Export", new BMessage(kGo));
 	fExport->MakeDefault(true);
 
 	// (three groups with a border and the title of the group, in the order of what the user does: where the objects come from, which of them, where they go; the labels of the rows
 	// of the last two stand in a column of the same width)
-	const float labelWidth = std::max(std::max(be_plain_font->StringWidth("Access:"), be_plain_font->StringWidth("File:")), be_plain_font->StringWidth("Format:"));
+	float labelWidth = 0;
+	for (const char* label : {"Access:", "File:", "Format:", "Shared by:", "Licence:"})
+		labelWidth = std::max(labelWidth, be_plain_font->StringWidth(label));
 	BView* source = BLayoutBuilder::Group<>(B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_DEFAULT_SPACING)
 		.Add(fCurrentOption)
@@ -293,6 +399,17 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 		.View();
 	static_cast<BGridView*>(target)->GridLayout()->SetColumnWeight(1, 1);
 
+	BView* sharing = BLayoutBuilder::Grid<>(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(Label("Shared by:", labelWidth), 0, 0)
+		.Add(fAuthor, 1, 0)
+		.Add(Label("Licence:", labelWidth), 0, 1)
+		.Add(fLicense, 1, 1)
+		.View();
+	static_cast<BGridView*>(sharing)->GridLayout()->SetColumnWeight(1, 1);
+
+	BBox* sharingBox = new BBox("sharing", B_WILL_DRAW, B_FANCY_BORDER, sharing);
+	sharingBox->SetLabel("Credits");
 	BBox* sourceBox = new BBox("source", B_WILL_DRAW, B_FANCY_BORDER, source);
 	sourceBox->SetLabel("Source");
 	BBox* scopeBox = new BBox("scope", B_WILL_DRAW, B_FANCY_BORDER, scope);
@@ -305,7 +422,9 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 		.Add(sourceBox)
 		.Add(scopeBox)
 		.Add(targetBox)
+		.Add(sharingBox)
 		.Add(fStatus)
+		.Add(fCredits)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fCancel)
@@ -346,6 +465,8 @@ ExportWindow::_Update()
 	fBrowse->SetEnabled(!fBusy);
 	fContent->SetEnabled(!fBusy);
 	fFormat->SetEnabled(!fBusy);
+	fAuthor->SetEnabled(!fBusy);
+	fLicense->SetEnabled(!fBusy);
 	for (int level = 0; level < 3; level++)
 		fLevels[level]->SetEnabled(!fBusy);
 	const bool what = (!selected || !fList->Chosen().empty()) && _Levels() != 0;
@@ -422,16 +543,23 @@ ExportWindow::_Export()
 	const access::Levels levels = _Levels();
 	// (the bytes of the files go into a folder beside the file, named by the file)
 	const std::string contentFolder = fContent->Value() == B_CONTROL_ON ? exchange::ContentFolderOf(path) : std::string();
+	BString name(fAuthor->Text());
+	name.Trim();
+	const std::string creator = name.String();
+	BMenuItem* marked = fLicense->Menu()->FindMarked();
+	const std::string license = marked != NULL && marked->Message() != NULL ? marked->Message()->GetString("iri", "") : "";
+	SaveSharing(creator, license);
 	fBusy = true;
 	fCancelRequested->store(false);
 	fStatus->SetText("Reading" B_UTF8_ELLIPSIS);
+	SetLine(fCredits, "");
 	_Update();
 
 	const BMessenger me(this);
 	RelationHandler* relations = fRelations;
 	SenConfigHandler* config = fConfig;
 	const std::shared_ptr<std::atomic<bool> > cancel = fCancelRequested;
-	fWorker->Post([me, relations, config, contexts, path, contentFolder, levels, cancel, jsonLd]() -> BMessage* {
+	fWorker->Post([me, relations, config, contexts, path, contentFolder, levels, cancel, jsonLd, creator, license]() -> BMessage* {
 		exchange::Collected collected;
 		std::string title;
 		for (const std::string& context : contexts)
@@ -445,15 +573,29 @@ ExportWindow::_Export()
 			return !cancel->load();
 		};
 		status_t status = exchange::Collect(relations, config, contexts, contentFolder, levels, &collected, progress);
+		exchange::Gaps gaps;
+		std::string creditsName;
 		if (status == B_OK) {
+			collected.dataset.creator = creator;
+			collected.dataset.license = license;
+			collected.dataset.rights = exchange::DatasetRights(creator, license);
 			const std::vector<rdf::Quad> quads = exchange::ToQuads(collected.dataset);
 			const std::string text = jsonLd ? rdf::WriteJsonLd(quads) : rdf::WriteNQuads(quads);
 			BFile file(path.c_str(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 			status = file.InitCheck();
 			if (status == B_OK && file.Write(text.data(), text.size()) != static_cast<ssize_t>(text.size()))
 				status = B_IO_ERROR;
-			if (status == B_OK)
+			if (status == B_OK) {
 				BNodeInfo(&file).SetType(jsonLd ? "application/ld+json" : "application/n-quads");
+				// the credits in words, beside the export: for the recipient, and for what is shown of the data
+				const std::string credits = exchange::AttributionText(collected.dataset, &gaps);
+				const std::string creditsPath = path + ".attribution.md";
+				BFile creditsFile(creditsPath.c_str(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+				if (creditsFile.InitCheck() == B_OK && creditsFile.Write(credits.data(), credits.size()) == static_cast<ssize_t>(credits.size())) {
+					BNodeInfo(&creditsFile).SetType("text/markdown");
+					creditsName = BPath(creditsPath.c_str()).Leaf();
+				}
+			}
 		}
 		BMessage* done = new BMessage(kDone);
 		done->AddInt32("status", status);
@@ -469,6 +611,9 @@ ExportWindow::_Export()
 		done->AddInt32("files", collected.contentFiles);
 		done->AddInt64("bytes", collected.contentBytes);
 		done->AddInt32("failed", collected.contentFailed);
+		done->AddString("credits", creditsName.c_str());
+		done->AddInt32("uncredited", static_cast<int32>(gaps.pictures));
+		done->AddInt32("unlicensed", static_cast<int32>(gaps.files));
 		return done;
 	}, me);
 }
@@ -540,7 +685,20 @@ ExportWindow::MessageReceived(BMessage* message)
 				if (message->GetInt32("failed", 0) > 0)
 					text << " The content of " << Plural(message->GetInt32("failed", 0), "file", "files").c_str() << " could not be copied.";
 			}
-			fStatus->SetText(text.String());
+			SetLine(fStatus, text);
+			BString credits;
+			if (status == B_OK) {
+				if (strlen(message->GetString("credits", "")) == 0)
+					credits = "The credits could not be written.";
+				else {
+					credits << "Credits: " << message->GetString("credits", "") << ".";
+					if (message->GetInt32("uncredited", 0) > 0)
+						credits << " Pictures without a recorded licence: " << message->GetInt32("uncredited", 0) << ".";
+					if (message->GetInt32("unlicensed", 0) > 0)
+						credits << " Files without a recorded licence: " << message->GetInt32("unlicensed", 0) << ".";
+				}
+			}
+			SetLine(fCredits, credits);
 			_Update();
 			break;
 		}
@@ -592,7 +750,11 @@ ImportWindow::ImportWindow(SenConfigHandler* config, RelationHandler* relations)
 	fInstall = new BButton("install", "Install" B_UTF8_ELLIPSIS, new BMessage(kInstall));
 	fOntologies->Hide();
 	fInstall->Hide();
-	fStatus = new BStringView("status", "");
+	fStatus = Line("status");
+	fDetails = Line("details");
+	fDetails->Hide();
+	fRights = Line("rights");
+	fRights->Hide();
 	fCancel = new BButton("cancel", "Cancel", new BMessage(kCancelJob));
 	fImport = new BButton("import", "Import", new BMessage(kGo));
 	fImport->MakeDefault(true);
@@ -627,6 +789,8 @@ ImportWindow::ImportWindow(SenConfigHandler* config, RelationHandler* relations)
 			.Add(fInstall)
 		.End()
 		.Add(fStatus)
+		.Add(fDetails)
+		.Add(fRights)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fCancel)
@@ -676,7 +840,7 @@ ImportWindow::_Update()
 		name.Trim();
 		where = !name.IsEmpty();
 	}
-	fImport->SetEnabled(!fBusy && fDataset && where);
+	fImport->SetEnabled(!fBusy && fDataset && !fDataset->entities.empty() && where);
 	fCancel->SetLabel(fBusy ? "Stop" : "Cancel");
 
 	// the content of files: only when the file says it has some, and the folder with the bytes is beside it
@@ -782,6 +946,8 @@ ImportWindow::_Read(const entry_ref& file)
 	fBusy = true;
 	fCancelRequested->store(false);
 	fStatus->SetText("Reading" B_UTF8_ELLIPSIS);
+	SetLine(fDetails, "");
+	SetLine(fRights, "");
 	_Update();
 
 	const BMessenger me(this);
@@ -791,6 +957,7 @@ ImportWindow::_Read(const entry_ref& file)
 		exchange::Dataset* dataset = new exchange::Dataset();
 		std::string firstError;
 		size_t skipped = 0;
+		exchange::ImportReport report;
 		if (status == B_OK) {
 			std::vector<rdf::Quad> quads;
 			if (rdf::LooksLikeJson(text)) {
@@ -802,7 +969,8 @@ ImportWindow::_Read(const entry_ref& file)
 					skipped = static_cast<size_t>(left);
 			} else
 				skipped = rdf::ParseNQuads(text, &quads, &firstError);
-			*dataset = exchange::FromQuads(quads);
+			// (what another program wrote is taken for what it means, see SenImportMap.h)
+			*dataset = exchange::FromAnyQuads(quads, &report);
 			if (quads.empty())
 				status = B_BAD_DATA;
 		}
@@ -812,6 +980,11 @@ ImportWindow::_Read(const entry_ref& file)
 		done->AddString("name", file.name);
 		done->AddInt32("skipped", static_cast<int32>(skipped));
 		done->AddString("error", firstError.c_str());
+		done->AddInt32("adapted", static_cast<int32>(report.adapted));
+		for (const std::string& type : report.unknownTypes)
+			done->AddString("unknown", type.c_str());
+		for (const std::string& note : report.notes)
+			done->AddString("note", note.c_str());
 		return done;
 	}, me, [](BMessage* result) {
 		// (the window is gone)
@@ -917,13 +1090,37 @@ ImportWindow::MessageReceived(BMessage* message)
 				fDataset.reset(dataset);
 				fContent->SetValue(B_CONTROL_ON);
 				BString text;
-				text << Plural(static_cast<int32>(dataset->entities.size()), "object", "objects").c_str() << " and "
-					<< Plural(static_cast<int32>(dataset->relations.size()), "relation", "relations").c_str() << " in the file.";
+				BString details;
+				if (dataset->entities.empty()) {
+					text = "No objects for SEN in this file, there is nothing to import.";
+				} else {
+					text << Plural(static_cast<int32>(dataset->entities.size()), "object", "objects").c_str() << " and "
+						<< Plural(static_cast<int32>(dataset->relations.size()), "relation", "relations").c_str() << " in the file.";
+					if (message->GetInt32("adapted", 0) > 0)
+						text << " Written by another program, " << message->GetInt32("adapted", 0) << " adapted.";
+				}
 				if (message->GetInt32("skipped", 0) > 0)
-					text << " " << message->GetInt32("skipped", 0) << " parts of the file could not be read (" << message->GetString("error", "") << ").";
-				else if (dataset->ignored > 0)
-					text << " " << static_cast<int32>(dataset->ignored) << " statements are not about SEN and are left out.";
-				fStatus->SetText(text.String());
+					details << message->GetInt32("skipped", 0) << " parts of the file could not be read (" << message->GetString("error", "") << "). ";
+				if (dataset->ignored > 0)
+					details << static_cast<int32>(dataset->ignored) << " statements are not understood and left out. ";
+				const char* item;
+				for (int32 i = 0; message->FindString("unknown", i, &item) == B_OK; i++)
+					details << (i == 0 ? "Unknown types: " : ", ") << item;
+				if (message->HasString("unknown"))
+					details << ". ";
+				for (int32 i = 0; message->FindString("note", i, &item) == B_OK; i++)
+					details << "Left out: " << item << ". ";
+				details.Trim();
+				BString rights;
+				if (!dataset->creator.empty())
+					rights << "Shared by " << dataset->creator.c_str();
+				if (!dataset->license.empty())
+					rights << (rights.IsEmpty() ? "Licence: " : ", licence ") << exchange::LicenseName(dataset->license).c_str();
+				else if (!rights.IsEmpty())
+					rights << ", no licence given";
+				SetLine(fStatus, text);
+				SetLine(fDetails, details);
+				SetLine(fRights, rights);
 				// the name of a new context, from the data or the name of the file; one that was typed stays
 				const std::string suggestion = exchange::SuggestContextName(message->GetString("name", ""), dataset);
 				if (strlen(fNewName->Text()) == 0 || fSuggested == fNewName->Text())
@@ -971,9 +1168,16 @@ ImportWindow::MessageReceived(BMessage* message)
 					text << ", " << Plural(message->GetInt32("missing", 0), "file", "files").c_str() << " without their content in the folder";
 				if (message->GetInt32("skipped", 0) > 0)
 					text << ". " << message->GetInt32("skipped", 0) << " files not made (their data is in the file, the files are not)";
+				if (message->GetInt32("left", 0) > 0)
+					text << ". Relations left out: " << message->GetInt32("left", 0);
 				text << ".";
 			}
-			fStatus->SetText(text.String());
+			SetLine(fStatus, text);
+			BString notes;
+			const char* note;
+			for (int32 i = 0; message->FindString("note", i, &note) == B_OK; i++)
+				notes << (i == 0 ? "" : "; ") << note;
+			SetLine(fDetails, notes);
 			_Update();
 			break;
 		}

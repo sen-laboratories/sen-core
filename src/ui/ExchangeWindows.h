@@ -83,6 +83,9 @@ private:
 	BTextControl*		fPath;
 	BButton*			fBrowse;
 	BMenuField*			fFormat;			///< N-Quads (.sen.nq) or JSON-LD (.sen.jsonld)
+	BTextControl*		fAuthor;			///< who shares, for the credits
+	BMenuField*			fLicense;			///< under which licence
+	BStringView*		fCredits;			///< what was written about the credits, and what is missing in them
 	BCheckBox*			fContent;			///< the bytes of the files go with the export (into a folder beside the file)
 	BCheckBox*			fLevels[3];			///< which access levels go into the export (public, restricted, private)
 	BButton*			fCancel;
@@ -132,6 +135,8 @@ private:
 	BButton*			fCancel;
 	BButton*			fImport;
 	BStringView*		fStatus;
+	BStringView*		fDetails;			///< what of the file is left out
+	BStringView*		fRights;			///< who shares the data, and on what terms
 	StatusLine*			fOntologies;		///< "All ontologies available.", or "2 ontologies missing: ..."
 	BButton*			fInstall;			///< opens Terminal with pkgman for them
 	std::vector<std::string> fMissingPackages;
