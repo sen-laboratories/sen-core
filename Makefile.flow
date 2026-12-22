@@ -13,6 +13,7 @@ APP_MIME_SIG = application/x-vnd.sen-labs.sen-flow
 SRCS := src/flow/FlowApp.cpp \
 	src/flow/FlowView.cpp \
 	src/flow/FlowFilm.cpp \
+	src/flow/FlowCredits.cpp \
 	src/flow/FlowPictures.cpp \
 	src/flow/FlowMusic.cpp \
 	src/flow/FlowSound.cpp \

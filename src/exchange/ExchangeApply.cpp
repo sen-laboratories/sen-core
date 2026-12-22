@@ -345,6 +345,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 	}
 
 	std::map<std::string, entry_ref> files;		// by SEN:ID: what is here now
+	std::vector<entry_ref> inContext;			// what belongs to the context: the things, not their classifications
 	std::map<std::string, std::string> renamed;	// the id that the file brings -> the id of the classification that is here with the same name (a topic is its name)
 	AttrRules rules;
 	int32 done = 0;
@@ -360,6 +361,8 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 				AddMissing(node, entity, rules, &applied->notes);
 			files[entity.id] = existing;
 			applied->merged++;
+			if (!StartsWith(entity.mimeType, "classification/"))
+				inContext.push_back(existing);
 			continue;
 		}
 		// the bytes of the file, if the export brings them and the folder has them
@@ -473,6 +476,8 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		if (entry.GetRef(&created) == B_OK) {
 			files[entity.id] = created;
 			applied->created++;
+			if (!StartsWith(entity.mimeType, "classification/"))
+				inContext.push_back(created);
 		}
 	}
 
@@ -503,6 +508,22 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 			applied->relationsKnown++;
 		}
 	}
+	// what is in a context is what is associated with it (where the file is kept says nothing); the default context is everything, so there is nothing to say
+	if (context != sen::config::kContextDefault) {
+		entry_ref contextRef;
+		status_t found = config->GetContextDir(context.c_str(), &contextRef);
+		if (found != B_OK)
+			applied->notes.push_back("nothing was associated with the context: " + std::string(strerror(found)));
+		for (size_t i = 0; found == B_OK && i < inContext.size(); i++) {
+			bool made = false;
+			const status_t status = relations->Associate(inContext[i], contextRef, &made);
+			if (made)
+				applied->associated++;
+			else if (status != B_OK && applied->notes.size() < 5)
+				applied->notes.push_back(std::string("could not associate ") + inContext[i].name + " with the context: " + strerror(status));
+		}
+	}
+	spdlog::info("import into {}: {} associated with the context", context, applied->associated);
 	spdlog::info("import into {}: {} created, {} merged, {} skipped, {} relations ({} known, {} left)", context, applied->created, applied->merged, applied->skipped,
 		applied->relations, applied->relationsKnown, applied->relationsLeft);
 	spdlog::info("import: {} files with their content, {} without it in the folder", applied->contentRestored, applied->contentMissing);

@@ -27,6 +27,9 @@ virtual		~SenServer();
 
 virtual	void ReadyToRun();
 virtual	void MessageReceived(BMessage* message);
+/** the scripting suite (Scripting.h) */
+virtual	BHandler* ResolveSpecifier(BMessage* message, int32 index, BMessage* specifier, int32 form, const char* property);
+virtual	status_t GetSupportedSuites(BMessage* data);
 virtual	bool QuitRequested();
 
 private:

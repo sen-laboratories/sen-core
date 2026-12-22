@@ -8,6 +8,7 @@
 #include "FlowFilm.h"
 #include "FlowSettings.h"
 #include "FlowRaster.h"
+#include "FlowScope.h"
 #include "FlowWave.h"
 
 #include <Application.h>
@@ -16,6 +17,9 @@
 #include <BitmapStream.h>
 #include <File.h>
 #include <FindDirectory.h>
+#include <IconUtils.h>
+#include <Resources.h>
+#include <Roster.h>
 #include <Path.h>
 #include <Font.h>
 #include <String.h>
@@ -23,6 +27,7 @@
 #include <MessageQueue.h>
 #include <MessageRunner.h>
 #include <MimeType.h>
+#include <Node.h>
 #include <MediaDefs.h>
 #include <MediaFile.h>
 #include <MediaFormats.h>
@@ -31,6 +36,9 @@
 #include <TranslatorRoster.h>
 #include <TranslatorFormats.h>
 #include <Window.h>
+
+#include <sen/SenAccess.h>
+#include <sen/SenMessages.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +50,7 @@
 #include <set>
 
 #include <sen/Sen.h>
+#include <sen/SenMimeTypes.h>
 
 namespace sen {
 namespace flow {
@@ -132,10 +141,33 @@ FlowView::~FlowView()
 }
 
 
+/** the ids of the Context objects of these contexts (a context that nothing was ever associated with has none) */
+static std::set<std::string>
+ContextIds(const std::vector<std::string>& names)
+{
+	std::set<std::string> ids;
+	BPath settings;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &settings) != B_OK || settings.Append("sen") != B_OK || settings.Append(sen::config::kContextsDir) != B_OK)
+		return ids;
+	for (const std::string& name : names) {
+		const BPath path(settings.Path(), name.c_str());
+		BNode node(path.Path());
+		BString id;
+		if (node.InitCheck() == B_OK && node.ReadAttrString(sen::attr::kId, &id) == B_OK && !id.IsEmpty())
+			ids.insert(id.String());
+	}
+	return ids;
+}
+
+
 void
 FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_ref>& files)
 {
-	fSnapshot = Snapshot(graph);
+	const unsigned levels = fOptions.levels != 0 ? fOptions.levels : fOptions.render.empty() ? kFlightLevels : 1u << access::kPublic;
+	if (fOptions.contexts.empty())
+		fSnapshot = Snapshot(graph, levels);
+	else
+		fSnapshot = Snapshot(ScopeToContexts(graph, ContextIds(fOptions.contexts)), levels);
 	if (fOptions.stats)
 		fprintf(stderr, "flow: graph with %d nodes (%d in the snapshot), %d files\n", static_cast<int>(graph.Nodes().size()), fSnapshot.Count(), static_cast<int>(files.size()));
 	if (fOptions.stats) {
@@ -158,7 +190,9 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	if (seed == 0)
 		seed = static_cast<uint32_t>(system_time() & 0x7fffffff) | 1;
 	fSeedUsed = seed;
-	fScene.reset(new Scene(&fSnapshot, seed));
+	SceneParams params;
+	params.tour = fOptions.renderTour && !fOptions.render.empty();
+	fScene.reset(new Scene(&fSnapshot, seed, params));
 	fScene->SetTheme(fOptions.theme);
 	fComposer.SetTheme(fOptions.theme);
 	fLabelAlpha.clear();
@@ -168,6 +202,10 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	_ShowThemes(7.0f);		// (the themes that there are, the one that plays in white: they can be changed with T)
 	fLast = 0;
 	Invalidate();
+	// (without this the movie would wait for objects that never come)
+	if (fSnapshot.Count() == 0 && !fOptions.render.empty())
+		FilmFailed(fOptions.contexts.empty() ? "There is nothing to render a movie of: no object with relations has one of the ticked access levels."
+			: "There is nothing to render a movie of: nothing is associated with the chosen contexts that has one of the ticked access levels.");
 }
 
 
@@ -500,6 +538,13 @@ FlowView::_Frame()
 		if (node.radius >= 5 && node.alpha > 0.05f) {
 			fPictures.Want(node.item, item.id);
 			has = fPictures.Get(node.item, &picture);
+		}
+		// (the credits of a movie are for the pictures that are in it: behind them, none comes that was not there before)
+		if (has && fTrack != NULL) {
+			if (fRenderFrame < _FlightFrames())
+				fShownPictures.insert(item.id);
+			else if (fOptions.credits == "-" && fShownPictures.count(item.id) == 0)
+				has = false;
 		}
 		DrawNode(canvas, node, item.layer, theme, has ? &picture : NULL);
 	}
@@ -907,8 +952,7 @@ FlowView::Draw(BRect updateRect)
 			_DrawHelp(this);
 		if (!fOptions.render.empty() && fRenderStarted && fTrack != NULL) {
 			// how far the movie is: a blue bar with the percentage along the bottom edge, drawn on the screen only (the movie is made from its own bitmap, without it)
-			const int total = std::max(1, fOptions.renderSeconds * fOptions.renderFps);
-			const float done = std::min(1.0f, static_cast<float>(fRenderFrame) / total);
+			const float done = _Progress();
 			char text[16];
 			snprintf(text, sizeof(text), "%d %%", static_cast<int>(100 * done));
 			_DrawProgressBar(this, BRect(Bounds().left + 23, Bounds().bottom - 34, Bounds().right - 23, Bounds().bottom - 18), done, text);
@@ -1127,6 +1171,9 @@ FlowView::SetFilmProgress(float fraction, const char* text)
 	fFilmText = text != NULL ? text : "";
 	if (was || fraction >= 0)
 		Invalidate(_FilmBar().InsetByCopy(-14, -12));
+	// (no bar any more, but something to say: the movie is made)
+	if (fraction < 0 && !fFilmText.empty())
+		_Hint(fFilmText, 5.0f);
 }
 
 
@@ -1221,6 +1268,13 @@ FlowView::_StartMovie()
 	const std::string& path = fOptions.render;
 	const size_t dot = path.rfind('.');
 	const std::string extension = dot == std::string::npos ? "" : path.substr(dot + 1);
+	// (before any file is made: a credits file that cannot be read leaves no movie behind)
+	// (from what the movie shows, this is all it could show: what it did show is known when the flight is over)
+	std::string problem;
+	if (!fOptions.credits.empty() && !_PlanCredits(fBitmap->Bounds().IntegerWidth() + 1, fBitmap->Bounds().IntegerHeight() + 1, &problem)) {
+		_FilmFailed(problem);
+		return false;
+	}
 	media_format raw;
 	memset(&raw, 0, sizeof(raw));
 	raw.type = B_MEDIA_RAW_VIDEO;
@@ -1313,8 +1367,9 @@ FlowView::_StartMovie()
 		_FilmFailed("The header of the file cannot be written.");
 		return false;
 	}
-	fprintf(stderr, "flow: video %s, %s in %s, %d" "\xc3\x97" "%d, %d a second, %d seconds\n", path.c_str(), codec.pretty_name, format.pretty_name,
-		static_cast<int>(raw.u.raw_video.display.line_width), static_cast<int>(raw.u.raw_video.display.line_count), fOptions.renderFps, fOptions.renderSeconds);
+	fprintf(stderr, "flow: video %s, %s in %s, %d" "\xc3\x97" "%d, %d a second, %s\n", path.c_str(), codec.pretty_name, format.pretty_name,
+		static_cast<int>(raw.u.raw_video.display.line_width), static_cast<int>(raw.u.raw_video.display.line_count), fOptions.renderFps,
+		fOptions.renderTour ? "all Contexts" : (std::to_string(fOptions.renderSeconds) + " seconds").c_str());
 	// (the frame with its text: a bitmap with a view of its own, the text is drawn over a copy of the picture)
 	fRenderBitmap = new BBitmap(fBitmap->Bounds(), B_RGB32, true);
 	fRenderPaint = new BView(fRenderBitmap->Bounds(), "render", B_FOLLOW_NONE, B_WILL_DRAW);
@@ -1354,7 +1409,8 @@ FlowView::_FilmReport(const char* state, const char* text)
 	BMessage report(kFlowFilmProgress);
 	report.AddString("state", state);
 	report.AddInt32("frames", fRenderFrame);
-	report.AddInt32("of", fOptions.renderSeconds * std::max(1, fOptions.renderFps));
+	report.AddInt32("of", _FlightFrames() == kNoEnd ? 0 : _TotalFrames());	// (0: a tour, how long it takes is not known)
+	report.AddFloat("fraction", _Progress());
 	report.AddInt32("fps", std::max(1, fOptions.renderFps));
 	report.AddString("path", fOptions.render.c_str());
 	if (text != NULL)
@@ -1426,9 +1482,21 @@ FlowView::_RenderTick()
 	}
 	_Frame();
 	memcpy(fRenderBitmap->Bits(), fBitmap->Bits(), std::min(fRenderBitmap->BitsLength(), fBitmap->BitsLength()));
+	// a tour is over: a few seconds more, in which the music goes down
+	if (fOptions.renderTour && fTourFrames == kNoEnd && fScene->Finished())
+		fTourFrames = fRenderFrame + 3 * std::max(1, fOptions.renderFps);
+	// (the flight is over: now the credits are made from the pictures that it did show; if that fails, the first list stays, which has them all)
+	if (fOptions.credits == "-" && fRenderFrame == _FlightFrames()) {
+		std::string problem;
+		if (!_PlanCredits(fBitmap->Bounds().IntegerWidth() + 1, fBitmap->Bounds().IntegerHeight() + 1, &problem))
+			fprintf(stderr, "flow: credits: %s\n", problem.c_str());
+	}
 	if (fRenderBitmap->Lock()) {
 		_DrawText(fRenderPaint);
 		fRenderPaint->Sync();
+		const int credits = fRenderFrame - _FlightFrames();
+		if (fCreditsFrames > 0 && credits >= 0)
+			_DrawCredits(credits);
 		fRenderBitmap->Unlock();
 	}
 	if (fTrack->WriteFrames(fRenderBitmap->Bits(), 1) != B_OK) {
@@ -1445,6 +1513,13 @@ FlowView::_RenderTick()
 		std::vector<int16_t> samples;
 		fAudio->Advance(fFixedStep, frames, &samples);
 		fAudioFrames = wanted;
+		// (a tour or a movie with credits has an end: the music goes down over the last three seconds)
+		const float left = static_cast<float>(_TotalFrames() - fRenderFrame) / (3.0f * fOptions.renderFps);
+		if ((fCreditsFrames > 0 || fOptions.renderTour) && left < 1.0f) {
+			const float step = 1.0f / (3.0f * fOptions.renderFps * std::max(1, frames));
+			for (size_t i = 0; i < samples.size(); i++)
+				samples[i] = static_cast<int16_t>(samples[i] * std::max(0.0f, left - step * static_cast<float>(i / 2)));
+		}
 		if (!fWave->Write(samples.data(), frames)) {
 			_FilmFailed("The music could not be written (is the disk full?).");
 			_FinishMovie();
@@ -1454,8 +1529,12 @@ FlowView::_RenderTick()
 		}
 	}
 	fRenderFrame++;
-	if (fRenderFrame % fOptions.renderFps == 0)
-		fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, fOptions.renderSeconds);
+	if (fRenderFrame % fOptions.renderFps == 0) {
+		if (_FlightFrames() == kNoEnd)
+			fprintf(stderr, "flow: %d seconds, %d of %d objects\n", fRenderFrame / fOptions.renderFps, fScene->Shown(), fScene->TourSize());
+		else
+			fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, _TotalFrames() / fOptions.renderFps);
+	}
 	// (the dialog that asked for the movie hears of it twice a second, not once for a second of movie: that takes ten seconds on a slow machine)
 	if (system_time() - fLastReport >= 500000) {
 		fLastReport = system_time();
@@ -1463,13 +1542,13 @@ FlowView::_RenderTick()
 		// (the percentage is in the title of the window, which is not part of the picture of the movie)
 		if (Window() != NULL) {
 			char title[64];
-			snprintf(title, sizeof(title), "SEN Flow %s movie %d %%", "\xe2\x80\x93", 100 * fRenderFrame / std::max(1, fOptions.renderSeconds * fOptions.renderFps));
+			snprintf(title, sizeof(title), "SEN Flow %s movie %d %%", "\xe2\x80\x93", static_cast<int>(100 * _Progress()));
 			Window()->SetTitle(title);
 		}
 	}
 	if (!fOptions.background && fRenderFrame % std::max(1, fOptions.renderFps / 2) == 0)
 		Invalidate();		// (a look at what is being made, with the bar of how far it is)
-	if (fRenderFrame >= fOptions.renderSeconds * fOptions.renderFps) {
+	if (fRenderFrame >= _TotalFrames()) {
 		if (fAudio)
 			fprintf(stderr, "flow: loudest sample %.2f\n", fAudio->Peak());
 		_FinishMovie();
@@ -1480,6 +1559,359 @@ FlowView::_RenderTick()
 	}
 	BMessenger(this).SendMessage(kFlowTick);
 }
+
+int
+FlowView::_FlightFrames() const
+{
+	return fOptions.renderTour ? fTourFrames : fOptions.renderSeconds * std::max(1, fOptions.renderFps);
+}
+
+
+int
+FlowView::_TotalFrames() const
+{
+	return _FlightFrames() + fCreditsFrames;
+}
+
+
+float
+FlowView::_Progress() const
+{
+	const float frames = static_cast<float>(fRenderFrame);
+	if (!fOptions.renderTour)
+		return std::min(1.0f, frames / std::max(1, _TotalFrames()));
+	// (the flight is nine tenths of the bar, or nearly all of it without credits; what comes after it has its frames)
+	const float flight = fCreditsFrames > 0 ? 0.9f : 0.99f;
+	if (fTourFrames == kNoEnd)
+		return fScene ? flight * fScene->Shown() / std::max(1, fScene->TourSize()) : 0.0f;
+	const int ending = fTourFrames - 3 * std::max(1, fOptions.renderFps);	// (when it was seen that the tour is over)
+	return std::min(1.0f, flight + (1 - flight) * (frames - ending) / std::max(1, _TotalFrames() - ending));
+}
+
+
+bool
+FlowView::_CreditsMarkdown(std::string* markdown, std::string* problem)
+{
+	const std::string& source = fOptions.credits;
+	const bool fromMovie = source == "-";
+	if (!fromMovie && !IsExportFile(source)) {
+		BFile file(source.c_str(), B_READ_ONLY);
+		off_t size = 0;
+		if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK || size > 256 * 1024) {
+			*problem = "The credits file cannot be read (or is larger than 256 KB): " + source;
+			return false;
+		}
+		markdown->assign(static_cast<size_t>(size), '\0');
+		if (size > 0 && file.Read(&(*markdown)[0], markdown->size()) != static_cast<ssize_t>(size)) {
+			*problem = "The credits file cannot be read: " + source;
+			return false;
+		}
+		return true;
+	}
+
+	// (the server reads exports and writes their credits: it is asked, with the scripting suite that everyone may use)
+	BMessage request(B_GET_PROPERTY);
+	request.AddSpecifier("Attributions");
+	if (fromMovie) {
+		int32 count = 0;
+		for (int i = 0; i < fSnapshot.Count(); i++) {
+			const auto found = fFiles.find(fSnapshot.At(i).id);
+			if (found != fFiles.end()) {
+				request.AddRef("ref", &found->second);
+				count++;
+			}
+		}
+		if (count == 0) {
+			markdown->clear();
+			return true;
+		}
+		// (after the flight: pictures for those that were in it)
+		if (fRenderStarted && fRenderFrame >= _FlightFrames()) {
+			request.AddBool("onlyPictured", true);
+			for (const std::string& id : fShownPictures)
+				request.AddString("pictured", id.c_str());
+		}
+	} else {
+		entry_ref ref;
+		if (get_ref_for_path(source.c_str(), &ref) != B_OK) {
+			*problem = "The export cannot be read: " + source;
+			return false;
+		}
+		request.AddRef("file", &ref);
+	}
+
+	BMessenger server(sen::kServerSignature);
+	if (!server.IsValid()) {
+		be_roster->Launch(sen::kServerSignature);
+		server = BMessenger(sen::kServerSignature);
+	}
+	BMessage reply;
+	const char* text = NULL;
+	status_t status = server.SendMessage(&request, &reply, 10000000, 120000000);
+	if (status != B_OK || reply.FindString("result", &text) != B_OK) {
+		const char* message = reply.GetString("message", status != B_OK ? strerror(status) : "is the installed SEN up to date?");
+		*problem = std::string("The SEN server could not list the credits: ") + message;
+		return false;
+	}
+	*markdown = text;
+	return true;
+}
+
+
+bool
+FlowView::_PlanCredits(int width, int height, std::string* problem)
+{
+	std::string markdown;
+	if (!_CreditsMarkdown(&markdown, problem))
+		return false;
+	const std::vector<CreditLine> lines = ParseCredits(markdown);
+	// (with nothing to say of the movie itself there is still "Made with SEN")
+	if (lines.empty() && fOptions.credits != "-") {
+		*problem = "The credits file has nothing to show: " + fOptions.credits;
+		return false;
+	}
+
+	// (the sizes follow the height of the picture, so that the credits look the same at every size)
+	const float base = std::max(14.0f, height / 30.0f);
+	enum { kTitleFont, kHeadingFont, kBoldFont, kPlainFont };
+	const float sizes[4] = {base * 1.8f, base * 1.2f, base, base * 0.9f};
+	for (int i = 0; i < 4; i++) {
+		fCreditFonts[i] = i == kPlainFont ? *be_plain_font : *be_bold_font;
+		fCreditFonts[i].SetSize(sizes[i]);
+	}
+	const Theme& theme = ThemeAt(fScene->ThemeIndex());
+	const Rgb white = {240, 246, 248}, soft = {170, 192, 198};
+
+	fCreditRows.clear();
+	fCreditPages.clear();
+	const float room = width * 0.82f;
+	int section = -1;
+	bool afterHeading = false;
+	float y = 0;
+	for (const CreditLine& line : lines) {
+		if (line.style == CreditLine::kGap) {
+			y += base * 0.9f;
+			continue;
+		}
+		const int font = line.style == CreditLine::kTitle ? kTitleFont : line.style == CreditLine::kHeading ? kHeadingFont
+			: line.style == CreditLine::kName ? kBoldFont : kPlainFont;
+		const Rgb color = line.style == CreditLine::kHeading ? theme.accent : line.style == CreditLine::kDetail ? soft : white;
+		if (line.style == CreditLine::kHeading)
+			y += base;
+		// (words to the next line when the line is full; a word that is wider than the picture is cut)
+		std::vector<std::string> wrapped;
+		std::string current;
+		size_t start = 0;
+		while (start <= line.text.size()) {
+			size_t end = line.text.find(' ', start);
+			if (end == std::string::npos)
+				end = line.text.size();
+			const std::string word = line.text.substr(start, end - start);
+			start = end + 1;
+			if (word.empty())
+				continue;
+			const std::string longer = current.empty() ? word : current + " " + word;
+			if (!current.empty() && fCreditFonts[font].StringWidth(longer.c_str()) > room) {
+				wrapped.push_back(current);
+				current = word;
+			} else
+				current = longer;
+		}
+		if (!current.empty())
+			wrapped.push_back(current);
+		if (line.style == CreditLine::kHeading)
+			section = static_cast<int>(fCreditRows.size());
+		// (a page begins with an entry, a title or a heading: never between a name and its credit, nor between a heading and its first entry)
+		bool mayStart = line.style != CreditLine::kDetail && !afterHeading;
+		afterHeading = line.style == CreditLine::kHeading;
+		for (const std::string& text : wrapped) {
+			BString shown(text.c_str());
+			fCreditFonts[font].TruncateString(&shown, B_TRUNCATE_END, room);
+			y += sizes[font] * 1.4f;
+			fCreditRows.push_back({shown.String(), (width - fCreditFonts[font].StringWidth(shown.String())) / 2, y, font, color, mayStart, section});
+			mayStart = false;
+		}
+		if (line.style == CreditLine::kDetail)
+			y += base * 0.45f;		// (an entry, then the next one)
+	}
+	fCreditsHeight = y + base;
+	_PreparePlug(base);
+	const float fps = static_cast<float>(std::max(1, fOptions.renderFps));
+	if (fOptions.creditsRolling) {
+		// (the roll begins below the picture and ends with "Made with SEN" in the middle of it, where it slows down to and stays for a moment; a fifth of the picture
+		// lies between the last credit and that)
+		fRollTop = fCreditsHeight - base + height * 0.2f;
+		fRollTravel = height / 2.0f + fRollTop + fPlugHeight / 2;
+		fRollEase = height * 0.06f;
+		float hold = 2.5f, rolling = CreditsSeconds(fRollTravel + fRollEase - height, static_cast<float>(height));
+		if (fOptions.creditsSeconds > 0) {
+			hold = std::min(hold, fOptions.creditsSeconds / 4.0f);
+			rolling = fOptions.creditsSeconds - hold;
+		}
+		fRollFrames = std::max(1, static_cast<int>(rolling * fps + 0.5f));
+		fCreditsFrames = fRollFrames + static_cast<int>(hold * fps + 0.5f);
+		fprintf(stderr, "flow: credits: %zu lines from %s, rolling, %.0f seconds\n", fCreditRows.size(), fOptions.credits == "-" ? "the movie" : fOptions.credits.c_str(), fCreditsFrames / fps);
+		return true;
+	}
+
+	// still pages: as many rows as go on the picture, and room for the heading that is said again where its section goes on
+	std::vector<CreditSpan> spans;
+	for (const CreditRow& row : fCreditRows)
+		spans.push_back({row.y - sizes[row.font] * 1.4f, row.y + sizes[row.font] * 0.3f, row.mayStart});
+	const float headingLine = sizes[kHeadingFont] * 1.8f;
+	const float pageRoom = height * 0.84f - headingLine;
+	const std::vector<size_t> starts = CreditsPages(spans, pageRoom);
+	std::vector<float> needed;
+	float total = 0;
+	for (size_t page = 0; page < starts.size(); page++) {
+		const size_t first = starts[page], last = page + 1 < starts.size() ? starts[page + 1] : fCreditRows.size();
+		const int under = fCreditRows[first].section;
+		const float extra = under >= 0 && static_cast<size_t>(under) < first ? headingLine : 0;
+		const float pageHeight = spans[last - 1].bottom - spans[first].top + extra;
+		const float topY = (height - pageHeight) / 2;
+		fCreditPages.push_back({first, last, topY + extra - spans[first].top, extra > 0 ? topY + sizes[kHeadingFont] * 1.2f : 0, 0, 0});
+		needed.push_back(CreditsPageSeconds(pageHeight, static_cast<float>(height)));
+		total += needed.back();
+	}
+	// ("Made with SEN" is the end card: a page of its own)
+	fCreditPages.push_back({fCreditRows.size(), fCreditRows.size(), 0, 0, (height - fPlugHeight) / 2, 0});
+	needed.push_back(CreditsPageSeconds(fPlugHeight, static_cast<float>(height)));
+	total += needed.back();
+	// (a time that was asked for is shared among the pages as they need it)
+	const float share = fOptions.creditsSeconds > 0 ? fOptions.creditsSeconds / total : 1.0f;
+	fCreditsFrames = 0;
+	for (size_t page = 0; page < fCreditPages.size(); page++) {
+		fCreditPages[page].frames = std::max(1, static_cast<int>(needed[page] * share * fps + 0.5f));
+		fCreditsFrames += fCreditPages[page].frames;
+	}
+	fprintf(stderr, "flow: credits: %zu lines from %s, %zu pages, %.0f seconds\n", fCreditRows.size(), fOptions.credits == "-" ? "the movie" : fOptions.credits.c_str(), fCreditPages.size(), fCreditsFrames / fps);
+	return true;
+}
+
+
+/** (the render bitmap is locked, and the frame with the labels of its nodes is in it) */
+void
+FlowView::_DrawCredits(int frame)
+{
+	const float fps = static_cast<float>(std::max(1, fOptions.renderFps));
+	// the flight goes on behind, and goes dark in a moment: the pixels are dimmed here, the text is drawn over them
+	const float dark = std::min(1.0f, frame / (1.2f * fps));
+	const int keep = static_cast<int>(256 * (1.0f - 0.8f * dark));
+	uint8* bits = static_cast<uint8*>(fRenderBitmap->Bits());
+	for (int32 i = 0; i + 3 < fRenderBitmap->BitsLength(); i += 4) {
+		bits[i] = static_cast<uint8>(bits[i] * keep >> 8);
+		bits[i + 1] = static_cast<uint8>(bits[i + 1] * keep >> 8);
+		bits[i + 2] = static_cast<uint8>(bits[i + 2] * keep >> 8);
+	}
+	const float height = fRenderBitmap->Bounds().Height() + 1;
+	if (!fOptions.creditsRolling) {
+		// (the page of this frame: it comes and goes softly, the last one stays to the end)
+		size_t page = 0;
+		int local = frame;
+		while (page + 1 < fCreditPages.size() && local >= fCreditPages[page].frames)
+			local -= fCreditPages[page++].frames;
+		const CreditPage& shown = fCreditPages[page];
+		float strength = std::min(1.0f, (local + 1) / (0.4f * fps));
+		if (page + 1 < fCreditPages.size())
+			strength = std::min(strength, (shown.frames - local) / (0.4f * fps));
+		const uint8 alpha = static_cast<uint8>(255 * std::max(0.0f, strength));
+		fRenderPaint->SetDrawingMode(B_OP_ALPHA);
+		fRenderPaint->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		const auto draw = [&](const CreditRow& row, float x, float y) {
+			fRenderPaint->SetFont(&fCreditFonts[row.font]);
+			fRenderPaint->SetHighColor(row.color.r, row.color.g, row.color.b, alpha);
+			fRenderPaint->DrawString(row.text.c_str(), BPoint(x, y));
+		};
+		if (shown.headingY > 0) {
+			const CreditRow& heading = fCreditRows[fCreditRows[shown.first].section];
+			draw(heading, heading.x, shown.headingY);
+		}
+		for (size_t i = shown.first; i < shown.last; i++)
+			draw(fCreditRows[i], fCreditRows[i].x, shown.offset + fCreditRows[i].y);
+		if (shown.plugTop > 0)
+			_DrawPlug(shown.plugTop, alpha);
+		fRenderPaint->SetDrawingMode(B_OP_COPY);
+		fRenderPaint->Sync();
+		return;
+	}
+	const RollPosition roll = CreditsRoll(static_cast<float>(frame + 1), static_cast<float>(fRollFrames), fRollTravel, fRollEase);
+	const float top = height - roll.offset;
+	// (what is left of the credits goes while the roll comes to a stop: the end has "Made with SEN" alone)
+	const uint8 credits = static_cast<uint8>(255 * (1.0f - roll.slowing));
+	fRenderPaint->SetDrawingMode(B_OP_ALPHA);
+	fRenderPaint->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	for (const CreditRow& row : fCreditRows) {
+		const float y = top + row.y;
+		if (y < 0 || y > height + fCreditFonts[row.font].Size())
+			continue;
+		fRenderPaint->SetFont(&fCreditFonts[row.font]);
+		fRenderPaint->SetHighColor(row.color.r, row.color.g, row.color.b, credits);
+		fRenderPaint->DrawString(row.text.c_str(), BPoint(row.x, y));
+	}
+	if (top + fRollTop < height)
+		_DrawPlug(top + fRollTop, 255);
+	fRenderPaint->SetDrawingMode(B_OP_COPY);
+	fRenderPaint->Sync();
+}
+
+
+void
+FlowView::_PreparePlug(float base)
+{
+	const int size = static_cast<int>(base * 3.6f);
+	fPlugFont = *be_bold_font;
+	fPlugFont.SetSize(base * 1.2f);
+	fPlugSmallFont = *be_plain_font;
+	fPlugSmallFont.SetSize(base);
+	fPlugGap = base * 0.6f;
+	fKnot.reset();
+	fKnotFaded.reset();
+	size_t length = 0;
+	const void* data = be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE, "sen-knot", &length);
+	if (data != NULL) {
+		std::unique_ptr<BBitmap> knot(new BBitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32));
+		if (knot->InitCheck() == B_OK && BIconUtils::GetVectorIcon(static_cast<const uint8*>(data), length, knot.get()) == B_OK) {
+			fKnot = std::move(knot);
+			fKnotFaded.reset(new BBitmap(fKnot->Bounds(), B_RGBA32));
+		}
+	}
+	fPlugHeight = (fKnot ? size + fPlugGap : 0) + fPlugFont.Size() * 1.4f + 2 * fPlugSmallFont.Size() * 1.5f;
+}
+
+
+/** (the render bitmap is locked, and the drawing mode is the one for text with alpha) */
+void
+FlowView::_DrawPlug(float top, uint8 alpha)
+{
+	const float width = fRenderBitmap->Bounds().Width() + 1;
+	float y = top;
+	if (fKnot) {
+		// (the knot fades as the text does: its own alpha is scaled, a copy for this frame)
+		const uint8* from = static_cast<const uint8*>(fKnot->Bits());
+		uint8* to = static_cast<uint8*>(fKnotFaded->Bits());
+		for (int32 i = 0; i + 3 < fKnot->BitsLength(); i += 4) {
+			to[i] = from[i];
+			to[i + 1] = from[i + 1];
+			to[i + 2] = from[i + 2];
+			to[i + 3] = static_cast<uint8>(from[i + 3] * alpha / 255);
+		}
+		const float size = fKnot->Bounds().Width() + 1;
+		fRenderPaint->DrawBitmap(fKnotFaded.get(), BPoint((width - size) / 2, y));
+		fRenderPaint->Sync();
+		y += size + fPlugGap;
+	}
+	// the name, the claim and the address in the colours of SEN: Wild Sand, Blue and Scooter
+	const auto line = [&](const BFont& font, const char* text, Rgb color, float leading) {
+		y += font.Size() * leading;
+		fRenderPaint->SetFont(&font);
+		fRenderPaint->SetHighColor(color.r, color.g, color.b, alpha);
+		fRenderPaint->DrawString(text, BPoint((width - font.StringWidth(text)) / 2, y));
+	};
+	line(fPlugFont, "Made with SEN", {0xf4, 0xf4, 0xf4}, 1.1f);
+	line(fPlugSmallFont, "a /home for your thoughts", {0x78, 0xb4, 0xff}, 1.6f);
+	line(fPlugSmallFont, "https://sen-labs.org", {0x2e, 0xbf, 0xd4}, 1.5f);
+}
+
 
 /** the frame as it is, with its text, as a PNG file (a copy with a view of its own: the picture of the window has none) */
 bool

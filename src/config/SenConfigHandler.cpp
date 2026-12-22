@@ -360,7 +360,7 @@ status_t SenConfigHandler::SaveSettings(const BMessage* message)
 
 void SenConfigHandler::MessageReceived(BMessage* message)
 {
-    BMessage* reply = new BMessage();
+    BMessage reply;
 	status_t status = B_OK;
 
     spdlog::debug("in SEN ConfigHandler::MessageReceived");
@@ -375,24 +375,24 @@ void SenConfigHandler::MessageReceived(BMessage* message)
     switch(message->what)
     {
         case sen::cmd::kClassificationAdd:
-            status = AddClassification(context, name, type, reply);
+            status = AddClassification(context, name, type, &reply);
             break;
         case sen::cmd::kClassificationGet:
-            status = GetClassification(context, name.String(), type.String(), reply);
+            status = GetClassification(context, name.String(), type.String(), &reply);
             break;
         case sen::cmd::kClassificationFind:
-            status = FindClassification(context, &name, &type, reply);
+            status = FindClassification(context, &name, &type, &reply);
             break;
         default:
             spdlog::warn("SenConfigHandler: unknown config message received.");
     }
 
-    sen::reply::Finish(reply, status);
+    sen::reply::Finish(&reply, status);
 
     spdlog::debug("SEN ConfigHandler sending reply:");
-    sen::DumpMessage(reply);
+    sen::DumpMessage(&reply);
 
-	message->SendReply(reply);
+	message->SendReply(&reply);
 }
 
 status_t SenConfigHandler::GetConfig(BMessage* settingsMsg)
@@ -430,16 +430,11 @@ status_t SenConfigHandler::UpdateSettings(const BMessage* changes)
     return SaveSettings(fSettingsMsg);
 }
 
-status_t SenConfigHandler::FindContextByName(const char* name, BMessage *reply)
+/** a name that is one file or folder: not empty, no path, not this folder or the one above */
+static bool
+IsFileName(const char* name)
 {
-    entry_ref contextRef;
-    status_t status = GetContextDir(name, &contextRef);
-    if (status == B_OK)
-        reply->AddRef("refs", &contextRef);
-
-    // todo: add context config msg and relations from context file attrs
-
-    return status;
+    return name != NULL && name[0] != '\0' && strchr(name, '/') == NULL && strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
 }
 
 status_t SenConfigHandler::AddClassification(const char* context, const char* name, const char* type, BMessage* reply)
@@ -452,39 +447,33 @@ status_t SenConfigHandler::AddClassification(const char* context, const char* na
             created = reply->AddRef("refs", &contextRef);
         return created;
     }
+    if (!IsFileName(name))
+        return B_BAD_VALUE;
 
-    // get context path
     entry_ref classDirRef;
     status_t status = GetClassificationDir(context, type, &classDirRef, true);
-
-    BPath classPath(&classDirRef);
-    status = classPath.Append(name);
-
-    BFile classFile(classPath.Path(), B_CREATE_FILE);
+    BPath classPath;
     if (status == B_OK)
-        status = classFile.InitCheck();
+        status = classPath.SetTo(&classDirRef);
+    if (status == B_OK)
+        status = classPath.Append(name);
 
-    // must not exist already
+    // one that is there already is given back as it is (the file manager asks for the same "New ..." again)
+    if (status == B_OK && !BEntry(classPath.Path()).Exists()) {
+        BFile classFile(classPath.Path(), B_CREATE_FILE | B_READ_WRITE);
+        status = classFile.InitCheck();
+        if (status == B_OK)
+            status = BNodeInfo(&classFile).SetType(type);
+    }
+
+    entry_ref classFileRef;
+    if (status == B_OK)
+        status = BEntry(classPath.Path()).GetRef(&classFileRef);
+    if (status == B_OK)
+        status = reply->AddRef("refs", &classFileRef);
     if (status != B_OK) {
         spdlog::error("could not create classification entity '{}' of type '{}' in context '{}': {}",
               name, type, context, strerror(status));
-    } else {
-        BNodeInfo classInfo(&classFile);
-        status = classInfo.SetType(type);
-
-        if (status == B_OK) {
-            entry_ref classFileRef;
-            BEntry classEntry(classPath.Path());
-
-            status = classEntry.GetRef(&classFileRef);
-            if (status == B_OK) {
-                status = reply->AddRef("refs", &classFileRef);
-            }
-        }
-        if (status != B_OK) {
-            spdlog::error("could not set type of new classification '{}' of type '{}' in context '{}': {}",
-                name, type, context, strerror(status));
-        }
     }
     return status;
 }
@@ -494,32 +483,34 @@ status_t SenConfigHandler::GetClassification(const char* context, const char* na
     if (strcmp(type, sen::mime::kContext) == 0) {
         entry_ref contextRef;
         status_t found = GetContextDir(name, &contextRef);
-        if (found == B_OK && !BEntry(&contextRef).IsDirectory())
-            found = B_ENTRY_NOT_FOUND;
         if (found == B_OK)
             found = reply->AddRef("refs", &contextRef);
         return found;
     }
+    if (!IsFileName(name))
+        return B_BAD_VALUE;
 
-    entry_ref classtRef;
-    status_t status = GetClassificationDir(context, type, &classtRef, false);
+    entry_ref classDirRef;
+    status_t status = GetClassificationDir(context, type, &classDirRef, false);
+    BPath classPath;
+    if (status == B_OK)
+        status = classPath.SetTo(&classDirRef);
+    if (status == B_OK)
+        status = classPath.Append(name);
+    BEntry classEntry;
+    if (status == B_OK)
+        status = classEntry.SetTo(classPath.Path());
+    if (status == B_OK && !classEntry.Exists())
+        status = B_ENTRY_NOT_FOUND;
 
-    BPath classPath(&classtRef);
-    classPath.Append(name);
-
-    BFile classFile(classPath.Path(), B_READ_ONLY);
-    status = classFile.InitCheck();
-
+    entry_ref classFileRef;
+    if (status == B_OK)
+        status = classEntry.GetRef(&classFileRef);
+    if (status == B_OK)
+        status = reply->AddRef("refs", &classFileRef);
     if (status != B_OK) {
         spdlog::error("could not read classification entity '{}' of type '{}' in context '{}': {}",
               name, type, context, strerror(status));
-    } else {
-        entry_ref classFileRef;
-        BEntry classEntry(classPath.Path());
-
-        status = classEntry.GetRef(&classFileRef);
-        if (status == B_OK)
-            status = reply->AddRef("refs", &classFileRef);
     }
     return status;
 }
@@ -533,7 +524,9 @@ status_t SenConfigHandler::FindClassification(
     // the contexts are the folders in the contexts folder
     if (*type == sen::mime::kContext) {
         entry_ref contextBase;
+        BAutolock lock(fSettingsLock);
         status_t listed = fSettingsMsg->FindRef(sen::key::kContextPathRef, &contextBase);
+        lock.Unlock();
         BDirectory contexts(&contextBase);
         if (listed == B_OK)
             listed = contexts.InitCheck();
@@ -621,24 +614,33 @@ status_t SenConfigHandler::FindClassification(
 // helper methods
 //
 
-status_t SenConfigHandler::GetContextDir(const char* context, entry_ref* ref)
+status_t SenConfigHandler::ContextPath(const char* context, BPath* path)
 {
-    entry_ref contextRef;
-    status_t status = fSettingsMsg->FindRef(sen::key::kContextPathRef, &contextRef);
+    if (!IsFileName(context))
+        return B_BAD_VALUE;
 
-    BPath contextPath(&contextRef);
-    if (status == B_OK && contextPath.InitCheck() == B_OK) {
-        status = contextPath.Append(context);
-    }
+    // (the settings are changed from other threads, see UpdateSettings())
+    BAutolock lock(fSettingsLock);
+    entry_ref contexts;
+    status_t status = fSettingsMsg->FindRef(sen::key::kContextPathRef, &contexts);
     // (a missing setting is the error, not the empty path that follows from it)
     if (status == B_OK)
-        status = contextPath.InitCheck();
-    if (status == B_OK) {
-        spdlog::debug("found context dir {} for context {}.", contextPath.Path(), context);
-        status = BEntry(contextPath.Path()).GetRef(ref);
-    } else {
-        spdlog::error("failed to get dir for context {}: {}", context, strerror(status));
-    }
+        status = path->SetTo(&contexts);
+    if (status == B_OK)
+        status = path->Append(context);
+    return status;
+}
+
+status_t SenConfigHandler::GetContextDir(const char* context, entry_ref* ref)
+{
+    BPath path;
+    status_t status = ContextPath(context, &path);
+    if (status == B_OK && !BEntry(path.Path(), true).IsDirectory())
+        status = B_ENTRY_NOT_FOUND;
+    if (status == B_OK)
+        status = BEntry(path.Path()).GetRef(ref);
+    if (status != B_OK)
+        spdlog::error("no folder for context {}: {}", context != NULL ? context : "(none)", strerror(status));
     return status;
 }
 
@@ -682,6 +684,8 @@ status_t SenConfigHandler::GetClassificationDir(const char* context, const char*
                         if (create && ! classEntry.Exists()) {
                             spdlog::debug("creating new classification directory '{}'.", classPath.Path());
 
+                            // (a context that was made by hand or by an older version may have no folder for the classifications yet)
+                            create_directory(classPathBase.Path(), 0755);
                             BDirectory classDir(classPathBase.Path());
                             status = classDir.CreateDirectory(classPath.Leaf(), NULL);
 
@@ -757,19 +761,17 @@ status_t SenConfigHandler::CreateContext(const char* name, entry_ref* ref)
     if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL || name[0] == '.')
         return B_BAD_VALUE;
 
-    entry_ref contextRef;
-    status_t status = GetContextDir(name, &contextRef);
+    BPath path;
+    status_t status = ContextPath(name, &path);
     if (status != B_OK)
         return status;
 
     // a context is a folder with the type of a context (like the default one), which holds the classifications that are made in it;
     // it must not exist already
-    BEntry existing(&contextRef);
-    if (existing.Exists()) {
+    if (BEntry(path.Path()).Exists()) {
         spdlog::error("context '{}' exists already", name);
         return B_FILE_EXISTS;
     }
-    BPath path(&contextRef);
     status = create_directory(path.Path(), 0755);
     if (status == B_OK) {
         BDirectory contextDir(path.Path());

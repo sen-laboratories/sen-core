@@ -40,11 +40,15 @@ struct Item {
 	int			degree = 0;
 };
 
+/** the access levels that a flight on the screen shows: public and restricted, never private */
+inline constexpr unsigned kFlightLevels = (1u << 0) | (1u << 1);
+
 /** The graph as Flow sees it: a copy that the render loop reads without ever asking the disk. The files of ontologies are left out, nodes without a relation too (unless nothing else is left). */
 class Snapshot {
 public:
 					Snapshot() {}
-	explicit		Snapshot(const graph::Graph& graph);
+	/** of @p graph what has an access level in @p levels (bits, see SenGraph.h WithLevels()) */
+	explicit		Snapshot(const graph::Graph& graph, unsigned levels = kFlightLevels);
 
 	int				Count() const { return static_cast<int>(fItems.size()); }
 	const Item&		At(int index) const { return fItems[index]; }
@@ -65,9 +69,11 @@ private:
  */
 class Walker {
 public:
-					Walker(const Snapshot* snapshot, uint32_t seed);
+	/** @p tour: a walk with an end. Every Context has its chapter once, with all that is around it (a node is shown once), then there is nothing more; without
+	 * Contexts, the end is when every node was shown. */
+					Walker(const Snapshot* snapshot, uint32_t seed, bool tour = false);
 
-	/** the next node to show (an index of the snapshot), -1 if the snapshot is empty */
+	/** the next node to show (an index of the snapshot), -1 if the snapshot is empty or a tour is done */
 	int				Next();
 	/** the Context of the chapter that is on, -1 without one */
 	int				Chapter() const { return fChapter; }
@@ -77,12 +83,21 @@ public:
 	void			SetChapterLength(int nodes) { fChapterLength = nodes; }
 	/** turns the walk towards another cluster: the chapter that is on ends after the node that is next, and the next one is a Context with a dense neighbourhood (the denser, the likelier) */
 	void			Steer() { fSteer = true; }
+	/** a tour is done: nothing more will come */
+	bool			Done() const;
+	/** a tour: how many nodes had their turn, and how many there are to show */
+	int				Shown() const { return fShownCount; }
+	int				TourSize() const { return fTourSize; }
 
 private:
 	void			_StartChapter();
 	bool			_Recent(int item) const;
 	/** how many nodes are within two relations of a Context (without other Contexts) */
 	int				_Density(int context) const;
+	/** a tour: whether the chapter that is on has something that was not shown yet */
+	bool			_MoreInChapter() const;
+	/** a Context and what is within two relations of it (without the other Contexts): what its chapter is made of */
+	std::vector<int>	_Around(int context) const;
 
 	const Snapshot*	fSnapshot;
 	std::mt19937	fRandom;
@@ -96,6 +111,10 @@ private:
 	int				fLeft;			///< nodes left in this chapter
 	bool			fAnnounce;		///< the next node is the Context of the new chapter
 	bool			fSteer = false;	///< the next chapter is chosen by its density, and the chapter that is on ends now
+	bool			fTour = false;	///< every node once, Context by Context, and then no more
+	std::vector<char>	fShown;		///< a tour: the nodes that had their turn
+	int				fShownCount = 0;
+	int				fTourSize = 0;
 };
 
 /** The colours and the pace of a theme (the music of the themes is in FlowMusic). */
@@ -167,6 +186,7 @@ struct SceneParams {
 	float	spread = 3.4f;			///< the half width of the world to the sides (and 0.6 of it up and down)
 	float	speed = 0.7f;			///< units of depth per second at the speed 1
 	float	trigger = 0.45f;			///< the focus from which a node is reported
+	bool	tour = false;			///< a flight with an end (see Walker): every node once, then nothing new comes
 };
 
 /** The flight. Step() moves it on, Project() says what is to be seen. */
@@ -192,6 +212,11 @@ public:
 	int				ThemeIndex() const { return fTheme; }
 
 	float			Time() const { return fTime; }
+	/** a tour is over: all nodes had their turn, and the last of them has flown through the focal band */
+	bool			Finished() const;
+	/** a tour: how many nodes had their turn so far */
+	int				Shown() const { return fWalker.Shown(); }
+	int				TourSize() const { return fWalker.TourSize(); }
 	float			Roll() const { return fRoll; }			///< radians
 	float			Travelled() const { return fCamera; }
 	const std::vector<Slot>&	Slots() const { return fSlots; }

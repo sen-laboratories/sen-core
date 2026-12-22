@@ -12,6 +12,7 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Box.h>
 #include <Button.h>
 #include <CheckBox.h>
 #include <Directory.h>
@@ -27,8 +28,14 @@
 #include <Roster.h>
 #include <Screen.h>
 #include <StatusBar.h>
+#include <RadioButton.h>
+#include <ScrollView.h>
+#include <String.h>
 #include <StringView.h>
 #include <TextControl.h>
+
+#include <sen/SenAccess.h>
+#include <sen/SenContexts.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,13 +59,18 @@ const uint32 kStop = 'FMst';
 const uint32 kChoose = 'FMch';
 const uint32 kFormatChanged = 'FMfc';
 const uint32 kCheck = 'FMck';
+const uint32 kCreditsToggled = 'FMct';
+const uint32 kAccessToggled = 'FMac';
+const uint32 kContextsChanged = 'FMcx';
 
 struct Choice {
 	const char*	label;
 	int			value;
 };
 
-const Choice kLengths[] = {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}, {"5 minutes", 300}, {"10 minutes", 600}};
+const Choice kLengths[] = {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}, {"5 minutes", 300}, {"10 minutes", 600}, {"As long as the Contexts need", 0}};
+// (how long the credits are shown after the flight; 0: as long as it takes to read them)
+const Choice kCreditLengths[] = {{"As long as the text needs", 0}, {"10 seconds", 10}, {"20 seconds", 20}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}};
 const Choice kRates[] = {{"24 frames a second", 24}, {"25 frames a second", 25}, {"30 frames a second", 30}};
 // (the size is the size of a window of the movie program: only what fits on the screen is offered)
 const struct {
@@ -165,6 +177,34 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
 	fMusic = new BCheckBox("music", "With the music of the theme (a WAV file beside the movie)", NULL);
 	fMusic->SetValue(B_CONTROL_ON);
+	// (as the window Export has it: a movie is made to be shown, so it has what is public unless more is ticked; and it is not saved, so that nothing private gets into the next one unnoticed)
+	static const char* const levelLabels[3] = {"Public", "Restricted", "Private"};
+	static const char* const levelTips[3] = {
+		"Objects, classifications and relations that are open (and those that have no access level).",
+		"Objects that you marked as restricted. Tick this to show them in the movie.",
+		"Objects that are marked private. Tick this only for a movie that stays with you."};
+	for (int level = 0; level < 3; level++) {
+		fLevels[level] = new BCheckBox(levelLabels[level], levelLabels[level], new BMessage(kAccessToggled));
+		fLevels[level]->SetToolTip(levelTips[level]);
+		fLevels[level]->SetValue(level == access::kPublic ? B_CONTROL_ON : B_CONTROL_OFF);
+	}
+	BStringView* accessLabel = new BStringView("accessLabel", "Access:");
+
+	// (as the window Export has it: the current context unless others are chosen)
+	std::vector<std::string> contextNames;
+	sen::contexts::List(&contextNames, &fCurrentContext);
+	BString currentLabel("Current context (");
+	currentLabel << fCurrentContext.c_str() << ")";
+	fCurrentOption = new BRadioButton("current", currentLabel.String(), new BMessage(kContextsChanged));
+	fCurrentOption->SetValue(B_CONTROL_ON);
+	fSelectedOption = new BRadioButton("selected", "Selected contexts:", new BMessage(kContextsChanged));
+	fContextList = new sen::ui::ContextList("contexts", true, new BMessage(kContextsChanged));
+	fContextList->SetContexts(contextNames, fCurrentContext);
+	fContextList->Choose(fCurrentContext);
+	BScrollView* contextScroll = new BScrollView("contextScroll", fContextList, 0, false, true);
+	contextScroll->SetExplicitMinSize(BSize(240, 90));
+	BStringView* contextLabel = new BStringView("contextLabel", "Contexts:");
+	contextLabel->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 
 	BPath home;
 	find_directory(B_USER_DIRECTORY, &home);
@@ -172,6 +212,33 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	fFile = new BTextControl("file", "File:", path.Path(), NULL);
 	fFile->SetModificationMessage(NULL);
 	fChoose = new BButton("choose", "Choose" B_UTF8_ELLIPSIS, new BMessage(kChoose));
+	fCredits = new BCheckBox("credits", "Add credits", new BMessage(kCreditsToggled));
+	fCredits->SetToolTip("The credits are shown at the end, after the flight");
+	fCreditsRolling = new BCheckBox("creditsRolling", "Rolling credits", NULL);
+	fCreditsRolling->SetValue(B_CONTROL_ON);
+	fCreditsRolling->SetToolTip("Off: still pages, one after the other");
+	BPopUpMenu* creditLengths = new BPopUpMenu("creditsLength");
+	for (const Choice& choice : kCreditLengths) {
+		BMenuItem* item = new BMenuItem(choice.label, NULL);
+		creditLengths->AddItem(item);
+		if (choice.value == 0)
+			item->SetMarked(true);
+	}
+	fCreditsLength = MakeField("creditsLength", "Duration:", creditLengths);
+	BView* credits = new BView("creditsContent", 0);
+	credits->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	BLayoutBuilder::Group<>(credits, B_VERTICAL, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(fCredits)
+		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+			.Add(fCreditsLength->CreateLabelLayoutItem())
+			.Add(fCreditsLength->CreateMenuBarLayoutItem())
+			.AddStrut(B_USE_DEFAULT_SPACING)
+			.Add(fCreditsRolling)
+			.AddGlue()
+		.End();
+	BBox* creditsBox = new BBox("creditsBox", B_WILL_DRAW, B_FANCY_BORDER, credits);
+	creditsBox->SetLabel("Attribution / End Credits");
 	fBar = new BStatusBar("progress", NULL);
 	fBar->SetMaxValue(100);
 	fStatus = new BStringView("status", "A second Flow renders the movie while this one flies on.");
@@ -195,6 +262,19 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 			.Add(fRateField->CreateMenuBarLayoutItem(), 1, 3)
 			.Add(fFormatField->CreateLabelLayoutItem(), 0, 4)
 			.Add(fFormatField->CreateMenuBarLayoutItem(), 1, 4)
+			.Add(accessLabel, 0, 5)
+			.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING, 1, 5)
+				.Add(fLevels[0])
+				.Add(fLevels[1])
+				.Add(fLevels[2])
+				.AddGlue()
+			.End()
+			.Add(contextLabel, 0, 6)
+			.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 1, 6)
+				.Add(fCurrentOption)
+				.Add(fSelectedOption)
+				.Add(contextScroll)
+			.End()
 		.End()
 		.Add(fFrame)
 		.Add(fMusic)
@@ -202,6 +282,7 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 			.Add(fFile)
 			.Add(fChoose)
 		.End()
+		.Add(creditsBox)
 		.Add(fBar)
 		.Add(fStatus)
 		.AddGroup(B_HORIZONTAL)
@@ -357,6 +438,10 @@ FilmWindow::_RestoreSettings()
 	const std::string file = settings.GetString("movie_file", "");
 	if (!file.empty() && file[0] == '/')
 		fFile->SetText(file.c_str());
+	fCredits->SetValue(settings.GetBool("movie_credits", false) ? B_CONTROL_ON : B_CONTROL_OFF);
+	fCreditsRolling->SetValue(settings.GetBool("movie_credits_rolling", true) ? B_CONTROL_ON : B_CONTROL_OFF);
+	const int creditsSeconds = settings.GetInt32("movie_credits_seconds", 0);
+	mark(fCreditsLength, sizeof(kCreditLengths) / sizeof(kCreditLengths[0]), [&](int i) { return kCreditLengths[i].value == creditsSeconds; });
 	// (the window where it was, if that is still on the screen)
 	BPoint place;
 	if (settings.FindPoint("movie_window", &place) == B_OK) {
@@ -372,7 +457,8 @@ void
 FilmWindow::SaveSettings()
 {
 	BMessage settings = ReadFlowSettings();
-	for (const char* name : {"movie_length", "movie_rate", "movie_width", "movie_format", "movie_time_frame", "movie_music", "movie_file", "movie_window"})
+	for (const char* name : {"movie_length", "movie_rate", "movie_width", "movie_format", "movie_time_frame", "movie_music", "movie_file", "movie_window", "movie_credits", "movie_credits_file",
+			"movie_credits_seconds", "movie_credits_rolling"})
 		settings.RemoveName(name);
 	settings.AddInt32("movie_length", kLengths[MarkedIndex(fLengthField)].value);
 	settings.AddInt32("movie_rate", kRates[MarkedIndex(fRateField)].value);
@@ -381,6 +467,9 @@ FilmWindow::SaveSettings()
 	settings.AddInt32("movie_time_frame", fFrame->Value());
 	settings.AddBool("movie_music", fMusic->Value() == B_CONTROL_ON);
 	settings.AddString("movie_file", _Path().c_str());
+	settings.AddBool("movie_credits", fCredits->Value() == B_CONTROL_ON);
+	settings.AddBool("movie_credits_rolling", fCreditsRolling->Value() == B_CONTROL_ON);
+	settings.AddInt32("movie_credits_seconds", kCreditLengths[MarkedIndex(fCreditsLength)].value);
 	settings.AddPoint("movie_window", Frame().LeftTop());
 	WriteFlowSettings(settings);
 }
@@ -438,9 +527,20 @@ FilmWindow::_Update()
 	fMusic->SetEnabled(!busy);
 	fFile->SetEnabled(!busy);
 	fChoose->SetEnabled(!busy);
+	const bool credits = !busy && fCredits->Value() == B_CONTROL_ON;
+	fCredits->SetEnabled(!busy);
+	fCreditsLength->SetEnabled(credits);
+	fCreditsRolling->SetEnabled(credits);
 	fStart->SetLabel(busy ? "Stop" : "Render movie");
 	fStart->SetMessage(new BMessage(busy ? kStop : kStart));
-	fStart->SetEnabled(!busy || fStopped == 0);
+	for (BCheckBox* level : fLevels)
+		level->SetEnabled(!busy);
+	const bool selected = fSelectedOption->Value() == B_CONTROL_ON;
+	fCurrentOption->SetEnabled(!busy);
+	fSelectedOption->SetEnabled(!busy);
+	fContextList->SetListEnabled(selected && !busy);
+	const bool anything = fLevels[0]->Value() == B_CONTROL_ON || fLevels[1]->Value() == B_CONTROL_ON || fLevels[2]->Value() == B_CONTROL_ON;
+	fStart->SetEnabled(busy ? fStopped == 0 : anything && (!selected || !fContextList->Chosen().empty()));
 }
 
 
@@ -460,7 +560,10 @@ FilmWindow::_Launch(const std::string& path)
 	const int rate = kRates[MarkedIndex(fRateField)].value;
 	char dimensions[32], seconds[16], frames[16], themeText[16], seedText[16];
 	snprintf(dimensions, sizeof(dimensions), "%dx%d", size.width, size.height);
-	snprintf(seconds, sizeof(seconds), "%d", length);
+	if (length > 0)
+		snprintf(seconds, sizeof(seconds), "%d", length);
+	else
+		snprintf(seconds, sizeof(seconds), "all");
 	snprintf(frames, sizeof(frames), "%d", rate);
 	snprintf(themeText, sizeof(themeText), "%d", theme);
 	snprintf(seedText, sizeof(seedText), "%u", static_cast<unsigned>(fSeed));
@@ -473,6 +576,21 @@ FilmWindow::_Launch(const std::string& path)
 	}
 	char parentText[16];
 	snprintf(parentText, sizeof(parentText), "%d", static_cast<int>(be_app->Team()));
+	std::string levels;
+	for (int level = 0; level < 3; level++) {
+		if (fLevels[level]->Value() == B_CONTROL_ON)
+			levels += (levels.empty() ? "" : ",") + std::string(access::Key(static_cast<access::Level>(level)));
+	}
+	arguments.push_back("--access");
+	arguments.push_back(levels.c_str());
+	// the chosen contexts; the default context is everything, so with it none is named
+	std::vector<std::string> contexts = fSelectedOption->Value() == B_CONTROL_ON ? fContextList->Chosen() : std::vector<std::string>(1, fCurrentContext);
+	if (std::find(contexts.begin(), contexts.end(), sen::config::kContextDefault) != contexts.end())
+		contexts.clear();
+	for (const std::string& context : contexts) {
+		arguments.push_back("--context");
+		arguments.push_back(context.c_str());
+	}
 	arguments.push_back("--parent");		// (the program that makes the movie ends it, and finishes the file, when this one is gone)
 	arguments.push_back(parentText);
 	char sinceText[24];
@@ -484,6 +602,15 @@ FilmWindow::_Launch(const std::string& path)
 	}
 	if (fMusic->Value() != B_CONTROL_ON)
 		arguments.push_back("--no-sound");
+	char creditsText[16];
+	snprintf(creditsText, sizeof(creditsText), "%d", kCreditLengths[MarkedIndex(fCreditsLength)].value);
+	if (fCredits->Value() == B_CONTROL_ON) {
+		arguments.push_back("--credits");
+		arguments.push_back("-");	// (from what the movie shows)
+		arguments.push_back(creditsText);
+		if (fCreditsRolling->Value() != B_CONTROL_ON)
+			arguments.push_back("--still-credits");
+	}
 	arguments.push_back(NULL);
 	const thread_id thread = load_image(static_cast<int32>(arguments.size() - 1), arguments.data(), const_cast<const char**>(environ));
 	if (thread < 0)
@@ -562,19 +689,22 @@ FilmWindow::_Stop()
 
 
 void
-FilmWindow::_Finished(const char* text, bool ok)
+FilmWindow::_Finished(const char* text, bool ok, bool show)
 {
 	SetTitle("Render movie");
 	fTeam = -1;
 	fStopped = 0;
 	delete fCheck;
 	fCheck = NULL;
-	_Overlay(-1.0f, NULL);
-	if (IsHidden())
+	// (a dialog that is put away leaves its word over the flight)
+	_Overlay(-1.0f, show ? NULL : text);
+	if (show && IsHidden())
 		Show();
-	if (!fBar->IsHidden() && !ok)
+	else if (!show && !IsHidden())
+		Hide();
+	if (!fBar->IsHidden() && (!ok || !show))
 		fBar->Hide();
-	fStatus->SetText(text);
+	fStatus->SetText(show ? text : "");
 	_Update();
 }
 
@@ -607,6 +737,11 @@ FilmWindow::MessageReceived(BMessage* message)
 			fPanel->Show();
 			break;
 		}
+		case kCreditsToggled:
+		case kContextsChanged:
+		case kAccessToggled:
+			_Update();
+			break;
 		case B_SAVE_REQUESTED:
 		{
 			entry_ref directory;
@@ -631,25 +766,36 @@ FilmWindow::MessageReceived(BMessage* message)
 		{
 			const BString state = message->GetString("state", "");
 			if (state == "running") {
-				const int frames = message->GetInt32("frames", 0), of = std::max(1, message->GetInt32("of", 1)), fps = std::max(1, message->GetInt32("fps", 30));
+				const int frames = message->GetInt32("frames", 0), of = message->GetInt32("of", 0), fps = std::max(1, message->GetInt32("fps", 30));
+				const float fraction = message->GetFloat("fraction", 0);
+				const int done = static_cast<int>(100 * fraction);
 				char percent[16];
-				snprintf(percent, sizeof(percent), "%d %%", static_cast<int>(100.0f * frames / of));
-				fBar->SetTo(100.0f * frames / of, NULL, percent);
+				snprintf(percent, sizeof(percent), "%d %%", done);
+				fBar->SetTo(100 * fraction, NULL, percent);
+				// (of a movie of all Contexts, how long it will be is not known until the flight is over)
+				BString length;
+				length << frames / fps;
+				if (of > 0)
+					length << " of " << of / fps;
+				length << " seconds";
 				BString text;
-				text << "Rendering movie" B_UTF8_ELLIPSIS " " << frames / fps << " of " << of / fps << " seconds (" << static_cast<int>(100.0f * frames / of) << " %)";
+				text << "Rendering movie" B_UTF8_ELLIPSIS " " << length << " (" << done << " %)";
 				BString title;
-				title << "Render movie " B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %";
+				title << "Render movie " B_UTF8_ELLIPSIS " " << done << " %";
 				SetTitle(title.String());
 				fStatus->SetText(text.String());
 				BString overlay;
-				overlay << "Rendering movie" B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %  (" << frames / fps << " of " << of / fps << " seconds)";
-				fLastFraction = static_cast<float>(frames) / of;
+				overlay << "Rendering movie" B_UTF8_ELLIPSIS " " << done << " %  (" << length << ")";
+				fLastFraction = fraction;
 				if (fStopped == 0)
 					_Overlay(fLastFraction, overlay.String());
 			} else if (state == "done") {
 				fFinishedByReport = true;
-				fBar->SetTo(100, NULL, "100 %");
-				_Finished("The movie is rendered.", true);
+				// (the movie is made: the dialog stays closed, the flight says so)
+				const BPath made(message->GetString("path", ""));
+				BString text("Movie rendered: ");
+				text << (made.InitCheck() == B_OK ? made.Leaf() : "");
+				_Finished(text.String(), true, false);
 			} else if (state == "failed") {
 				fFinishedByReport = true;
 				_Finished(message->GetString("text", "The movie could not be rendered."), false);

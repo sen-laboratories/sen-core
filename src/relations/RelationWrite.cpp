@@ -1201,7 +1201,7 @@ status_t RelationHandler::ResolveReverseRelations(const entry_ref* ref, const ch
             relations->AddMessage(fileId, &set);
         }
         if (sets > 0 && idToRef != NULL)
-            idToRef->AddRef(fileId, new entry_ref(file));
+            idToRef->AddRef(fileId, &file);
     }
 
     return B_OK;

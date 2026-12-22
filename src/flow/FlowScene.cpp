@@ -113,10 +113,10 @@ LayerColor(Layer layer)
 // #pragma mark - Snapshot
 
 
-Snapshot::Snapshot(const graph::Graph& whole)
+Snapshot::Snapshot(const graph::Graph& whole, unsigned levels)
 {
-	// (what is marked private is not shown to anybody who watches the flight: it is not in the snapshot, nor its relations)
-	const graph::Graph graph = whole.Filtered(true, true, true, false);
+	// (what must not be seen is not in the snapshot, nor its relations: private things in a flight, and in a movie what its dialog did not tick)
+	const graph::Graph graph = whole.WithLevels(levels);
 	const auto& nodes = graph.Nodes();
 	std::vector<int> degree(nodes.size(), 0);
 	for (const graph::Edge& edge : graph.Edges()) {
@@ -173,7 +173,7 @@ Snapshot::IndexOf(const std::string& id) const
 // #pragma mark - Walker
 
 
-Walker::Walker(const Snapshot* snapshot, uint32_t seed)
+Walker::Walker(const Snapshot* snapshot, uint32_t seed, bool tour)
 	:
 	fSnapshot(snapshot),
 	fRandom(seed),
@@ -182,8 +182,64 @@ Walker::Walker(const Snapshot* snapshot, uint32_t seed)
 	fChapterCount(0),
 	fChapterLength(36),
 	fLeft(0),
-	fAnnounce(false)
+	fAnnounce(false),
+	fTour(tour)
 {
+	if (!fTour)
+		return;
+	fShown.assign(fSnapshot->Count(), 0);
+	if (fSnapshot->Contexts().empty()) {
+		fTourSize = fSnapshot->Count();
+		return;
+	}
+	std::vector<char> counted(fSnapshot->Count(), 0);
+	for (int context : fSnapshot->Contexts()) {
+		for (int each : _Around(context)) {
+			fTourSize += counted[each] ? 0 : 1;
+			counted[each] = 1;
+		}
+	}
+}
+
+
+std::vector<int>
+Walker::_Around(int context) const
+{
+	std::vector<char> seen(fSnapshot->Count(), 0);
+	std::vector<int> around(1, context), front(1, context);
+	seen[context] = 1;
+	// (a timed flight needs no more than some hundred per chapter; a tour shows all)
+	for (int depth = 0; depth < 2 && (fTour || around.size() < 400); depth++) {
+		std::vector<int> next;
+		for (int each : front) {
+			for (int neighbor : fSnapshot->Neighbors(each)) {
+				if (seen[neighbor] || fSnapshot->At(neighbor).layer == Layer::Context)
+					continue;
+				seen[neighbor] = 1;
+				around.push_back(neighbor);
+				next.push_back(neighbor);
+			}
+		}
+		front.swap(next);
+	}
+	return around;
+}
+
+
+bool
+Walker::Done() const
+{
+	if (!fTour)
+		return false;
+	if (fSnapshot->Contexts().empty())
+		return fShownCount >= fSnapshot->Count();
+	if (fChapterCount == 0 || fAnnounce || _MoreInChapter())
+		return false;
+	for (int context : fSnapshot->Contexts()) {
+		if (!fShown[context])
+			return false;
+	}
+	return true;
 }
 
 
@@ -230,7 +286,7 @@ Walker::_StartChapter()
 		// the next Context is one that the chapter that is ending touches, if there is one (a shared relation is the bridge), else any other one
 		std::vector<int> bridges, others;
 		for (int each : contexts) {
-			if (each == fChapter)
+			if (each == fChapter || (fTour && fShown[each]))
 				continue;
 			others.push_back(each);
 			for (int neighbor : fSnapshot->Neighbors(each)) {
@@ -240,8 +296,11 @@ Walker::_StartChapter()
 				}
 			}
 		}
-		const std::vector<int>& from = !bridges.empty() && Unit(fRandom) < 0.7f ? bridges : (others.empty() ? contexts : others);
-		if (fSteer && from.size() > 1) {
+		// (a tour has every Context once, and it is done when all of them had their chapter, so there is always one left here)
+		const std::vector<int>& from = !bridges.empty() && Unit(fRandom) < 0.7f ? bridges : (others.empty() && !fTour ? contexts : others);
+		if (from.empty()) {
+			context = -1;
+		} else if (fSteer && from.size() > 1) {
 			// steered: the denser the neighbourhood, the likelier (squared: a dense cluster is worth the turn)
 			std::vector<float> weights;
 			for (int each : from) {
@@ -257,26 +316,15 @@ Walker::_StartChapter()
 	fMember.assign(count, 0);
 	fMembers.clear();
 	if (context >= 0) {
-		std::vector<int> front(1, context);
-		fMember[context] = 1;
-		fMembers.push_back(context);
-		for (int depth = 0; depth < 2 && fMembers.size() < 400; depth++) {
-			std::vector<int> next;
-			for (int each : front) {
-				for (int neighbor : fSnapshot->Neighbors(each)) {
-					if (fMember[neighbor] || fSnapshot->At(neighbor).layer == Layer::Context)
-						continue;
-					fMember[neighbor] = 1;
-					fMembers.push_back(neighbor);
-					next.push_back(neighbor);
-				}
-			}
-			front.swap(next);
-		}
+		fMembers = _Around(context);
+		for (int each : fMembers)
+			fMember[each] = 1;
 	}
-	if (fMembers.size() < 6) {
+	if (fTour ? context < 0 : fMembers.size() < 6) {
 		fMembers.clear();
 		for (int i = 0; i < count; i++) {
+			if (fTour && fShown[i])
+				continue;
 			fMember[i] = 1;
 			fMembers.push_back(i);
 		}
@@ -298,11 +346,18 @@ Walker::Next()
 		return -1;
 	if (fSteer && fChapterCount > 0)
 		fLeft = 0;		// (turned: this chapter ends here)
-	if (fChapterCount == 0 || fLeft <= 0)
+	if (Done())
+		return -1;
+	// (a chapter of a tour ends when all of it was shown, not after a number of nodes)
+	if (fChapterCount == 0 || (fTour ? !fAnnounce && !_MoreInChapter() : fLeft <= 0))
 		_StartChapter();
 
 	const size_t keep = static_cast<size_t>(std::min<size_t>(40, std::max<size_t>(1, fMembers.size() / 2)));
 	const auto remember = [this, keep](int item) {
+		if (fTour && !fShown[item]) {
+			fShown[item] = 1;
+			fShownCount++;
+		}
 		fRecent.push_back(item);
 		while (fRecent.size() > keep)
 			fRecent.pop_front();
@@ -317,7 +372,7 @@ Walker::Next()
 	std::vector<int> candidates;
 	std::vector<float> weights;
 	for (int neighbor : fSnapshot->Neighbors(fAnchor)) {
-		if (fMember[neighbor] && !_Recent(neighbor)) {
+		if (fMember[neighbor] && (fTour ? !fShown[neighbor] : !_Recent(neighbor))) {
 			candidates.push_back(neighbor);
 			weights.push_back(1.0f + std::min(fSnapshot->At(neighbor).degree, 8));
 		}
@@ -325,6 +380,14 @@ Walker::Next()
 	int pick = -1;
 	if (!candidates.empty()) {
 		pick = candidates[std::discrete_distribution<size_t>(weights.begin(), weights.end())(fRandom)];
+	} else if (fTour) {
+		// (a dead end: the tour goes on with something of the chapter that was not shown yet)
+		std::vector<int> rest;
+		for (int each : fMembers) {
+			if (!fShown[each])
+				rest.push_back(each);
+		}
+		pick = rest[std::uniform_int_distribution<size_t>(0, rest.size() - 1)(fRandom)];
 	} else {
 		// (a dead end: the walk goes on somewhere else in the chapter)
 		for (int tries = 0; tries < 24 && pick < 0; tries++) {
@@ -342,6 +405,17 @@ Walker::Next()
 }
 
 
+bool
+Walker::_MoreInChapter() const
+{
+	for (int each : fMembers) {
+		if (!fShown[each])
+			return true;
+	}
+	return false;
+}
+
+
 // #pragma mark - Scene
 
 
@@ -349,7 +423,7 @@ Scene::Scene(const Snapshot* snapshot, uint32_t seed, const SceneParams& params)
 	:
 	fSnapshot(snapshot),
 	fParams(params),
-	fWalker(snapshot, seed),
+	fWalker(snapshot, seed, params.tour),
 	fRandom(seed * 2654435761u + 1),
 	fCamera(0),
 	fSpeed(params.speed),
@@ -417,6 +491,19 @@ Scene::_Focus(float depth, float x, float y) const
 	// (how far from the middle of the picture, in half heights: the same wherever the screen ends)
 	const float radial = 2 * kFocal * std::hypot(x, y) / std::max(depth, 0.05f);
 	return band * (1 - SmoothStep(0.42f, 1.05f, radial));
+}
+
+
+bool
+Scene::Finished() const
+{
+	if (!fWalker.Done())
+		return false;
+	for (const Slot& slot : fSlots) {
+		if (slot.z - fCamera >= fParams.bandCentre - fParams.bandHalf)
+			return false;
+	}
+	return true;
 }
 
 

@@ -10,10 +10,13 @@
 
 #include <string>
 
+#include "../ui/ContextList.h"
+
 class BButton;
 class BCheckBox;
 class BFilePanel;
 class BMenuField;
+class BRadioButton;
 class BMessageRunner;
 class BStatusBar;
 class BStringView;
@@ -44,7 +47,7 @@ extern const char* const kFilmSignature;
 inline constexpr const char* kFlowSignature = "application/x-vnd.sen-labs.sen-flow";
 
 /**
- * The dialog "Render movie": the theme, the length, the size, the frame rate, the format, the music and the file. A movie is made by a second Flow (`sen_flow --render ...`, which
+ * The dialog "Render movie": the theme, the length, the size, the frame rate, the format, the access levels of what it shows, the music, the file and the end credits. A movie is made by a second Flow (`sen_flow --render ...`, which
  * flies as fast as the machine can and writes the frames), started from here; it reports how far it is, and Stop ends it.
  */
 /** A small borderless window with a bar that moves back and forth, the same dark glass as the help of Flow: it is shown while Flow waits for a movie to be finished and written to disk, when it quits. */
@@ -79,7 +82,7 @@ private:
 	void			_Start();
 	void			_Stop();
 	void			_Update();
-	void			_Finished(const char* text, bool ok);
+	void			_Finished(const char* text, bool ok, bool show = true);
 	std::string		_Path() const;
 	void			_FixExtension();
 	bool			_Launch(const std::string& path);
@@ -93,6 +96,14 @@ private:
 	BCheckBox*		fMusic;
 	BTextControl*	fFile;
 	BButton*		fChoose;
+	BCheckBox*		fLevels[3];		///< the access levels of what the movie shows: public, restricted, private
+	std::string		fCurrentContext;
+	BRadioButton*	fCurrentOption;		///< the movie is of the current context, or of those chosen in the list
+	BRadioButton*	fSelectedOption;
+	sen::ui::ContextList*	fContextList;
+	BCheckBox*		fCredits;		///< the end credits: whether there are any, how long, and whether they roll
+	BCheckBox*		fCreditsRolling;
+	BMenuField*		fCreditsLength;
 	BButton*		fStart;
 	BButton*		fClose;
 	BStatusBar*		fBar;

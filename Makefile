@@ -22,6 +22,7 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/server/Cli.cpp \
 	src/server/Enrichment.cpp \
 	src/server/ProblemReport.cpp \
+	src/server/Scripting.cpp \
 	src/plugins/PluginChannels.cpp \
 	src/deskbar/DeskbarView.cpp \
 	src/graph/GraphData.cpp \
@@ -30,6 +31,7 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/ui/ExchangeWindows.cpp \
 	src/exchange/ExchangeApply.cpp \
 	src/exchange/ExchangeCollect.cpp \
+	src/exchange/ExchangeFiles.cpp \
 	src/exchange/ExchangeMetadata.cpp \
 	src/ui/GraphWindow.cpp \
 	src/ui/FileTypesLink.cpp \

@@ -40,6 +40,10 @@ public:
          * its list. Nothing is written to the target, the export has the opposite direction as a relation of its own. @return B_OK, also if the set was there already (@p created tells)
          */
         status_t    StoreImportedRelation   (const entry_ref& source, const char* targetId, const char* relationType, const BMessage& properties, bool* created);
+        /** associate a file with a context (or another classification), unless it has an association with it already, however that was made */
+        status_t    Associate               (const entry_ref& file, const entry_ref& classification, bool* made);
+        /** the files that have an association with a classification, for a context: what is in it (found by query, as its relations are) */
+        status_t    AssociatedWith          (const entry_ref& classification, std::vector<entry_ref>* files);
         status_t    GetCompatibleRelations  (const BMessage* message, BMessage* reply);
         status_t    GetCompatibleTargetTypes(const BString&  relationType, bool withConfigs, BMessage* reply);
         status_t    GetRelationsOfType      (const BMessage* message, BMessage* reply);

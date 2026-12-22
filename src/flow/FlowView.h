@@ -13,11 +13,13 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <set>
 #include <vector>
 
 #include "FlowMusic.h"
 #include "FlowPictures.h"
 #include "FlowAudio.h"
+#include "FlowCredits.h"
 #include "FlowWave.h"
 #include "FlowSound.h"
 #include "FlowScene.h"
@@ -51,12 +53,18 @@ struct FlowOptions {
 	bool		cycle = false;		///< --cycle: start with a new theme for every new Context (key A)
 	std::string	render;				///< --render <file> <seconds> [<width>x<height> [<fps>]]: no window to look at, a video file (a prototype)
 	int			renderSeconds = 0;
+	std::vector<std::string>	contexts;	///< --context <name> (again for each): only what is associated with these contexts, empty = everything
+	bool		renderTour = false;		///< --render <file> all: not a length, but until every Context was visited and its nodes shown (a tour, see Walker)
 	int			renderWidth = 0, renderHeight = 0;
 	int			renderFps = 30;
 	team_id		parent = -1;		///< --parent <team>: the program that asked for this movie; when it is gone the movie is ended (and its file finished)
 	time_t		since = 0;			///< --since <seconds since 1970>: only what changed from then on (and what it is related to) is flown through, 0 = everything (a review)
 	bool		background = false;	///< --background: the movie is made in a window that is put away (the movie program that the dialog Render movie starts)
 	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the movie (--no-sound: the picture only)
+	std::string	credits;			///< --credits <file> <seconds>: a credits file (Markdown) that is shown after the flight of a movie, over the flight as it goes on in the dark
+	int			creditsSeconds = 0;	///< how long the credits are shown, 0 = as long as it takes to read them
+	bool		creditsRolling = true;	///< they roll from the bottom to the top (--still-credits: still pages, one after the other)
+	unsigned	levels = 0;			///< --access public,restricted,private: the access levels of what is shown (bits); 0: not said, then a flight shows public and restricted, a movie only public
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
 	float		dumpEvery = 5;		///< seconds of the journey between two pictures
@@ -136,6 +144,12 @@ private:
 	void			_Screenshot();
 	void			_RenderTick();
 	bool			_StartMovie();
+	/** reads the credits file and lays its lines out for a picture of this size; false (and the reason) if there is nothing to show */
+	bool			_PlanCredits(int width, int height, std::string* problem);
+	/** the picture of the movie goes dark and the credits are drawn over it, @p frame counts from their beginning */
+	void			_DrawCredits(int frame);
+	/** the frames of the movie: the flight, then the credits */
+	int				_TotalFrames() const;
 	void			_FinishMovie();
 	void			_FilmFailed(const std::string& text);
 public:
@@ -173,6 +187,47 @@ private:
 	BBitmap*		fRenderBitmap;		///< the frame with its text, the one that is written
 	BView*			fRenderPaint;
 	int				fRenderFrame;
+	static const int kNoEnd = 0x1fffffff;
+	int				fTourFrames = kNoEnd;	///< a tour: the frames of the flight, known when it comes to its end
+	/** the frames of the flight (without the credits); a tour that goes on has kNoEnd */
+	int				_FlightFrames() const;
+	/** how far the movie is, 0 .. 1: by its frames, in a tour that goes on by what it has shown */
+	float			_Progress() const;
+	/** a line of the credits as it is drawn: where it is in the roll (from its top), and in which font and colour */
+	struct CreditRow {
+		std::string	text;
+		float		x, y;
+		int			font;
+		Rgb			color;
+		bool		mayStart;	///< a still page may begin with it
+		int			section;	///< the row of the heading it is under, -1: none
+	};
+	/** a still page of the credits: its rows, where they are drawn (added to their place in the roll), and how long it stays */
+	struct CreditPage {
+		size_t		first, last;	///< (the last one is not part of it)
+		float		offset;
+		float		headingY;		///< where the heading of a section that goes on is said again, 0: nowhere
+		float		plugTop;		///< where "Made with SEN" is on this page, 0: not on it
+		int			frames;
+	};
+	std::vector<CreditPage>	fCreditPages;
+	/** the credits as Markdown: read from the file that was chosen, else made by the SEN server (from an export, or from what the movie shows) */
+	bool			_CreditsMarkdown(std::string* markdown, std::string* problem);
+	std::set<std::string>	fShownPictures;		///< the objects whose picture was in the flight so far
+	/** the end of the credits: the knot of SEN, "Made with SEN", the claim and the address */
+	void			_PreparePlug(float base);
+	void			_DrawPlug(float top, uint8 alpha);
+	std::unique_ptr<BBitmap>	fKnot, fKnotFaded;
+	BFont			fPlugFont, fPlugSmallFont;
+	float			fPlugHeight = 0, fPlugGap = 0;
+	float			fRollTop = 0;			///< where "Made with SEN" is in the roll, from its top
+	float			fRollTravel = 0;		///< how far the roll goes until that stands in the middle
+	float			fRollEase = 0;			///< over how much of the end of that it slows down
+	int				fRollFrames = 0;
+	std::vector<CreditRow>	fCreditRows;
+	BFont			fCreditFonts[4];
+	float			fCreditsHeight = 0;
+	int				fCreditsFrames = 0;		///< 0: a movie without credits
 	int				fRenderTries;
 	bool			fRenderStarted;
 	std::string		fFilmError;		///< why the movie failed, for the report

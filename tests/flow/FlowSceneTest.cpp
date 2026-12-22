@@ -12,6 +12,7 @@
 #include <set>
 
 #include "FlowScene.h"
+#include "FlowScope.h"
 
 static int sChecks = 0, sFailed = 0;
 
@@ -117,6 +118,91 @@ main()
 	CHECK(snapshot.At(walk[0]).layer == Layer::Context);
 	Walker empty(new Snapshot(), 1);
 	CHECK(empty.Next() == -1);
+
+	// a tour visits every Context once, shows each of their nodes once, and is done
+	for (uint32_t seed = 1; seed <= 20; seed++) {
+		Walker tour(&snapshot, seed, true);
+		CHECK(tour.TourSize() == snapshot.Count());
+		std::vector<int> times(snapshot.Count(), 0);
+		int steps = 0;
+		for (int each = tour.Next(); each >= 0 && steps < 1000; each = tour.Next(), steps++)
+			times[each]++;
+		CHECK(tour.Done() && tour.Next() == -1 && steps == snapshot.Count() && tour.Shown() == tour.TourSize());
+		CHECK(std::count(times.begin(), times.end(), 1) == snapshot.Count());
+	}
+	{
+		// what is near no Context is not part of the tour; without Contexts the tour is all nodes
+		sen::graph::Graph apart = MakeGraph();
+		apart.AddNode("far1", "far1", "text/plain");
+		apart.AddNode("far2", "far2", "text/plain");
+		apart.AddEdge("far1", "far2", "x", "t");
+		const Snapshot with(apart);
+		Walker tour(&with, 7, true);
+		int steps = 0;
+		for (int each = tour.Next(); each >= 0 && steps < 1000; each = tour.Next(), steps++)
+			CHECK(with.At(each).id.compare(0, 3, "far") != 0);
+		CHECK(steps == tour.TourSize() && tour.TourSize() == with.Count() - 2);
+
+		const Snapshot plain(sparse);
+		Walker all(&plain, 7, true);
+		steps = 0;
+		while (all.Next() >= 0 && steps < 100)
+			steps++;
+		CHECK(steps == 5 && all.Done());
+
+		// the flight of a tour comes to its end: nothing new comes, and the last node passes
+		SceneParams params;
+		params.tour = true;
+		Scene flight(&snapshot, 5, params);
+		int frames = 0;
+		while (!flight.Finished() && frames < 100000) {
+			flight.Step(0.05f);
+			frames++;
+		}
+		CHECK(flight.Finished() && flight.Shown() == flight.TourSize() && frames > 100 && frames < 100000);
+		Scene endless(&snapshot, 5);
+		for (int i = 0; i < 4000; i++)
+			endless.Step(0.05f);
+		CHECK(!endless.Finished() && !endless.Slots().empty());
+	}
+
+	// a movie of chosen contexts: what is associated with them and the classifications of that, nothing else
+	{
+		sen::graph::Graph whole;
+		whole.AddNode("mine", "Mine", kContext);
+		whole.AddNode("other", "Another", kContext);
+		whole.AddNode("topic", "A topic", kTopic);
+		whole.AddNode("foreign", "A topic of the other", kTopic);
+		for (int i = 0; i < 600; i++) {	// (more than a chapter of a timed flight holds)
+			const std::string id = "m" + std::to_string(i);
+			whole.AddNode(id, id, "text/markdown");
+			whole.AddEdge(id, "mine", "associated with", "relation/association", true);
+		}
+		whole.AddEdge("m0", "topic", "has topic", "relation/topic", true);
+		whole.AddNode("theirs", "Theirs", "text/markdown");
+		whole.AddEdge("theirs", "other", "associated with", "relation/association", true);
+		whole.AddEdge("theirs", "foreign", "has topic", "relation/topic", true);
+		whole.AddNode("loose", "Related, but in no context", "text/markdown");
+		whole.AddEdge("m1", "loose", "see", "relation/see");
+
+		const sen::graph::Graph part = ScopeToContexts(whole, {"mine"});
+		for (const char* left : {"other", "theirs", "foreign", "loose"})
+			CHECK(part.IndexOf(left) < 0);
+		CHECK(part.IndexOf("mine") >= 0 && part.IndexOf("topic") >= 0 && part.Nodes().size() == 602);
+		const Snapshot scoped(part);
+		Walker tour(&scoped, 3, true);
+		int steps = 0;
+		while (tour.Next() >= 0 && steps < 2000)
+			steps++;
+		CHECK(steps == 602 && tour.Done());
+		CHECK(ScopeToContexts(whole, {"mine", "other"}).Nodes().size() == 605);
+		// a thing can be in several contexts: it is in the movie of each, without the Context objects that were not chosen
+		whole.AddEdge("m2", "other", "associated with", "relation/association", true);
+		const sen::graph::Graph another = ScopeToContexts(whole, {"other"});
+		CHECK(another.IndexOf("m2") >= 0 && another.IndexOf("theirs") >= 0 && another.IndexOf("mine") < 0 && another.Nodes().size() == 4);
+		CHECK(ScopeToContexts(whole, {"mine"}).Nodes().size() == 602);
+		CHECK(ScopeToContexts(whole, {}).Nodes().empty());
+	}
 
 	// a chapter keeps to its Context: inside one, most nodes belong to the same context (their id says which)
 	Walker chapters(&snapshot, 3);

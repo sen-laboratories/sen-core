@@ -38,6 +38,7 @@ namespace {
 struct RelationInfo {
 	std::string	type;	// the relation type
 	std::string	label;	// the label of the relation itself, if it has one
+	int			access = -1;	// its own access level, -1 none
 };
 
 /**
@@ -97,7 +98,13 @@ ReadRelations(BNode& node, std::map<std::string, RelationInfo>* relations)
 			RelationInfo relation;
 			relation.type = type;
 			relation.label = properties.GetString(sen::attr::kRelationLabel, "");
-			relations->emplace(target, relation);	// (the first one of a target stays)
+			const char* rights = NULL;
+			if (properties.FindString(sen::access::kAttribute, &rights) == B_OK)
+				relation.access = sen::access::Parse(rights);
+			// (the first one of a target stays, unless a later one is more open: then there is a link that may be shown)
+			auto found = relations->emplace(target, relation);
+			if (!found.second && relation.access < found.first->second.access)
+				found.first->second = relation;
 		}
 	}
 }
@@ -152,6 +159,7 @@ LabelsOfType(const std::string& type, std::map<std::string, TypeLabels>* cache)
 struct Pending {
 	std::string	from, to, label, type;
 	bool		meta;
+	int			access = -1;
 };
 
 }	// namespace
@@ -219,6 +227,7 @@ Collect(Collected* collected, size_t maxObjects)
 				if (relation != relations.end()) {
 					edge.type = relation->second.type;
 					edge.label = relation->second.label;
+					edge.access = relation->second.access;
 				}
 				index[{edge.from, edge.to}] = pending.size();
 				pending.push_back(edge);
@@ -249,7 +258,7 @@ Collect(Collected* collected, size_t maxObjects)
 	}
 
 	for (const Pending& edge : pending)
-		collected->graph.AddEdge(edge.from, edge.to, edge.label, edge.type, edge.meta);
+		collected->graph.AddEdge(edge.from, edge.to, edge.label, edge.type, edge.meta, edge.access);
 
 	spdlog::debug("graph: {} objects, {} nodes, {} relations", collected->objects, collected->graph.Nodes().size(), collected->graph.Edges().size());
 	return B_OK;

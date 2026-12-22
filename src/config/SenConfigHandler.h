@@ -60,38 +60,19 @@ virtual         ~SenConfigHandler();
 
 virtual	void	MessageReceived(BMessage* message);
 
+    /** the folder of a context that is there. B_BAD_VALUE for a name that is none, B_ENTRY_NOT_FOUND for a context that does not exist. */
+    status_t    GetContextDir(const char* context, entry_ref* ref);
+
 private:
+    /** where the folder of a context is or would be, whether it is there or not */
+    status_t    ContextPath(const char* context, BPath* path);
+
     status_t    InitDefaultSettings(BPath* path, BMessage* message);
 
     status_t    LoadSettings(BMessage* message);
 
     status_t    SaveSettings(const BMessage* message);
 
-    /**
-     * shortcut to quickly resolve the corresponding directory for the given context.
-     *
-     * @param context  the custom name of the context
-     * @param ref      an empty `entry_ref` to hold the resulting context dir ref
-     * @return `B_OK` or the status code of the last error.
-     */
-    status_t    GetContextDir(const char* context, entry_ref* ref);
-
-    /**
-     * finds the corresponding context directory for a given context name and returns the
-     * `entry_ref` and configuration.
-     *
-     * reply message format is as following:
-     *
-     * Field Name    | Type         | Description
-     * ------------- | ------------ | --------
-     * refs          | `B_REF_TYPE` | collection of the context's entry_refs
-     * config        | `BMessage`   | the context's config message
-     *
-     * @param name      the custom name of the context
-     * @param reply     an empty message to hold the reply
-     * @return B_OK or the status code of the last error.
-     */
-    status_t    FindContextByName(const char* name, BMessage *reply);
 
     /**
      * adds a classification entity under a given context with custom name and MIME type.

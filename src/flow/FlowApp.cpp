@@ -26,6 +26,7 @@
 
 #include <algorithm>
 
+#include <sen/SenAccess.h>
 #include <spdlog/spdlog.h>
 
 using namespace sen::flow;
@@ -303,10 +304,31 @@ public:
 				fOptions.theme = atoi(argv[++i]);
 				fThemeGiven = true;
 			}
+			else if (strcmp(argv[i], "--credits") == 0 && i + 2 < argc) {
+				fOptions.credits = argv[++i];
+				fOptions.creditsSeconds = std::max(0, atoi(argv[++i]));
+			}
+			else if (strcmp(argv[i], "--still-credits") == 0)
+				fOptions.creditsRolling = false;
+			else if (strcmp(argv[i], "--context") == 0 && i + 1 < argc)
+				fOptions.contexts.push_back(argv[++i]);
+			else if (strcmp(argv[i], "--access") == 0 && i + 1 < argc) {
+				// --access public,restricted,private
+				std::string levels = argv[++i];
+				fOptions.levels = 0;
+				for (size_t start = 0; start < levels.size();) {
+					const size_t end = std::min(levels.find(',', start), levels.size());
+					fOptions.levels |= sen::access::Bit(sen::access::Parse(levels.substr(start, end - start)));
+					start = end + 1;
+				}
+			}
 			else if (strcmp(argv[i], "--render") == 0 && i + 2 < argc) {
-				// --render <file.mkv|.avi|.ogv> <seconds> [<width>x<height> [<frames a second>]]: a video of the flight with its music, made as fast as the machine can (--no-sound: the picture only)
+				// --render <file.mkv|.avi|.ogv> <seconds|all> [<width>x<height> [<frames a second>]]: a video of the flight with its music, made as fast as the machine can (--no-sound: the picture only)
 				fOptions.render = argv[++i];
-				fOptions.renderSeconds = std::max(1, atoi(argv[++i]));
+				// (a length in seconds, or "all": until every Context was visited and its nodes shown)
+				const char* length = argv[++i];
+				fOptions.renderTour = strcmp(length, "all") == 0;
+				fOptions.renderSeconds = fOptions.renderTour ? 0 : std::max(1, atoi(length));
 				fOptions.renderWidth = 1280;
 				fOptions.renderHeight = 720;
 				int width = 0, height = 0;

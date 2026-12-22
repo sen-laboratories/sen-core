@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <Entry.h>
 #include <SupportDefs.h>
 
 #include <functional>
@@ -12,7 +13,9 @@
 #include <vector>
 
 #include <sen/SenAccess.h>
+#include <sen/SenAttribution.h>
 #include <sen/SenExchange.h>
+#include <sen/SenImportMap.h>
 
 class RelationHandler;
 class SenConfigHandler;
@@ -63,13 +66,43 @@ struct Collected {
 };
 
 /**
- * Reads the entities and relations of the contexts that are named (the names of contexts of the settings, see sen::contexts::List()).
+ * Reads the entities and relations of the contexts that are named (the names of contexts of the settings, see sen::contexts::List()): what is associated with each
+ * of them, wherever it is kept, and the classifications of that. The default context is everything that SEN knows.
  * @param contentFolder where the bytes of the files are copied to (made if it is missing); empty: the bytes are not part of the export
  * @param levels the access levels that go into the export (sen::access::kOnlyPublic, sen::access::kAllLevels, ...)
  * @return B_OK, B_CANCELED, or the error that stopped it
  */
 status_t Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder,
 	access::Levels levels, Collected* collected, const Progress& progress);
+
+/**
+ * Reads the objects of these files and the relations between them, as Collect() reads those of contexts. The caller names what it wants, so nothing is left out for its place;
+ * `levels` still applies.
+ */
+status_t CollectFiles(RelationHandler* relations, const std::vector<entry_ref>& files, access::Levels levels, Collected* collected, const Progress& progress);
+
+/** Who shares an export and under which licence (the IRI): what the user chose last in the Export window. Untouched if nothing was chosen. */
+void LoadSharing(std::string* creator, std::string* license);
+void SaveSharing(const std::string& creator, const std::string& license);
+
+/**
+ * Writes a collected dataset as an export: the file (N-Quads, or JSON-LD) with who shares it and under which licence, and the credits in words beside it
+ * (`<file>.attribution.md`, see sento's SenAttribution.h).
+ * @param gaps what has no recorded licence
+ * @param creditsPath where the credits are, empty if they could not be written
+ * @return the error of the export file
+ */
+status_t WriteExport(Dataset* dataset, const std::string& path, bool jsonLd, const std::string& creator, const std::string& license, Gaps* gaps, std::string* creditsPath);
+
+/** What was noticed while an export was read. */
+struct ReadResult {
+	std::string		firstError;		///< of the first statement that was left out
+	size_t			skipped = 0;	///< statements that were left out
+	ImportReport	report;			///< what another program wrote and was taken for what it means
+};
+
+/** Reads an export (N-Quads or JSON-LD, of SEN or of another program). B_BAD_DATA if it holds no statements. */
+status_t ReadExport(const entry_ref& file, Dataset* dataset, ReadResult* result);
 
 /** What an import did. */
 struct Applied {
@@ -78,6 +111,7 @@ struct Applied {
 	int32					skipped = 0;		///< entities that are no entities of SEN but files (a PDF): their metadata is not made into files
 	int32					relations = 0;		///< relations that are stored
 	int32					relationsKnown = 0;	///< relations that were there already
+	int32					associated = 0;		///< files that the import associated with the context
 	int32					relationsLeft = 0;	///< relations of a file that was not imported
 	int32					contentRestored = 0;	///< files that were made with their bytes (a PDF; an entity that had content)
 	int32					contentMissing = 0;		///< files whose bytes the export names but the content folder does not have

@@ -21,7 +21,8 @@ namespace flow {
  * What Flow remembers between two starts, as Haiku programs keep their settings: one BMessage with typed fields, flattened into a file of the settings folder
  * (`~/config/settings/sen/flow`). The fields: `theme` (int32, chosen with a number key), `sound` (bool), `cycle` (bool, a new theme with every Context), `window` (BRect),
  * `full_screen` (bool), and for the dialog of the movie `movie_length`, `movie_rate`, `movie_width`, `movie_time_frame` (int32), `movie_format`, `movie_file` (string),
- * `movie_music` (bool) and `movie_window` (BPoint). A field that Flow does not know stays in the message when it writes.
+ * `movie_music` (bool), `movie_window` (BPoint), and for the end credits `movie_credits` (bool), `movie_credits_rolling` (bool) and
+ * `movie_credits_seconds` (int32, 0 = at reading speed). A field that Flow does not know stays in the message when it writes.
  */
 inline bool
 FlowSettingsPath(BPath* path)

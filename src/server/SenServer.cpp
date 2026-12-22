@@ -15,6 +15,7 @@
 #include "../config/Library.h"
 #include "../deskbar/DeskbarView.h"
 #include "SenServer.h"
+#include "Scripting.h"
 #include "Reply.h"
 #include "../plugins/PluginChannels.h"
 #include "../relations/RelationHandler.h"
@@ -549,8 +550,32 @@ bool SenServer::QuitRequested()
     return quit;
 }
 
+BHandler* SenServer::ResolveSpecifier(BMessage* message, int32 index, BMessage* specifier, int32 form, const char* property)
+{
+	if (sen::scripting::Owns(message, index, specifier, form, property))
+		return this;
+	return BApplication::ResolveSpecifier(message, index, specifier, form, property);
+}
+
+
+status_t SenServer::GetSupportedSuites(BMessage* data)
+{
+	status_t status = sen::scripting::AddSuite(data);
+	return status == B_OK ? BApplication::GetSupportedSuites(data) : status;
+}
+
+
 void SenServer::MessageReceived(BMessage* message)
 {
+	// scripting: the own suite, and what every application answers
+	if (sen::scripting::Handle(message, relationHandler, senConfigHandler))
+		return;
+	if (message->what == B_GET_PROPERTY || message->what == B_SET_PROPERTY || message->what == B_COUNT_PROPERTIES
+			|| message->what == B_GET_SUPPORTED_SUITES || message->what == B_EXECUTE_PROPERTY) {
+		BApplication::MessageReceived(message);
+		return;
+	}
+
 	if (message->what == kMigrationQuestion) {
 		// (only the one step that there is for now: its question is told in words here)
 		BString question;

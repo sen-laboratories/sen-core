@@ -7,8 +7,8 @@
 
 #include "AttrRules.h"
 
-#include "../config/Library.h"
 #include "../config/SenConfigHandler.h"
+#include "../relations/QueryUtil.h"
 #include "../relations/RelationHandler.h"
 
 #include <Directory.h>
@@ -34,6 +34,7 @@
 #include <sen/SenAccess.h>
 #include <sen/SenId.h>
 #include <sen/SenList.h>
+#include <sen/SenMimeTypes.h>
 #include <sen/SenRdf.h>
 #include <sen/SenSha256.h>
 
@@ -468,119 +469,25 @@ struct Reader {
 };
 
 
-/** the files of a folder and below, but not the folders of the other contexts (the Library of the default context holds them) */
-void
-Walk(BDirectory& directory, const std::set<std::string>& leaveOut, Reader* reader, const Progress& progress, bool* canceled, int depth)
+/** whether a file is data of its own: not a context and not the file of an ontology (what defines the types) */
+bool
+IsData(const entry_ref& ref)
 {
-	if (depth > 12 || *canceled)
-		return;
-	entry_ref ref;
-	while (directory.GetNextRef(&ref) == B_OK) {
-		BEntry entry(&ref, false);
-		if (entry.InitCheck() != B_OK || entry.IsSymLink())
-			continue;
-		if (entry.IsDirectory()) {
-			if (ref.name[0] == '.')
-				continue;
-			BPath path(&ref);
-			if (leaveOut.count(path.Path()) != 0)
-				continue;
-			BDirectory below(&ref);
-			if (below.InitCheck() == B_OK)
-				Walk(below, leaveOut, reader, progress, canceled, depth + 1);
-		} else if (entry.IsFile()) {
-			reader->ReadFile(ref);
-			if (progress && reader->ids.size() % 25 == 0 && !progress(std::to_string(reader->ids.size()) + " objects read")) {
-				*canceled = true;
-				return;
-			}
-		}
-		if (*canceled)
-			return;
-	}
+	BNode node(&ref);
+	if (node.InitCheck() != B_OK)
+		return false;
+	char type[B_MIME_TYPE_LENGTH];
+	return BNodeInfo(&node).GetType(type) != B_OK || (strcasecmp(type, sen::mime::kContext) != 0 && strcasecmp(type, sen::mime::kOntology) != 0);
 }
+
 
 }	// namespace
 
 
-status_t
-Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder,
-	access::Levels levels, Collected* collected, const Progress& progress)
+/** only the relations between what is in the export; then the dataset says what it needs */
+static void
+KeepRelations(const Reader& reader, access::Levels levels, Collected* collected)
 {
-	BMessage settings;
-	status_t result = config->GetConfig(&settings);
-	if (result != B_OK)
-		return result;
-
-	Reader reader;
-	reader.relations = relations;
-	reader.collected = collected;
-	reader.levels = levels;
-	if (!contentFolder.empty()) {
-		result = create_directory(contentFolder.c_str(), 0755);
-		if (result != B_OK && result != B_FILE_EXISTS)
-			return result;
-		reader.contentFolder = contentFolder;
-	}
-	bool canceled = false;
-
-	// where the Library of each context is: the Library of the default context holds the folders of the others, which are not its own
-	std::vector<std::string> names;
-	{
-		BPath folder;
-		if (find_directory(B_USER_SETTINGS_DIRECTORY, &folder) == B_OK && folder.Append("sen") == B_OK && folder.Append(sen::config::kContextsDir) == B_OK) {
-			BDirectory directory(folder.Path());
-			entry_ref ref;
-			while (directory.GetNextRef(&ref) == B_OK) {
-				if (BEntry(&ref, true).IsDirectory())
-					names.push_back(ref.name);
-			}
-		}
-	}
-	std::map<std::string, std::string> roots;
-	for (const std::string& name : names) {
-		BPath path;
-		std::string used;
-		if (library::Resolve(settings, name.c_str(), NULL, false, &path, &used) == B_OK)
-			roots[name] = path.Path();
-	}
-
-	for (const std::string& context : contexts) {
-		if (canceled)
-			break;
-		auto root = roots.find(context);
-		if (root == roots.end()) {
-			spdlog::warn("export: no Library for the context {}", context);
-			continue;
-		}
-		collected->contexts++;
-		if (progress && !progress("Reading " + context)) {
-			canceled = true;
-			break;
-		}
-		std::set<std::string> leaveOut;
-		for (const auto& other : roots) {
-			if (other.first != context)
-				leaveOut.insert(other.second);
-		}
-		BDirectory library(root->second.c_str());
-		if (library.InitCheck() == B_OK)
-			Walk(library, leaveOut, &reader, progress, &canceled, 0);
-
-		// the classifications of the context (topics, labels, ...)
-		BPath classifications;
-		if (!canceled && find_directory(B_USER_SETTINGS_DIRECTORY, &classifications) == B_OK && classifications.Append("sen") == B_OK
-				&& classifications.Append(sen::config::kContextsDir) == B_OK && classifications.Append(context.c_str()) == B_OK
-				&& classifications.Append("classifications") == B_OK) {
-			BDirectory directory(classifications.Path());
-			if (directory.InitCheck() == B_OK)
-				Walk(directory, std::set<std::string>(), &reader, progress, &canceled, 0);
-		}
-	}
-	if (canceled)
-		return B_CANCELED;
-
-	// only the relations between what is in the export
 	for (const Relation& relation : reader.found) {
 		if (reader.withheld.count(relation.to) != 0 || !RelationAllowed(relation, levels)) {
 			collected->relationsWithheld++;
@@ -597,6 +504,96 @@ Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<
 		collected->dataset.entities.size(), collected->dataset.relations.size(), collected->relationsOutside, collected->pendingItems, collected->messageAttributes,
 		collected->contentFiles, (long long)collected->contentBytes, collected->contentFailed, collected->withheld[access::kRestricted], collected->withheld[access::kPrivate],
 		collected->relationsWithheld);
+}
+
+
+status_t
+Collect(RelationHandler* relations, SenConfigHandler* config, const std::vector<std::string>& contexts, const std::string& contentFolder,
+	access::Levels levels, Collected* collected, const Progress& progress)
+{
+	status_t result = B_OK;
+
+	Reader reader;
+	reader.relations = relations;
+	reader.collected = collected;
+	reader.levels = levels;
+	if (!contentFolder.empty()) {
+		result = create_directory(contentFolder.c_str(), 0755);
+		if (result != B_OK && result != B_FILE_EXISTS)
+			return result;
+		reader.contentFolder = contentFolder;
+	}
+	bool canceled = false;
+
+	// what is in a context is what is associated with it: where the files are kept says nothing. The default context is everything that SEN knows.
+	for (const std::string& context : contexts) {
+		if (canceled)
+			break;
+		std::vector<entry_ref> members;
+		status_t found;
+		if (context == sen::config::kContextDefault) {
+			found = sen::QueryAllVolumes((BString(sen::attr::kId) << "==*").String(), &members);
+		} else {
+			entry_ref contextRef;
+			found = config->GetContextDir(context.c_str(), &contextRef);
+			if (found == B_OK)
+				found = relations->AssociatedWith(contextRef, &members);
+		}
+		if (found != B_OK) {
+			spdlog::warn("export: could not read the context {}: {}", context, strerror(found));
+			continue;
+		}
+		collected->contexts++;
+		if (progress && !progress("Reading " + context)) {
+			canceled = true;
+			break;
+		}
+		const size_t before = reader.found.size();
+		for (const entry_ref& member : members) {
+			if (!IsData(member))
+				continue;
+			reader.ReadFile(member);
+			if (progress && reader.ids.size() % 25 == 0 && !progress(std::to_string(reader.ids.size()) + " objects read")) {
+				canceled = true;
+				break;
+			}
+		}
+
+		// the classifications (topics, labels, ...) of what was read come along: they are not associated with the context themselves
+		const size_t end = reader.found.size();
+		for (size_t index = before; !canceled && index < end; index++) {
+			if (reader.found[index].type != sen::mime::kAssociationRelation)
+				continue;
+			const std::string target = reader.found[index].to;	// (a copy: reading a file adds to the list)
+			entry_ref ref;
+			if (reader.ids.count(target) != 0 || relations->QueryForUniqueSenId(target.c_str(), &ref) != B_OK || !IsData(ref))
+				continue;
+			if (relations->GetMimeTypeForRef(&ref).StartsWith(sen::mime::kClassificationPrefix))
+				reader.ReadFile(ref);
+		}
+	}
+	if (canceled)
+		return B_CANCELED;
+
+	KeepRelations(reader, levels, collected);
+	return B_OK;
+}
+
+
+status_t
+CollectFiles(RelationHandler* relations, const std::vector<entry_ref>& files, access::Levels levels, Collected* collected, const Progress& progress)
+{
+	Reader reader;
+	reader.relations = relations;
+	reader.collected = collected;
+	reader.levels = levels;
+	size_t count = 0;
+	for (const entry_ref& ref : files) {
+		if (progress && (count++ % 100) == 0 && !progress("Reading " + std::to_string(files.size()) + " objects"))
+			return B_CANCELED;
+		reader.ReadFile(ref);
+	}
+	KeepRelations(reader, levels, collected);
 	return B_OK;
 }
 

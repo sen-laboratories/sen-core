@@ -99,6 +99,54 @@ status_t RelationHandler::StickyClassificationIds(std::vector<std::string>* ids)
     return B_OK;
 }
 
+status_t RelationHandler::Associate(const entry_ref& file, const entry_ref& classification, bool* made)
+{
+    *made = false;
+
+    char id[sen::id::kLength];
+    status_t status = GetOrCreateId(&classification, id, true);
+    BMessage relations;
+    if (status == B_OK)
+        status = ReadRelationMessage(file, sen::mime::kAssociationRelation, &relations);
+    if (status != B_OK || relations.HasMessage(id))
+        return status;
+
+    BMessage config;
+    status = GetRelationConfig(sen::mime::kAssociationRelation, &config);
+    if (status != B_OK)
+        return status;
+
+    sen::AttrSnapshot tx;
+    BString relationId;
+    BMessage properties;
+    properties.AddString(sen::onto::core::attr::kRelProvenance, sen::kServerSignature);     // (the server makes it, for what it brought into the context)
+    status = AddRelationTx(file, classification, sen::mime::kAssociationRelation, properties, config, &tx, &relationId, made, NULL);
+    if (status != B_OK)
+        tx.Restore();
+    return status;
+}
+
+
+status_t RelationHandler::AssociatedWith(const entry_ref& classification, std::vector<entry_ref>* files)
+{
+    BMessage config, relations, idToRef;
+    status_t status = GetRelationConfig(sen::mime::kAssociationRelation, &config);
+    if (status == B_OK)
+        status = ResolveReverseRelations(&classification, sen::mime::kAssociationRelation, config, &relations, &idToRef);
+    if (status != B_OK)
+        return status;
+
+    char* id;
+    type_code type;
+    for (int32 index = 0; idToRef.GetInfo(B_REF_TYPE, index, &id, &type) == B_OK; index++) {
+        entry_ref file;
+        if (idToRef.FindRef(id, &file) == B_OK)
+            files->push_back(file);
+    }
+    return B_OK;
+}
+
+
 status_t RelationHandler::ApplySticky(const BMessage* message, BMessage* reply)
 {
     std::vector<entry_ref> sticky;
