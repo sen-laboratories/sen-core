@@ -346,7 +346,7 @@ CreditsSeconds(float textHeight, float pictureHeight)
 	if (pictureHeight <= 0)
 		return 0;
 	// (the roll goes from below the picture until the last line has left it at the top)
-	return std::max(8.0f, 18.0f * (textHeight + pictureHeight) / pictureHeight);
+	return std::max(8.0f, 12.0f * (textHeight + pictureHeight) / pictureHeight);
 }
 
 

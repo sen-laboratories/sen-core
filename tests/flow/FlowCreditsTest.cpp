@@ -109,7 +109,7 @@ main()
 	CHECK(ParseCredits("").empty());
 	CHECK(ParseCredits("\n\n").empty());
 	CHECK(CreditsSeconds(0, 720) >= 8.0f);
-	CHECK(CreditsSeconds(1440, 720) == 54.0f);
+	CHECK(CreditsSeconds(1440, 720) == 36.0f);
 	CHECK(CreditsSeconds(100, 0) == 0.0f);
 
 	// (the roll: one speed, then slower until it stands where it ends; it starts and ends without a jump)

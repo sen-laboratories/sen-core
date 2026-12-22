@@ -45,7 +45,7 @@ bool IsExportFile(const std::string& path);
 std::vector<CreditLine> ParseCredits(const std::string& markdown);
 
 /**
- * How long the roll of a movie of this height takes when it is left to the text: a line needs about 18 seconds from the bottom edge to the top (60 pixels a
+ * How long the roll of a movie of this height takes when it is left to the text: a line needs about 12 seconds from the bottom edge to the top (90 pixels a
  * second in a picture that is 1080 high).
  * @p textHeight is the height of all lines as they are drawn, in pixels.
  */
