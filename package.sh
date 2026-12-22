@@ -31,6 +31,9 @@ fi
 if grep -q 'variety[[:space:]]*=[[:space:]]*B_APPV_BETA' $RDEF; then
 	VERSION="$VERSION~beta${internal:-1}"
 fi
+if grep -q 'variety[[:space:]]*=[[:space:]]*B_APPV_GAMMA' $RDEF; then
+	VERSION="$VERSION~rc${internal:-1}"
+fi
 VERSION="$VERSION-${REVISION:-1}"
 ARCH=$(getarch)
 
