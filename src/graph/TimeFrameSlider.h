@@ -11,7 +11,7 @@
 namespace sen {
 namespace graph {
 
-/** A slider over the time frames that tells which one it is at in words ("Last month") above the thumb, as the sliders of the settings do with their ends */
+/** A slider over the time frames that tells which one it is at in words ("Last month") above the thumb. It has no labels at its ends: the one on the right would say the same as that. */
 class TimeFrameSlider : public BSlider {
 public:
 	TimeFrameSlider(const char* name, const char* label, BMessage* message)
@@ -21,7 +21,6 @@ public:
 		SetHashMarks(B_HASH_MARKS_BOTH);
 		SetHashMarkCount(kTimeFrameCount);
 		SetKeyIncrementValue(1);
-		SetLimitLabels(kTimeFrames[0].label, kTimeFrames[kTimeFrameCount - 1].label);
 		SetValue(kTimeFrameEverything);
 	}
 

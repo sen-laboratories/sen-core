@@ -15,6 +15,7 @@
 #include <Box.h>
 #include <Button.h>
 #include <CheckBox.h>
+#include <ControlLook.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <FilePanel.h>
@@ -107,6 +108,27 @@ MarkedIndex(const BMenuField* field)
 	return 0;
 }
 
+/** the label of a row: right aligned, as wide as @p width, so that the labels of the rows of several groups stand in one column (as in the window Export) */
+BStringView*
+RowLabel(const char* text, float width)
+{
+	BStringView* view = new BStringView("label", text);
+	view->SetAlignment(B_ALIGN_RIGHT);
+	view->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+	view->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
+	return view;
+}
+
+
+/** a group with a border and a title */
+BBox*
+Group(const char* title, BView* content)
+{
+	BBox* box = new BBox(title, B_WILL_DRAW, B_FANCY_BORDER, content);
+	box->SetLabel(title);
+	return box;
+}
+
 }	// namespace
 
 
@@ -167,15 +189,16 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	}
 	formats->SetTargetForItems(this);
 
-	fThemeField = MakeField("theme", "Theme:", themes);
+	fThemeField = MakeField("theme", NULL, themes);
 	_MarkTheme(theme, cycle);
-	fLengthField = MakeField("length", "Length:", lengths);
-	fSizeField = MakeField("size", "Size:", sizes);
-	fRateField = MakeField("rate", "Speed:", rates);
-	fFormatField = MakeField("format", "Format:", formats);
+	fLengthField = MakeField("length", NULL, lengths);
+	fSizeField = MakeField("size", NULL, sizes);
+	fRateField = MakeField("rate", NULL, rates);
+	fFormatField = MakeField("format", NULL, formats);
 	fFrame = new sen::graph::TimeFrameSlider("frame", "Time frame", NULL);
 	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
-	fMusic = new BCheckBox("music", "With the music of the theme (a WAV file beside the movie)", NULL);
+	fMusic = new BCheckBox("music", "Export theme music", NULL);
+	fMusic->SetToolTip("The music is written into a separate WAV file beside the movie, with the same name; the movie itself has no sound.");
 	fMusic->SetValue(B_CONTROL_ON);
 	// (as the window Export has it: a movie is made to be shown, so it has what is public unless more is ticked; and it is not saved, so that nothing private gets into the next one unnoticed)
 	static const char* const levelLabels[3] = {"Public", "Restricted", "Private"};
@@ -188,7 +211,6 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 		fLevels[level]->SetToolTip(levelTips[level]);
 		fLevels[level]->SetValue(level == access::kPublic ? B_CONTROL_ON : B_CONTROL_OFF);
 	}
-	BStringView* accessLabel = new BStringView("accessLabel", "Access:");
 
 	// (as the window Export has it: the current context unless others are chosen)
 	std::vector<std::string> contextNames;
@@ -203,13 +225,11 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	fContextList->Choose(fCurrentContext);
 	BScrollView* contextScroll = new BScrollView("contextScroll", fContextList, 0, false, true);
 	contextScroll->SetExplicitMinSize(BSize(240, 90));
-	BStringView* contextLabel = new BStringView("contextLabel", "Contexts:");
-	contextLabel->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 
 	BPath home;
 	find_directory(B_USER_DIRECTORY, &home);
 	BPath path(home.Path(), "SEN Flow.mkv");
-	fFile = new BTextControl("file", "File:", path.Path(), NULL);
+	fFile = new BTextControl("file", NULL, path.Path(), NULL);
 	fFile->SetModificationMessage(NULL);
 	fChoose = new BButton("choose", "Choose" B_UTF8_ELLIPSIS, new BMessage(kChoose));
 	fCredits = new BCheckBox("credits", "Add credits", new BMessage(kCreditsToggled));
@@ -243,45 +263,61 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	fBar->SetMaxValue(100);
 	fStatus = new BStringView("status", "A second Flow renders the movie while this one flies on.");
 	fStatus->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
-	fClose = new BButton("close", "Close", new BMessage(B_QUIT_REQUESTED));
+	fClose = new BButton("close", "Cancel", new BMessage(B_QUIT_REQUESTED));
 	fStart = new BButton("start", "Render movie", new BMessage(kStart));
 	fStart->MakeDefault(true);
 
 	_RestoreSettings();
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
-		.SetInsets(B_USE_WINDOW_INSETS)
-		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
-			.Add(fThemeField->CreateLabelLayoutItem(), 0, 0)
-			.Add(fThemeField->CreateMenuBarLayoutItem(), 1, 0)
-			.Add(fLengthField->CreateLabelLayoutItem(), 0, 1)
-			.Add(fLengthField->CreateMenuBarLayoutItem(), 1, 1)
-			.Add(fSizeField->CreateLabelLayoutItem(), 0, 2)
-			.Add(fSizeField->CreateMenuBarLayoutItem(), 1, 2)
-			.Add(fRateField->CreateLabelLayoutItem(), 0, 3)
-			.Add(fRateField->CreateMenuBarLayoutItem(), 1, 3)
-			.Add(fFormatField->CreateLabelLayoutItem(), 0, 4)
-			.Add(fFormatField->CreateMenuBarLayoutItem(), 1, 4)
-			.Add(accessLabel, 0, 5)
-			.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING, 1, 5)
-				.Add(fLevels[0])
-				.Add(fLevels[1])
-				.Add(fLevels[2])
-				.AddGlue()
-			.End()
-			.Add(contextLabel, 0, 6)
-			.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 1, 6)
-				.Add(fCurrentOption)
-				.Add(fSelectedOption)
-				.Add(contextScroll)
-			.End()
+	// (groups with a border, in the order of what the user sets: the movie, what it shows, the files; the labels of all rows stand in one column)
+	float labelWidth = 0;
+	for (const char* label : {"Theme:", "Length:", "Size:", "Speed:", "Format:", "Access:", "File:"})
+		labelWidth = std::max(labelWidth, be_plain_font->StringWidth(label));
+	BView* basic = BLayoutBuilder::Grid<>(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.Add(RowLabel("Theme:", labelWidth), 0, 0)
+		.Add(fThemeField, 1, 0)
+		.Add(RowLabel("Length:", labelWidth), 0, 1)
+		.Add(fLengthField, 1, 1)
+		.Add(RowLabel("Size:", labelWidth), 0, 2)
+		.Add(fSizeField, 1, 2)
+		.Add(RowLabel("Speed:", labelWidth), 0, 3)
+		.Add(fRateField, 1, 3)
+		.Add(RowLabel("Format:", labelWidth), 0, 4)
+		.Add(fFormatField, 1, 4)
+		.View();
+	BView* scope = BLayoutBuilder::Group<>(B_VERTICAL, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(RowLabel("Access:", labelWidth))
+			.Add(fLevels[0])
+			.Add(fLevels[1])
+			.Add(fLevels[2])
+			.AddGlue()
+		.End()
+		.Add(fCurrentOption)
+		.Add(fSelectedOption)
+		.AddGroup(B_HORIZONTAL, 0)
+			.AddStrut(be_control_look->DefaultLabelSpacing() * 4)
+			.Add(contextScroll)
 		.End()
 		.Add(fFrame)
+		.View();
+	BView* output = BLayoutBuilder::Group<>(B_VERTICAL, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
 		.Add(fMusic)
-		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(RowLabel("File:", labelWidth))
 			.Add(fFile)
 			.Add(fChoose)
 		.End()
+		.View();
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_WINDOW_INSETS)
+		.Add(Group("Basic settings", basic))
+		.Add(Group("Scope", scope))
+		.Add(Group("Output", output))
 		.Add(creditsBox)
 		.Add(fBar)
 		.Add(fStatus)
@@ -531,6 +567,8 @@ FilmWindow::_Update()
 	fCredits->SetEnabled(!busy);
 	fCreditsLength->SetEnabled(credits);
 	fCreditsRolling->SetEnabled(credits);
+	// (the dialog that was brought back while a movie is made only closes: the movie is stopped with Stop)
+	fClose->SetLabel(busy ? "Close" : "Cancel");
 	fStart->SetLabel(busy ? "Stop" : "Render movie");
 	fStart->SetMessage(new BMessage(busy ? kStop : kStart));
 	for (BCheckBox* level : fLevels)
@@ -669,7 +707,7 @@ FilmWindow::_Start()
 	delete fCheck;
 	fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
 	_Update();
-	// the dialog is put away: how far the movie is shows as a bar over the flight (a click on it stops the movie), and the dialog comes back when the movie is made
+	// the dialog is put away: how far the movie is shows as a bar over the flight (a click on it stops the movie); the dialog comes back only if that fails
 	_Overlay(0.0f, "Rendering movie" B_UTF8_ELLIPSIS);
 	Hide();
 }
