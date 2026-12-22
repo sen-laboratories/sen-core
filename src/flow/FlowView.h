@@ -55,7 +55,7 @@ struct FlowOptions {
 	int			renderFps = 30;
 	team_id		parent = -1;		///< --parent <team>: the program that asked for this movie; when it is gone the movie is ended (and its file finished)
 	time_t		since = 0;			///< --since <seconds since 1970>: only what changed from then on (and what it is related to) is flown through, 0 = everything (a review)
-	bool		background = false;	///< --background: the movie is made in a window that is put away (the movie program that the dialog Make a movie starts)
+	bool		background = false;	///< --background: the movie is made in a window that is put away (the movie program that the dialog Render movie starts)
 	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the movie (--no-sound: the picture only)
 	std::string	dump;				///< write a picture of the frame into files that begin with this (a test)
 	int			dumpCount = 0;
@@ -86,6 +86,7 @@ public:
 
 	/** the theme that plays now, and the seed of the journey (what a movie is offered as its beginning) */
 	int				ThemeIndex() const { return fScene ? fScene->ThemeIndex() : fOptions.theme; }
+	bool			Cycles() const { return fCycle; }	///< a new theme with every new Context (key A)
 	uint32_t		Seed() const { return fSeedUsed; }
 
 	/** the graph to fly through: the view takes the snapshot and the files of its nodes */

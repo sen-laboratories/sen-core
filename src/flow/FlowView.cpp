@@ -809,7 +809,7 @@ FlowView::_DrawHelp(BView* target)
 		{"Esc", "leave the full screen"},
 		{"S", "save a picture of the frame on the Desktop"},
 		{"R", "turn softly, and fly on towards another dense part of the graph"},
-		{"V", "make a movie of a flight, with its music"},
+		{"V", "render a movie of a flight, with its music"},
 		{"Click", "open the node that glows under the pointer"},
 		{"Enter", "open the node that was clicked last, or the one in focus"},
 		{"H", "this help"},

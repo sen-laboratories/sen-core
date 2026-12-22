@@ -44,7 +44,7 @@ extern const char* const kFilmSignature;
 inline constexpr const char* kFlowSignature = "application/x-vnd.sen-labs.sen-flow";
 
 /**
- * The dialog "Make a movie": the theme, the length, the size, the frame rate, the format, the music and the file. A movie is made by a second Flow (`sen_flow --render ...`, which
+ * The dialog "Render movie": the theme, the length, the size, the frame rate, the format, the music and the file. A movie is made by a second Flow (`sen_flow --render ...`, which
  * flies as fast as the machine can and writes the frames), started from here; it reports how far it is, and Stop ends it.
  */
 /** A small borderless window with a bar that moves back and forth, the same dark glass as the help of Flow: it is shown while Flow waits for a movie to be finished and written to disk, when it quits. */
@@ -56,14 +56,14 @@ public:
 class FilmWindow : public BWindow {
 public:
 					/** @p flight is the window of the flight, where the bar of the progress is drawn while the dialog is put away */
-					FilmWindow(int theme, uint32_t seed, BMessenger flight);
+					FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight);
 	virtual			~FilmWindow();
 
 	virtual bool	QuitRequested();
 	virtual void	MessageReceived(BMessage* message);
 
-	/** the theme and the journey that the flight shows now, offered for the next movie (not while one is being made) */
-	void			Offer(int theme, uint32_t seed);
+	/** the theme (or Auto-Cycle, @p cycle) and the journey that the flight has now, offered for the next movie (not while one is being made) */
+	void			Offer(int theme, bool cycle, uint32_t seed);
 	/** what the dialog is set to (length, size, speed, format, time frame, music, file, and where the window is) is kept for the next start of Flow */
 	void			SaveSettings();
 	/** a movie is being made */
@@ -72,6 +72,8 @@ public:
 	void			EndFilm();
 
 private:
+	void			_MarkTheme(int theme, bool cycle);
+	int				fFlightTheme = 0;	///< the theme of the flight: with Auto-Cycle the movie begins with it
 	void			_Overlay(float fraction, const char* text);
 	void			_RestoreSettings();
 	void			_Start();

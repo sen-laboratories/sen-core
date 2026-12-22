@@ -116,7 +116,7 @@ public:
 					// a review: only what changed in the time frame, with what it is related to
 					const sen::graph::Graph part = sen::graph::InTimeFrame(collected->graph, collected->modified, fSince);
 					if (fSince > 0 && part.Nodes().empty() && fRendering)
-						fView->FilmFailed("No object was changed in this time frame: there is nothing to make a movie of.");
+						fView->FilmFailed("No object was changed in this time frame: there is nothing to render a movie of.");
 					else
 						fView->SetGraph(part, collected->refs);
 					delete collected;
@@ -131,9 +131,9 @@ public:
 				break;
 			case kFlowFilmDialog:
 				if (fFilm == NULL)
-					fFilm = new FilmWindow(fView->ThemeIndex(), fView->Seed(), BMessenger(this));
+					fFilm = new FilmWindow(fView->ThemeIndex(), fView->Cycles(), fView->Seed(), BMessenger(this));
 				else
-					fFilm->Offer(fView->ThemeIndex(), fView->Seed());
+					fFilm->Offer(fView->ThemeIndex(), fView->Cycles(), fView->Seed());
 				if (fFilm->Lock()) {
 					if (fFilm->IsHidden())
 						fFilm->Show();

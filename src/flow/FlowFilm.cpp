@@ -80,6 +80,9 @@ MakeField(const char* name, const char* label, BMenu* menu, uint32 changed = 0)
 }
 
 
+/** where the themes begin in their menu: after Auto-Cycle and the separator */
+constexpr int kFirstThemeItem = 2;
+
 /** the item of a popup that is marked (its index), the first if none */
 int
 MarkedIndex(const BMenuField* field)
@@ -95,9 +98,9 @@ MarkedIndex(const BMenuField* field)
 }	// namespace
 
 
-FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
+FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	:
-	BWindow(BRect(120, 100, 560, 420), "Make a movie", B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
+	BWindow(BRect(120, 100, 560, 420), "Render movie", B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
 	fPanel(NULL),
 	fCheck(NULL),
 	fFlight(flight),
@@ -107,12 +110,11 @@ FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	fFinishedByReport(false)
 {
 	BPopUpMenu* themes = new BPopUpMenu("theme");
-	for (int i = 0; i < kThemeCount; i++) {
-		BMenuItem* item = new BMenuItem(ThemeAt(i).name, NULL);
-		themes->AddItem(item);
-		if (i == theme)
-			item->SetMarked(true);
-	}
+	// (Auto-Cycle as in the flight with the key A: a new theme with every new Context; then the themes themselves)
+	themes->AddItem(new BMenuItem("Auto-Cycle", NULL));
+	themes->AddSeparatorItem();
+	for (int i = 0; i < kThemeCount; i++)
+		themes->AddItem(new BMenuItem(ThemeAt(i).name, NULL));
 	BPopUpMenu* lengths = new BPopUpMenu("length");
 	for (const Choice& choice : kLengths) {
 		BMenuItem* item = new BMenuItem(choice.label, NULL);
@@ -154,6 +156,7 @@ FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	formats->SetTargetForItems(this);
 
 	fThemeField = MakeField("theme", "Theme:", themes);
+	_MarkTheme(theme, cycle);
 	fLengthField = MakeField("length", "Length:", lengths);
 	fSizeField = MakeField("size", "Size:", sizes);
 	fRateField = MakeField("rate", "Speed:", rates);
@@ -171,10 +174,10 @@ FilmWindow::FilmWindow(int theme, uint32_t seed, BMessenger flight)
 	fChoose = new BButton("choose", "Choose" B_UTF8_ELLIPSIS, new BMessage(kChoose));
 	fBar = new BStatusBar("progress", NULL);
 	fBar->SetMaxValue(100);
-	fStatus = new BStringView("status", "A second Flow makes the movie while this one flies on.");
+	fStatus = new BStringView("status", "A second Flow renders the movie while this one flies on.");
 	fStatus->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
 	fClose = new BButton("close", "Close", new BMessage(B_QUIT_REQUESTED));
-	fStart = new BButton("start", "Make movie", new BMessage(kStart));
+	fStart = new BButton("start", "Render movie", new BMessage(kStart));
 	fStart->MakeDefault(true);
 
 	_RestoreSettings();
@@ -384,14 +387,23 @@ FilmWindow::SaveSettings()
 
 
 void
-FilmWindow::Offer(int theme, uint32_t seed)
+FilmWindow::Offer(int theme, bool cycle, uint32_t seed)
 {
 	if (Busy())
 		return;
 	fSeed = seed;
-	BMenu* menu = fThemeField->Menu();
-	if (theme >= 0 && theme < menu->CountItems())
-		menu->ItemAt(theme)->SetMarked(true);
+	_MarkTheme(theme, cycle);
+}
+
+
+/** the theme of the flight is what the next movie has, Auto-Cycle if the flight has it on (the movie then begins with the theme that plays now) */
+void
+FilmWindow::_MarkTheme(int theme, bool cycle)
+{
+	fFlightTheme = std::max(0, std::min(kThemeCount - 1, theme));
+	BMenuItem* item = fThemeField->Menu()->ItemAt(cycle ? 0 : kFirstThemeItem + fFlightTheme);
+	if (item != NULL)
+		item->SetMarked(true);
 }
 
 
@@ -426,7 +438,7 @@ FilmWindow::_Update()
 	fMusic->SetEnabled(!busy);
 	fFile->SetEnabled(!busy);
 	fChoose->SetEnabled(!busy);
-	fStart->SetLabel(busy ? "Stop" : "Make movie");
+	fStart->SetLabel(busy ? "Stop" : "Render movie");
 	fStart->SetMessage(new BMessage(busy ? kStop : kStart));
 	fStart->SetEnabled(!busy || fStopped == 0);
 }
@@ -440,7 +452,9 @@ FilmWindow::_Launch(const std::string& path)
 	if (be_app->GetAppInfo(&info) != B_OK)
 		return false;
 	BPath executable(&info.ref);
-	const int theme = MarkedIndex(fThemeField);
+	const int marked = MarkedIndex(fThemeField);
+	const bool cycle = marked < kFirstThemeItem;
+	const int theme = cycle ? fFlightTheme : marked - kFirstThemeItem;
 	const int length = kLengths[MarkedIndex(fLengthField)].value;
 	const auto& size = kSizes[MarkedIndex(fSizeField)];
 	const int rate = kRates[MarkedIndex(fRateField)].value;
@@ -451,6 +465,8 @@ FilmWindow::_Launch(const std::string& path)
 	snprintf(themeText, sizeof(themeText), "%d", theme);
 	snprintf(seedText, sizeof(seedText), "%u", static_cast<unsigned>(fSeed));
 	std::vector<const char*> arguments = {executable.Path(), "--render", path.c_str(), seconds, dimensions, frames, "--theme", themeText, "--background"};
+	if (cycle)
+		arguments.push_back("--cycle");
 	if (fSeed != 0) {
 		arguments.push_back("--seed");
 		arguments.push_back(seedText);
@@ -548,7 +564,7 @@ FilmWindow::_Stop()
 void
 FilmWindow::_Finished(const char* text, bool ok)
 {
-	SetTitle("Make a movie");
+	SetTitle("Render movie");
 	fTeam = -1;
 	fStopped = 0;
 	delete fCheck;
@@ -622,7 +638,7 @@ FilmWindow::MessageReceived(BMessage* message)
 				BString text;
 				text << "Rendering movie" B_UTF8_ELLIPSIS " " << frames / fps << " of " << of / fps << " seconds (" << static_cast<int>(100.0f * frames / of) << " %)";
 				BString title;
-				title << "Make a movie " B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %";
+				title << "Render movie " B_UTF8_ELLIPSIS " " << static_cast<int>(100.0f * frames / of) << " %";
 				SetTitle(title.String());
 				fStatus->SetText(text.String());
 				BString overlay;
@@ -633,10 +649,10 @@ FilmWindow::MessageReceived(BMessage* message)
 			} else if (state == "done") {
 				fFinishedByReport = true;
 				fBar->SetTo(100, NULL, "100 %");
-				_Finished("The movie is made.", true);
+				_Finished("The movie is rendered.", true);
 			} else if (state == "failed") {
 				fFinishedByReport = true;
-				_Finished(message->GetString("text", "The movie could not be made."), false);
+				_Finished(message->GetString("text", "The movie could not be rendered."), false);
 			}
 			break;
 		}
@@ -647,7 +663,7 @@ FilmWindow::MessageReceived(BMessage* message)
 			team_info info;
 			if (get_team_info(fTeam, &info) != B_OK) {
 				// (it is gone without a word: it was stopped, or it could not start: a second movie program that runs, a crash)
-				_Finished(fStopped != 0 ? "Stopped. What was made so far is kept." : "The movie program ended without a report.", fStopped != 0);
+				_Finished(fStopped != 0 ? "Stopped. What was rendered so far is kept." : "The movie program ended without a report.", fStopped != 0);
 			} else if (fStopped != 0 && system_time() - fStopped > 10000000) {
 				kill_team(fTeam);		// (the program that was started here, and does not answer)
 			}
