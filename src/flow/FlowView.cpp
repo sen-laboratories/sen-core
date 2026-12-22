@@ -1784,7 +1784,8 @@ FlowView::_PlanCredits(int width, int height, std::string* problem)
 		// lies between the last credit and that)
 		fRollTop = fCreditsHeight - base + height * 0.2f;
 		fRollTravel = height / 2.0f + fRollTop + fPlugHeight / 2;
-		fRollEase = height * 0.06f;
+		// (the logo glides into its place while the roll slows down: about two seconds, at the speed of the text or of a chosen duration)
+		fRollEase = height * (fOptions.creditsSeconds > 0 ? 0.06f : 0.09f);
 		float hold = 2.5f, rolling = CreditsSeconds(fRollTravel + fRollEase - height, static_cast<float>(height));
 		if (fOptions.creditsSeconds > 0) {
 			hold = std::min(hold, fOptions.creditsSeconds / 4.0f);
