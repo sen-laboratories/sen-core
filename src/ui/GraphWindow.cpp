@@ -1752,7 +1752,7 @@ RunWork(WorkRequest* request)
 		result->modified = request->modified;
 	}
 
-	// (what is marked private, with its relations, is left out unless "Private objects" is marked; restricted things stay: they are only not looked up elsewhere)
+	// (what is marked private, with its relations, is left out unless "Private objects" is marked; restricted things stay: their level only matters for exports)
 	result->shown = result->all.Filtered(request->withMeta, request->withUnconnected, request->withOntologies, request->showPrivate);
 	// (a review: what was changed in the time frame, with what it is related to)
 	if (request->since > 0)

@@ -250,7 +250,7 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 	static const char* const levelLabels[3] = {"Public", "Restricted", "Private"};
 	static const char* const levelTips[3] = {
 		"Objects, classifications and relations that are open (and those that have no access level).",
-		"Objects that are kept in your own graph but are not looked up elsewhere. Tick this to share them.",
+		"Objects that you marked as restricted. Tick this to include them in the export.",
 		"Objects that are marked private. Tick this only for a copy that stays with you (a backup)."};
 	for (int level = 0; level < 3; level++) {
 		fLevels[level] = new BCheckBox(levelLabels[level], levelLabels[level], new BMessage(kOptionChanged));
