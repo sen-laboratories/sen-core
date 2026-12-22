@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -484,17 +485,38 @@ IsData(const entry_ref& ref)
 }	// namespace
 
 
+/**
+ * Whether a relation says that a thing belongs to a context (an association with a Context object). Contexts are never part of an export, and an import associates
+ * anew with the context that it is read into: nothing is missing when such a relation is not there. @param known what was asked before, by the id of the target
+ */
+static bool
+IsMembership(RelationHandler* relations, const Relation& relation, std::map<std::string, bool>& known)
+{
+	if (relation.type != sen::mime::kAssociationRelation)
+		return false;
+	const auto found = known.find(relation.to);
+	if (found != known.end())
+		return found->second;
+	entry_ref ref;
+	const bool context = relations->QueryForUniqueSenId(relation.to.c_str(), &ref) == B_OK && relations->GetMimeTypeForRef(&ref).ICompare(sen::mime::kContext) == 0;
+	known[relation.to] = context;
+	return context;
+}
+
+
 /** only the relations between what is in the export; then the dataset says what it needs */
 static void
 KeepRelations(const Reader& reader, access::Levels levels, Collected* collected)
 {
+	std::map<std::string, bool> contexts;
 	for (const Relation& relation : reader.found) {
 		if (reader.withheld.count(relation.to) != 0 || !RelationAllowed(relation, levels)) {
 			collected->relationsWithheld++;
 			continue;
 		}
 		if (reader.ids.count(relation.to) == 0) {
-			collected->relationsOutside++;
+			if (!IsMembership(reader.relations, relation, contexts))
+				collected->relationsOutside++;
 			continue;
 		}
 		collected->dataset.relations.push_back(relation);

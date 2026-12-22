@@ -273,7 +273,7 @@ Handle(BMessage* message, RelationHandler* relations, SenConfigHandler* config)
 			|| !Owns(message, index, &specifier, form, property))
 		return false;
 	const bool attributions = strcmp(property, kAttributions) == 0;
-	// by name (what `hey` can write: `GET Credits Demo`, `DO Export /path/file.sen.nq with ...`): a context or an export for the attributions, the file of an export
+	// by name (what `hey` can write: `GET Attributions Demo`, `DO Export /path/file.sen.nq with ...`): a context or an export for the attributions, the file of an export
 	const BString name(form == B_NAME_SPECIFIER ? specifier.GetString("name", "") : "");
 	BMessage* request = be_app->DetachCurrentMessage();
 	if (request == NULL)

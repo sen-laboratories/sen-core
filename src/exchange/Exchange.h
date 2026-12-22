@@ -55,7 +55,7 @@ typedef std::function<bool(const std::string& what)> Progress;
 struct Collected {
 	Dataset								dataset;
 	int32								contexts = 0;
-	int32								relationsOutside = 0;	///< relations to something that is not in the export
+	int32								relationsOutside = 0;	///< relations to something that is not in the export (that a thing belongs to a context is not counted: contexts are never exported)
 	int32								withheld[3] = {0, 0, 0};	///< entities that were left out for their access level (public, restricted, private: the first stays 0)
 	int32								relationsWithheld = 0;	///< relations that were left out for their access level or because an end of them was
 	int32								pendingItems = 0;		///< items of lazy relations that are no files yet (they are worked out again where the file is read)
