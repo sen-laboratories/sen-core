@@ -57,8 +57,8 @@ struct FlowOptions {
 	bool		renderTour = false;		///< --render <file> all: not a length, but until every Context was visited and its nodes shown (a tour, see Walker)
 	int			renderWidth = 0, renderHeight = 0;
 	int			renderFps = 30;
-	team_id		parent = -1;		///< --parent <team>: the program that asked for this movie; when it is gone the movie is ended (and its file finished)
 	time_t		since = 0;			///< --since <seconds since 1970>: only what changed from then on (and what it is related to) is flown through, 0 = everything (a review)
+	int			turnSeconds = 0;	///< --turns <seconds>: in a movie, the flight turns this often (as with the key R); 0 = it does not
 	bool		background = false;	///< --background: the movie is made in a window that is put away (the movie program that the dialog Render movie starts)
 	bool		renderSound = true;	///< the music is made offline and goes into a WAV file beside the movie (--no-sound: the picture only)
 	std::string	credits;			///< --credits <file> <seconds>: a credits file (Markdown) that is shown after the flight of a movie, over the flight as it goes on in the dark
@@ -191,7 +191,12 @@ private:
 	int				fTourFrames = kNoEnd;	///< a tour: the frames of the flight, known when it comes to its end
 	/** the frames of the flight (without the credits); a tour that goes on has kNoEnd */
 	int				_FlightFrames() const;
-	/** how far the movie is, 0 .. 1: by its frames, in a tour that goes on by what it has shown */
+	int				fTourEstimate = 0;	///< a tour: the frames of the flight as counted ahead (with the seconds after it), 0 if not counted
+	/** flies a tour to its end without drawing, as the movie will fly it, and says how many frames that is; 0 if it does not end */
+	int				_CountTourFrames() const;
+	/** the frames of the whole movie as far as they are known, 0 if they are not */
+	int				_ExpectedFrames() const;
+	/** how far the movie is, 0 .. 1: by its frames (of a tour that could not be counted ahead: by what it has shown) */
 	float			_Progress() const;
 	/** a line of the credits as it is drawn: where it is in the roll (from its top), and in which font and colour */
 	struct CreditRow {

@@ -26,6 +26,7 @@
 #include <Message.h>
 #include <MessageQueue.h>
 #include <MessageRunner.h>
+#include <Notification.h>
 #include <MimeType.h>
 #include <Node.h>
 #include <MediaDefs.h>
@@ -192,6 +193,7 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	fSeedUsed = seed;
 	SceneParams params;
 	params.tour = fOptions.renderTour && !fOptions.render.empty();
+	params.turnEvery = fOptions.render.empty() ? 0.0f : static_cast<float>(std::max(0, fOptions.turnSeconds));
 	fScene.reset(new Scene(&fSnapshot, seed, params));
 	fScene->SetTheme(fOptions.theme);
 	fComposer.SetTheme(fOptions.theme);
@@ -1398,24 +1400,31 @@ FlowView::FilmFailed(const std::string& text)
 void
 FlowView::_FilmReport(const char* state, const char* text)
 {
-	if (fOptions.parent >= 0) {
-		// (the program that asked for the movie is gone: no one is waiting for it, and its file must be finished, so this ends as if it were stopped)
-		team_info info;
-		if (get_team_info(fOptions.parent, &info) != B_OK) {
-			be_app->PostMessage(B_QUIT_REQUESTED);
-			return;
-		}
-	}
 	BMessage report(kFlowFilmProgress);
 	report.AddString("state", state);
 	report.AddInt32("frames", fRenderFrame);
-	report.AddInt32("of", _FlightFrames() == kNoEnd ? 0 : _TotalFrames());	// (0: a tour, how long it takes is not known)
+	report.AddInt32("of", _ExpectedFrames());	// (0: how long it takes is not known)
 	report.AddFloat("fraction", _Progress());
 	report.AddInt32("fps", std::max(1, fOptions.renderFps));
 	report.AddString("path", fOptions.render.c_str());
 	if (text != NULL)
 		report.AddString("text", text);
-	BMessenger(kFlowSignature).SendMessage(&report);
+	BMessenger flight(kFlowSignature);
+	flight.SendMessage(&report);
+	// (no Flow is there to say it: the system does)
+	const bool done = strcmp(state, "done") == 0;
+	if (fOptions.background && !flight.IsValid() && (done || strcmp(state, "failed") == 0)) {
+		BNotification notification(done ? B_INFORMATION_NOTIFICATION : B_ERROR_NOTIFICATION);
+		notification.SetGroup("SEN Flow");
+		notification.SetTitle(done ? "Movie rendered" : "The movie could not be rendered");
+		const BPath movie(fOptions.render.c_str());
+		notification.SetContent(done && movie.InitCheck() == B_OK ? movie.Leaf() : (text != NULL ? text : ""));
+		entry_ref ref;
+		if (done && get_ref_for_path(fOptions.render.c_str(), &ref) == B_OK)
+			notification.SetOnClickFile(&ref);		// (a click opens the movie)
+		notification.SetMessageID("sen-flow-movie");
+		notification.Send();
+	}
 }
 
 
@@ -1476,6 +1485,9 @@ FlowView::_RenderTick()
 			be_app->PostMessage(B_QUIT_REQUESTED);
 			return;
 		}
+		// (how long a tour takes would be known only at its end: it is flown once ahead, so that the progress and the length are right from the start)
+		if (fOptions.renderTour)
+			fTourEstimate = _CountTourFrames();
 		// (from here on the frames come as fast as they are made, not by the timer)
 		delete fRunner;
 		fRunner = NULL;
@@ -1483,8 +1495,10 @@ FlowView::_RenderTick()
 	_Frame();
 	memcpy(fRenderBitmap->Bits(), fBitmap->Bits(), std::min(fRenderBitmap->BitsLength(), fBitmap->BitsLength()));
 	// a tour is over: a few seconds more, in which the music goes down
-	if (fOptions.renderTour && fTourFrames == kNoEnd && fScene->Finished())
+	if (fOptions.renderTour && fTourFrames == kNoEnd && fScene->Finished()) {
 		fTourFrames = fRenderFrame + 3 * std::max(1, fOptions.renderFps);
+		fprintf(stderr, "flow: the flight ends at frame %d (counted ahead: %d)\n", fTourFrames, fTourEstimate);
+	}
 	// (the flight is over: now the credits are made from the pictures that it did show; if that fails, the first list stays, which has them all)
 	if (fOptions.credits == "-" && fRenderFrame == _FlightFrames()) {
 		std::string problem;
@@ -1513,9 +1527,9 @@ FlowView::_RenderTick()
 		std::vector<int16_t> samples;
 		fAudio->Advance(fFixedStep, frames, &samples);
 		fAudioFrames = wanted;
-		// (a tour or a movie with credits has an end: the music goes down over the last three seconds)
+		// (the music goes down over the last three seconds of the movie; of a tour that could not be counted ahead the end is known only when it is near)
 		const float left = static_cast<float>(_TotalFrames() - fRenderFrame) / (3.0f * fOptions.renderFps);
-		if ((fCreditsFrames > 0 || fOptions.renderTour) && left < 1.0f) {
+		if (left < 1.0f) {
 			const float step = 1.0f / (3.0f * fOptions.renderFps * std::max(1, frames));
 			for (size_t i = 0; i < samples.size(); i++)
 				samples[i] = static_cast<int16_t>(samples[i] * std::max(0.0f, left - step * static_cast<float>(i / 2)));
@@ -1530,10 +1544,10 @@ FlowView::_RenderTick()
 	}
 	fRenderFrame++;
 	if (fRenderFrame % fOptions.renderFps == 0) {
-		if (_FlightFrames() == kNoEnd)
+		if (_ExpectedFrames() == 0)
 			fprintf(stderr, "flow: %d seconds, %d of %d objects\n", fRenderFrame / fOptions.renderFps, fScene->Shown(), fScene->TourSize());
 		else
-			fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, _TotalFrames() / fOptions.renderFps);
+			fprintf(stderr, "flow: %d of %d seconds\n", fRenderFrame / fOptions.renderFps, _ExpectedFrames() / fOptions.renderFps);
 	}
 	// (the dialog that asked for the movie hears of it twice a second, not once for a second of movie: that takes ten seconds on a slow machine)
 	if (system_time() - fLastReport >= 500000) {
@@ -1574,18 +1588,46 @@ FlowView::_TotalFrames() const
 }
 
 
+int
+FlowView::_CountTourFrames() const
+{
+	const int fps = std::max(1, fOptions.renderFps);
+	Scene ahead = *fScene;
+	// (what changes the flight on the way: with Auto-Cycle every new Context brings the next theme, and with it another pace)
+	int context = fCycleContext;
+	std::vector<FocusEvent> events;
+	for (int frame = 0; frame < 4 * 60 * 60 * fps; frame++) {
+		events.clear();
+		ahead.Step(fFixedStep, &events);
+		for (const FocusEvent& event : events) {
+			if (!fCycle || event.layer != Layer::Context || event.item == context)
+				continue;
+			if (context >= 0)
+				ahead.SetTheme(ahead.ThemeIndex() + 1);
+			context = event.item;
+		}
+		if (ahead.Finished())
+			return frame + 3 * fps;
+	}
+	return 0;
+}
+
+
+int
+FlowView::_ExpectedFrames() const
+{
+	const int flight = _FlightFrames() != kNoEnd ? _FlightFrames() : fTourEstimate;
+	return flight > 0 ? flight + fCreditsFrames : 0;
+}
+
+
 float
 FlowView::_Progress() const
 {
-	const float frames = static_cast<float>(fRenderFrame);
-	if (!fOptions.renderTour)
-		return std::min(1.0f, frames / std::max(1, _TotalFrames()));
-	// (the flight is nine tenths of the bar, or nearly all of it without credits; what comes after it has its frames)
-	const float flight = fCreditsFrames > 0 ? 0.9f : 0.99f;
-	if (fTourFrames == kNoEnd)
-		return fScene ? flight * fScene->Shown() / std::max(1, fScene->TourSize()) : 0.0f;
-	const int ending = fTourFrames - 3 * std::max(1, fOptions.renderFps);	// (when it was seen that the tour is over)
-	return std::min(1.0f, flight + (1 - flight) * (frames - ending) / std::max(1, _TotalFrames() - ending));
+	const int expected = _ExpectedFrames();
+	if (expected > 0)
+		return std::min(1.0f, static_cast<float>(fRenderFrame) / expected);
+	return fScene ? 0.9f * fScene->Shown() / std::max(1, fScene->TourSize()) : 0.0f;
 }
 
 

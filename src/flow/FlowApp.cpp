@@ -79,8 +79,8 @@ public:
 
 	virtual bool QuitRequested()
 	{
-		// a soft end: the picture goes dark and the music down (not while a movie is made or finished: that has its own dialog, and the movie program has no one to hear it); a second request ends it at once
-		if (!fFading && !fRendering && !(fFilm != NULL && fFilm->Busy())) {
+		// a soft end: the picture goes dark and the music down (not in the program that makes a movie: it has no one to hear it); a second request ends it at once
+		if (!fFading && !fRendering) {
 			fFading = true;
 			fView->FadeOut(1.8f);
 			delete fFadeRunner;
@@ -102,7 +102,7 @@ public:
 		_Full(false);
 		delete fCursorRunner;
 		fCursorRunner = NULL;
-		EndFilm();
+		_CloseFilmDialog();
 		be_app->PostMessage(B_QUIT_REQUESTED);
 		return true;
 	}
@@ -143,6 +143,11 @@ public:
 				}
 				break;
 			case kFlowFilmProgress:
+				// (a movie that an earlier Flow asked for: the dialog is made, hidden, and takes it over)
+				if (fFilm == NULL && !fRendering && strcmp(message->GetString("state", ""), "running") == 0) {
+					fFilm = new FilmWindow(fView->ThemeIndex(), fView->Cycles(), fView->Seed(), BMessenger(this));
+					fFilm->Run();
+				}
 				if (fFilm != NULL)
 					fFilm->PostMessage(message);
 				break;
@@ -176,30 +181,17 @@ public:
 		}
 	}
 
-	/** a movie that is being made is ended with Flow (its file is finished: left alone it would run on without anyone, and be unplayable until it is done), the dialog goes */
-	void EndFilm()
+private:
+	/** the dialog goes with Flow; a movie that is being made goes on by itself, and the next Flow takes it over */
+	void _CloseFilmDialog()
 	{
-		fView->Silence();		// (it stops at once: the rest is waiting)
-		if (fFilm == NULL)
-			return;
-		if (fFilm->Busy()) {
-			// the movie program is finishing its file: a small dialog says so, with nothing else of Flow around it
-			if (!IsHidden())
-				Hide();
-			FlushWindow* flush = new FlushWindow("Saving the movie", "Flushing the buffer to disk" B_UTF8_ELLIPSIS " the movie is finished first.");
-			flush->Show();
-			fFilm->EndFilm();
-			if (flush->Lock())
-				flush->Quit();
-		}
-		if (fFilm->Lock()) {
+		if (fFilm != NULL && fFilm->Lock()) {
 			fFilm->SaveSettings();
 			fFilm->Quit();
 			fFilm = NULL;
 		}
 	}
 
-private:
 	void _Full(bool on)
 	{
 		if (on == fFull)
@@ -291,10 +283,10 @@ public:
 				fOptions.keys = true;
 			else if (strcmp(argv[i], "--cycle") == 0)
 				fOptions.cycle = true;
-			else if (strcmp(argv[i], "--parent") == 0 && i + 1 < argc)
-				fOptions.parent = static_cast<team_id>(atoi(argv[++i]));
 			else if (strcmp(argv[i], "--since") == 0 && i + 1 < argc)
 				fOptions.since = static_cast<time_t>(atoll(argv[++i]));
+			else if (strcmp(argv[i], "--turns") == 0 && i + 1 < argc)
+				fOptions.turnSeconds = atoi(argv[++i]);
 			else if (strcmp(argv[i], "--background") == 0)
 				fOptions.background = true;
 			else if (strcmp(argv[i], "--no-sound") == 0)

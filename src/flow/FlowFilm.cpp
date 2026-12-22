@@ -69,9 +69,11 @@ struct Choice {
 	int			value;
 };
 
-const Choice kLengths[] = {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}, {"5 minutes", 300}, {"10 minutes", 600}, {"As long as the Contexts need", 0}};
+const Choice kLengths[] = {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}, {"5 minutes", 300}, {"10 minutes", 600}, {"Complete tour", 0}};
 // (how long the credits are shown after the flight; 0: as long as it takes to read them)
 const Choice kCreditLengths[] = {{"As long as the text needs", 0}, {"10 seconds", 10}, {"20 seconds", 20}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}};
+// (how often the flight turns, in seconds; a turn is what the key R does in the flight)
+const Choice kTurns[] = {{"Off", 0}, {"Now and then", 15}, {"Often", 8}};
 const Choice kRates[] = {{"24 frames a second", 24}, {"25 frames a second", 25}, {"30 frames a second", 30}};
 // (the size is the size of a window of the movie program: only what fits on the screen is offered)
 const struct {
@@ -180,6 +182,13 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 		if (choice.value == 30)
 			item->SetMarked(true);
 	}
+	BPopUpMenu* turns = new BPopUpMenu("turns");
+	for (const Choice& choice : kTurns) {
+		BMenuItem* item = new BMenuItem(choice.label, NULL);
+		turns->AddItem(item);
+		if (choice.value == 0)
+			item->SetMarked(true);
+	}
 	BPopUpMenu* formats = new BPopUpMenu("format");
 	for (const auto& format : kFormats) {
 		BMenuItem* item = new BMenuItem(format.label, new BMessage(kFormatChanged));
@@ -191,6 +200,8 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 
 	fThemeField = MakeField("theme", NULL, themes);
 	_MarkTheme(theme, cycle);
+	fTurnsField = MakeField("turns", NULL, turns);
+	fTurnsField->SetToolTip("Soft turns of the view, with a change of direction towards another dense part of the graph (in the flight: the key R)");
 	fLengthField = MakeField("length", NULL, lengths);
 	fSizeField = MakeField("size", NULL, sizes);
 	fRateField = MakeField("rate", NULL, rates);
@@ -269,22 +280,32 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 
 	_RestoreSettings();
 
+	// (a movie that an earlier Flow asked for may still be in the making: this dialog takes it over, so that it can be seen and stopped)
+	const team_id running = be_roster->TeamFor(kFilmSignature);
+	if (running >= 0) {
+		fTeam = running;
+		fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
+		fStatus->SetText("A movie is being rendered" B_UTF8_ELLIPSIS);
+	}
+
 	// (groups with a border, in the order of what the user sets: the movie, what it shows, the files; the labels of all rows stand in one column)
 	float labelWidth = 0;
-	for (const char* label : {"Theme:", "Length:", "Size:", "Speed:", "Format:", "Access:", "File:"})
+	for (const char* label : {"Theme:", "Rotation:", "Length:", "Size:", "Speed:", "Format:", "Access:", "File:"})
 		labelWidth = std::max(labelWidth, be_plain_font->StringWidth(label));
 	BView* basic = BLayoutBuilder::Grid<>(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
 		.Add(RowLabel("Theme:", labelWidth), 0, 0)
 		.Add(fThemeField, 1, 0)
-		.Add(RowLabel("Length:", labelWidth), 0, 1)
-		.Add(fLengthField, 1, 1)
-		.Add(RowLabel("Size:", labelWidth), 0, 2)
-		.Add(fSizeField, 1, 2)
-		.Add(RowLabel("Speed:", labelWidth), 0, 3)
-		.Add(fRateField, 1, 3)
-		.Add(RowLabel("Format:", labelWidth), 0, 4)
-		.Add(fFormatField, 1, 4)
+		.Add(RowLabel("Rotation:", labelWidth), 0, 1)
+		.Add(fTurnsField, 1, 1)
+		.Add(RowLabel("Length:", labelWidth), 0, 2)
+		.Add(fLengthField, 1, 2)
+		.Add(RowLabel("Size:", labelWidth), 0, 3)
+		.Add(fSizeField, 1, 3)
+		.Add(RowLabel("Speed:", labelWidth), 0, 4)
+		.Add(fRateField, 1, 4)
+		.Add(RowLabel("Format:", labelWidth), 0, 5)
+		.Add(fFormatField, 1, 5)
 		.View();
 	BView* scope = BLayoutBuilder::Group<>(B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
@@ -315,7 +336,7 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
-		.Add(Group("Basic settings", basic))
+		.Add(Group("Movie", basic))
 		.Add(Group("Scope", scope))
 		.Add(Group("Output", output))
 		.Add(creditsBox)
@@ -326,7 +347,8 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 			.Add(fClose)
 			.Add(fStart)
 		.End();
-	fBar->Hide();
+	if (!Busy())
+		fBar->Hide();
 	_Update();
 }
 
@@ -335,104 +357,6 @@ FilmWindow::~FilmWindow()
 {
 	delete fCheck;
 	delete fPanel;
-}
-
-
-namespace {
-
-const uint32 kFlushTick = 'FMft';
-
-class FlushView : public BView {
-public:
-	FlushView(BRect frame, const char* title, const char* text)
-		:
-		BView(frame, "flush", B_FOLLOW_ALL, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
-		fTitle(title),
-		fText(text),
-		fRunner(NULL)
-	{
-		SetViewColor(B_TRANSPARENT_COLOR);
-	}
-
-	virtual ~FlushView() { delete fRunner; }
-
-	virtual void AttachedToWindow()
-	{
-		BView::AttachedToWindow();
-		fRunner = new BMessageRunner(BMessenger(this), new BMessage(kFlushTick), 40000);
-	}
-
-	virtual void MessageReceived(BMessage* message)
-	{
-		if (message->what == kFlushTick)
-			Invalidate();
-		else
-			BView::MessageReceived(message);
-	}
-
-	virtual void Draw(BRect)
-	{
-		const BRect all = Bounds();
-		SetHighColor(4, 12, 16);
-		FillRect(all);
-		SetHighColor(150, 190, 198);
-		StrokeRect(all);
-		BFont bold(be_bold_font);
-		font_height metrics;
-		bold.GetHeight(&metrics);
-		SetFont(&bold);
-		SetHighColor(240, 246, 248);
-		DrawString(fTitle.String(), BPoint(18, 16 + metrics.ascent));
-		SetFont(be_plain_font);
-		be_plain_font->GetHeight(&metrics);
-		SetHighColor(214, 226, 230);
-		DrawString(fText.String(), BPoint(18, 40 + metrics.ascent));
-		// (the bar: a track, and a blue piece that sweeps along it)
-		const BRect track(18, all.bottom - 26, all.right - 18, all.bottom - 14);
-		SetHighColor(40, 70, 110);
-		FillRoundRect(track, 4, 4);
-		const double seconds = static_cast<double>(system_time()) / 1000000.0;
-		const double phase = std::fmod(seconds * 0.9, 2.0);
-		const double along = phase < 1.0 ? phase : 2.0 - phase;
-		const float piece = track.Width() * 0.3f;
-		const float left = track.left + static_cast<float>(along) * (track.Width() - piece);
-		SetHighColor(70, 150, 255);
-		FillRoundRect(BRect(left, track.top, left + piece, track.bottom), 4, 4);
-	}
-
-private:
-	BString			fTitle;
-	BString			fText;
-	BMessageRunner*	fRunner;
-};
-
-}	// namespace
-
-
-FlushWindow::FlushWindow(const char* title, const char* text)
-	:
-	BWindow(BRect(0, 0, 459, 89), title, B_NO_BORDER_WINDOW_LOOK, B_MODAL_ALL_WINDOW_FEEL,
-		B_NOT_MOVABLE | B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_AVOID_FOCUS | B_NOT_MINIMIZABLE)
-{
-	AddChild(new FlushView(Bounds(), title, text));
-	CenterOnScreen();
-}
-
-
-void
-FilmWindow::EndFilm()
-{
-	const team_id team = fTeam;
-	if (team < 0)
-		return;
-	BMessenger(NULL, team).SendMessage(B_QUIT_REQUESTED);
-	for (int i = 0; i < 150; i++) {
-		team_info info;
-		if (get_team_info(team, &info) != B_OK)
-			return;
-		snooze(100000);
-	}
-	kill_team(team);
 }
 
 
@@ -464,6 +388,8 @@ FilmWindow::_RestoreSettings()
 	const int length = settings.GetInt32("movie_length", 0), rate = settings.GetInt32("movie_rate", 0), width = settings.GetInt32("movie_width", 0);
 	const std::string format = settings.GetString("movie_format", "");
 	mark(fLengthField, sizeof(kLengths) / sizeof(kLengths[0]), [&](int i) { return kLengths[i].value == length; });
+	const int turnSeconds = settings.GetInt32("movie_turns", 0);
+	mark(fTurnsField, sizeof(kTurns) / sizeof(kTurns[0]), [&](int i) { return kTurns[i].value == turnSeconds; });
 	mark(fRateField, sizeof(kRates) / sizeof(kRates[0]), [&](int i) { return kRates[i].value == rate; });
 	mark(fSizeField, sizeof(kSizes) / sizeof(kSizes[0]), [&](int i) { return kSizes[i].width == width; });
 	mark(fFormatField, sizeof(kFormats) / sizeof(kFormats[0]), [&](int i) { return format == kFormats[i].extension; });
@@ -494,9 +420,10 @@ FilmWindow::SaveSettings()
 {
 	BMessage settings = ReadFlowSettings();
 	for (const char* name : {"movie_length", "movie_rate", "movie_width", "movie_format", "movie_time_frame", "movie_music", "movie_file", "movie_window", "movie_credits", "movie_credits_file",
-			"movie_credits_seconds", "movie_credits_rolling"})
+			"movie_credits_seconds", "movie_credits_rolling", "movie_turns"})
 		settings.RemoveName(name);
 	settings.AddInt32("movie_length", kLengths[MarkedIndex(fLengthField)].value);
+	settings.AddInt32("movie_turns", kTurns[MarkedIndex(fTurnsField)].value);
 	settings.AddInt32("movie_rate", kRates[MarkedIndex(fRateField)].value);
 	settings.AddInt32("movie_width", kSizes[MarkedIndex(fSizeField)].width);
 	settings.AddString("movie_format", kFormats[MarkedIndex(fFormatField)].extension);
@@ -557,7 +484,7 @@ void
 FilmWindow::_Update()
 {
 	const bool busy = Busy();
-	for (BMenuField* field : {fThemeField, fLengthField, fSizeField, fRateField, fFormatField})
+	for (BMenuField* field : {fThemeField, fTurnsField, fLengthField, fSizeField, fRateField, fFormatField})
 		field->SetEnabled(!busy);
 	fFrame->SetEnabled(!busy);
 	fMusic->SetEnabled(!busy);
@@ -608,12 +535,14 @@ FilmWindow::_Launch(const std::string& path)
 	std::vector<const char*> arguments = {executable.Path(), "--render", path.c_str(), seconds, dimensions, frames, "--theme", themeText, "--background"};
 	if (cycle)
 		arguments.push_back("--cycle");
+	char turnsText[16];
+	snprintf(turnsText, sizeof(turnsText), "%d", kTurns[MarkedIndex(fTurnsField)].value);
+	arguments.push_back("--turns");
+	arguments.push_back(turnsText);
 	if (fSeed != 0) {
 		arguments.push_back("--seed");
 		arguments.push_back(seedText);
 	}
-	char parentText[16];
-	snprintf(parentText, sizeof(parentText), "%d", static_cast<int>(be_app->Team()));
 	std::string levels;
 	for (int level = 0; level < 3; level++) {
 		if (fLevels[level]->Value() == B_CONTROL_ON)
@@ -629,8 +558,6 @@ FilmWindow::_Launch(const std::string& path)
 		arguments.push_back("--context");
 		arguments.push_back(context.c_str());
 	}
-	arguments.push_back("--parent");		// (the program that makes the movie ends it, and finishes the file, when this one is gone)
-	arguments.push_back(parentText);
 	char sinceText[24];
 	const time_t since = fFrame->Since();
 	if (since > 0) {
@@ -810,7 +737,7 @@ FilmWindow::MessageReceived(BMessage* message)
 				char percent[16];
 				snprintf(percent, sizeof(percent), "%d %%", done);
 				fBar->SetTo(100 * fraction, NULL, percent);
-				// (of a movie of all Contexts, how long it will be is not known until the flight is over)
+				// (0: how long it will be is not known)
 				BString length;
 				length << frames / fps;
 				if (of > 0)

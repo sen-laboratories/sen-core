@@ -187,6 +187,7 @@ struct SceneParams {
 	float	speed = 0.7f;			///< units of depth per second at the speed 1
 	float	trigger = 0.45f;			///< the focus from which a node is reported
 	bool	tour = false;			///< a flight with an end (see Walker): every node once, then nothing new comes
+	float	turnEvery = 0;			///< seconds between the turns that the flight makes by itself (a movie: no one is there to press R); 0 = none
 };
 
 /** The flight. Step() moves it on, Project() says what is to be seen. */
@@ -239,6 +240,7 @@ private:
 	float			fTime;
 	float			fPace = 1, fPhase = 0;		///< the pace of the theme now (it eases over), and the time of the roll that runs at that pace
 	float			fRoll;
+	float			fUntilTurn = 0;		///< seconds to the next turn that the flight makes by itself
 	float			fTurn = 0, fTurnSpeed = 0, fTurnTarget = 0;	///< the turn: angle, its speed, where it comes to rest
 	float			fBendX = 0;		///< the path of the nodes is drawn to this side (in the picture as it is after the turn), and eases back
 	float			fSwayX, fSwayY;

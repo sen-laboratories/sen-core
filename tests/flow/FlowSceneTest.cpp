@@ -160,6 +160,42 @@ main()
 			frames++;
 		}
 		CHECK(flight.Finished() && flight.Shown() == flight.TourSize() && frames > 100 && frames < 100000);
+		// a copy flies as the original does: that is how the length of a movie of a tour is counted ahead
+		Scene original(&snapshot, 9, params);
+		for (int i = 0; i < 20; i++)
+			original.Step(0.05f);
+		Scene ahead = original;
+		int counted = 0, flown = 0;
+		while (!ahead.Finished() && counted < 100000) {
+			ahead.Step(0.05f);
+			counted++;
+		}
+		while (!original.Finished() && flown < 100000) {
+			original.Step(0.05f);
+			flown++;
+		}
+		CHECK(counted == flown && flown < 100000 && ahead.Shown() == original.Shown());
+
+		// a movie turns by itself: the tour still shows everything, and a copy flies the same way
+		SceneParams turning = params;
+		turning.turnEvery = 8;
+		Scene turned(&snapshot, 9, turning);
+		for (int i = 0; i < 40; i++)
+			turned.Step(0.05f);
+		CHECK(turned.TurnTarget() == 0);
+		Scene copied = turned;
+		int steps1 = 0, steps2 = 0;
+		while (!copied.Finished() && steps1 < 100000) {
+			copied.Step(0.05f);
+			steps1++;
+		}
+		while (!turned.Finished() && steps2 < 100000) {
+			turned.Step(0.05f);
+			steps2++;
+		}
+		CHECK(steps1 == steps2 && steps2 < 100000 && turned.Shown() == turned.TourSize());
+		CHECK(turned.TurnTarget() != 0 && turned.TurnTarget() == copied.TurnTarget());
+
 		Scene endless(&snapshot, 5);
 		for (int i = 0; i < 4000; i++)
 			endless.Step(0.05f);

@@ -441,6 +441,8 @@ Scene::Scene(const Snapshot* snapshot, uint32_t seed, const SceneParams& params)
 	fSpeed = params.speed * ThemeAt(0).speed;
 	fSway = ThemeAt(0).sway;
 	fPace = ThemeAt(0).pace;
+	// (the first turn comes soon, so that a short movie has one)
+	fUntilTurn = std::min(6.0f, params.turnEvery);
 	_Fill();
 }
 
@@ -530,6 +532,13 @@ Scene::Step(float seconds, std::vector<FocusEvent>* events)
 	fPace += (theme.pace - fPace) * (1 - std::exp(-0.8f * seconds));
 	fCamera += fSpeed * seconds;
 	fTime += seconds;
+	if (fParams.turnEvery > 0 && !fPaused) {
+		fUntilTurn -= seconds;
+		if (fUntilTurn <= 0) {
+			Turn();
+			fUntilTurn += fParams.turnEvery;
+		}
+	}
 
 	// roll and sway: slow sines of different lengths, so that it does not repeat at once; +-6 degrees at the most
 	// (the time of the roll, the sway and the turn runs at the pace of the theme: in step with its music, a slow theme turns slowly)

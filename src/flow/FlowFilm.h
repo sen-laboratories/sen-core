@@ -48,14 +48,8 @@ inline constexpr const char* kFlowSignature = "application/x-vnd.sen-labs.sen-fl
 
 /**
  * The dialog "Render movie": the theme, the length, the size, the frame rate, the format, the access levels of what it shows, the music, the file and the end credits. A movie is made by a second Flow (`sen_flow --render ...`, which
- * flies as fast as the machine can and writes the frames), started from here; it reports how far it is, and Stop ends it.
+ * flies as fast as the machine can and writes the frames), started from here; it reports how far it is, and Stop ends it. The movie does not depend on Flow: it goes on when Flow is closed.
  */
-/** A small borderless window with a bar that moves back and forth, the same dark glass as the help of Flow: it is shown while Flow waits for a movie to be finished and written to disk, when it quits. */
-class FlushWindow : public BWindow {
-public:
-					FlushWindow(const char* title, const char* text);
-};
-
 class FilmWindow : public BWindow {
 public:
 					/** @p flight is the window of the flight, where the bar of the progress is drawn while the dialog is put away */
@@ -71,8 +65,6 @@ public:
 	void			SaveSettings();
 	/** a movie is being made */
 	bool			Busy() const { return fTeam >= 0; }
-	/** a movie that is being made is ended and its file is finished (the program is asked to quit and waited for, up to 15 s, then it is killed): when Flow itself quits */
-	void			EndFilm();
 
 private:
 	void			_MarkTheme(int theme, bool cycle);
@@ -88,6 +80,7 @@ private:
 	bool			_Launch(const std::string& path);
 
 	BMenuField*		fThemeField;
+	BMenuField*		fTurnsField;
 	BMenuField*		fLengthField;
 	BMenuField*		fSizeField;
 	BMenuField*		fRateField;
