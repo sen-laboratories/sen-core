@@ -21,10 +21,13 @@ namespace enrich {
  * @param relations when it is given, a file that a person asks to be enriched again (not an automatic enrichment) is cleared of the relations that the plugin made before (their provenance is
  *        the signature of the plugin): the plugin makes them again from what it finds now, so that a relation that is not found any more, or is found under another name, is not kept besides the new
  *        one. If the plugin made no relation this time (it found nothing, or could not ask the services), the old ones are put back.
- * The plugins are started one after the other (each when the one before it has ended), so that a plugin that asks the user is not asked for two files at once.
+ * Each plugin is started once, with all of its files, so that it can keep to the limits of a service; a request for a plugin that is at work waits until it has ended, so that a plugin that
+ * asks the user does not ask about two files at once. With `SEN:quiet` nothing is asked or told on the screen, and with `reply_to` the sender is told what became of each file (see
+ * sen::key::kEnrichDone); no relations are removed then, as for an automatic enrichment.
+ * @param handled when it is given, receives the files that a plugin was found for, as `refs`
  * @return B_OK if a plugin is going to be started for at least one file, B_NOT_SUPPORTED if no plugin handles any of the files, B_BAD_VALUE if there is no file
  */
-status_t Handle(const BMessage& request, BString* detail, RelationHandler* relations = NULL);
+status_t Handle(const BMessage& request, BString* detail, RelationHandler* relations = NULL, BMessage* handled = NULL);
 
 }	// namespace enrich
 }	// namespace sen

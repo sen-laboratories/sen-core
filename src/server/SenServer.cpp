@@ -994,7 +994,7 @@ void SenServer::MessageReceived(BMessage* message)
 		case sen::cmd::kEnrichRefs:
 		{
 			BString detail;
-			result = sen::enrich::Handle(*message, &detail, relationHandler);
+			result = sen::enrich::Handle(*message, &detail, relationHandler, reply);
 			reply->AddString(sen::key::kDetail, detail);
 			break;
 		}

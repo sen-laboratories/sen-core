@@ -50,6 +50,9 @@ int32 CountTargets(const BMessage& relations);
  */
 status_t AddSet(BMessage* relations, const char* targetId, const BMessage& properties, BString* relationId);
 
+/** Notes on a set that it is written now (pav:lastRefreshedOn); not part of what makes two relations the same. */
+void Touch(BMessage* set);
+
 /**
  * @brief Gives the set that is the same as @p properties its provenance, if it has none (a relation that was made before relations had one).
  *

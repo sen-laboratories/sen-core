@@ -9,6 +9,7 @@
 #include <Window.h>
 
 #include <string>
+#include <vector>
 
 #include "../ui/ContextList.h"
 
@@ -72,6 +73,14 @@ private:
 	void			_Overlay(float fraction, const char* text);
 	void			_RestoreSettings();
 	void			_Start();
+	/** the movie itself, once the check of the metadata says to go on */
+	void			_Render();
+	/** asks the server whether files of the chosen contexts miss metadata (it shows SENricherr if so); false if there is nobody to ask */
+	bool			_CheckMetadata();
+	void			_Checked(bool proceed);
+	/** the chosen contexts, empty for everything; the chosen access levels, as sen::access::Levels */
+	std::vector<std::string>	_Contexts() const;
+	uint32			_Levels() const;
 	void			_Stop();
 	void			_Update();
 	void			_Finished(const char* text, bool ok, bool show = true);
@@ -109,6 +118,9 @@ private:
 	team_id			fTeam;
 	bigtime_t		fStopped;		///< when Stop was asked, 0 = not
 	bool			fFinishedByReport;
+	bool			fChecking = false;	///< the metadata is being looked at, or its window waits for the user
+	bool			fTaken = false;		///< the server has taken the check: its answer comes later
+	std::string		fPending;			///< the file of the movie that waits for it
 };
 
 }	// namespace flow

@@ -26,6 +26,7 @@
 
 #include <sen/Sen.h>
 #include <sen/SenOntoPeople.h>
+#include <sen/SenProvenance.h>
 
 #include "../../src/migrations/Migrations.h"
 
@@ -338,6 +339,52 @@ TestPeopleAttributes()
 		"and by nothing else");
 }
 
+/** step 4: the old provenance property moves to the names of now, in relations and on a file that a program had signed; who a file is credited to stays */
+static void
+TestProvenance()
+{
+	const sen::migration::Step* step = NULL;
+	for (const sen::migration::Step& each : sen::migration::Steps()) {
+		if (strcmp(each.name, "provenance") == 0)
+			step = &each;
+	}
+	CHECK(step != NULL, "there is a step for the provenance");
+	if (step == NULL)
+		return;
+
+	BString path = MakeObject("provenance", "0MIGRATION004", NULL, {});
+	BNode node(path.String());
+	BMessage relations, byProgram, fromWeb;
+	byProgram.AddString("prov:wasAttributedTo", "application/x-vnd.test.plugin");
+	fromWeb.AddString("prov:wasAttributedTo", "https://www.wikidata.org/wiki/Property:P131");
+	relations.AddMessage("0MIGRATION005", &byProgram);
+	relations.AddMessage("0MIGRATION005", &fromWeb);
+	Write(node, kOldAttr, relations);
+	BString program("application/x-vnd.test.plugin");
+	node.WriteAttrString("prov:wasAttributedTo", &program);
+	BString personPath = MakeObject("credited", "0MIGRATION006", NULL, {});
+	BNode person(personPath.String());
+	BString author("Ada Lovelace");
+	person.WriteAttrString("prov:wasAttributedTo", &author);
+
+	sen::migration::Counts counts = step->run(true);
+	BMessage stored, set;
+	CHECK(counts.failed == 0 && counts.changed >= 1 && Has(path, "prov:wasAttributedTo"), "a dry run counts and changes nothing");
+
+	counts = step->run(false);
+	CHECK(counts.failed == 0 && counts.changed >= 1, "the run changes it");
+	Read(path, kOldAttr, &stored);
+	CHECK(stored.FindMessage("0MIGRATION005", 0, &set) == B_OK && !set.HasString("prov:wasAttributedTo")
+		&& program == set.GetString("pav:importedBy", ""), "a relation that a program made says so as pav:importedBy");
+	CHECK(stored.FindMessage("0MIGRATION005", 1, &set) == B_OK && !set.HasString("pav:importedBy")
+		&& strstr(set.GetString("pav:importedFrom", ""), "wikidata") != NULL, "a web source is pav:importedFrom");
+	BString value;
+	CHECK(!Has(path, "prov:wasAttributedTo") && node.ReadAttrString("pav:importedBy", &value) == B_OK && value == program, "the signature on the file moved");
+	CHECK(person.ReadAttrString("prov:wasAttributedTo", &value) == B_OK && value == author && !Has(personPath, "pav:importedBy"), "who a file is credited to stays");
+	CHECK(step->run(false).changed == 0, "a second run has nothing to do");
+}
+
+
 int
 main()
 {
@@ -436,6 +483,7 @@ main()
 		make << dir << "'";
 		system(make.String());
 		TestPeopleAttributes();
+		TestProvenance();
 		BString remove("rm -rf '");
 		remove << dir << "'";
 		system(remove.String());

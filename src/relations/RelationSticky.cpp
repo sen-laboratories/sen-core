@@ -17,6 +17,8 @@
  * what is made from then on belongs to it.
  */
 
+#include <algorithm>
+
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -49,7 +51,7 @@ InTrash(const entry_ref& ref)
 
 }   // namespace
 
-status_t RelationHandler::StickyClassifications(std::vector<entry_ref>* result)
+status_t RelationHandler::StickyClassifications(std::vector<entry_ref>* result, const std::vector<std::string>* contexts, bool locked)
 {
     std::vector<entry_ref> candidates;
     BString predicate("BEOS:TYPE==\"");
@@ -59,11 +61,15 @@ status_t RelationHandler::StickyClassifications(std::vector<entry_ref>* result)
         return status;
 
     // the current context, which counts as sticky if the setting says so
-    BString current;
+    std::vector<std::string> current;
     if (fConfig != NULL) {
         BMessage settings;
-        if (fConfig->GetConfig(&settings) == B_OK && settings.GetBool(sen::key::kAssociateContext, true))
-            current = settings.GetString(sen::key::kCurrentContext, sen::config::kContextDefault);
+        if (fConfig->GetConfig(&settings) == B_OK && settings.GetBool(sen::key::kAssociateContext, true)) {
+            if (contexts != NULL && !contexts->empty())
+                current = *contexts;
+            else
+                current.push_back(settings.GetString(sen::key::kCurrentContext, sen::config::kContextDefault));
+        }
     }
 
     for (const entry_ref& candidate : candidates) {
@@ -77,9 +83,9 @@ status_t RelationHandler::StickyClassifications(std::vector<entry_ref>* result)
         if (isContext && strcmp(candidate.name, sen::config::kContextDefault) == 0)
             continue;
         bool sticky = false;
-        if (node.ReadAttr(sen::attr::kSticky, B_BOOL_TYPE, 0, &sticky, sizeof(sticky)) == sizeof(sticky) && sticky)
+        if (locked && node.ReadAttr(sen::attr::kSticky, B_BOOL_TYPE, 0, &sticky, sizeof(sticky)) == sizeof(sticky) && sticky)
             result->push_back(candidate);
-        else if (isContext && !current.IsEmpty() && current == candidate.name)
+        else if (isContext && std::find(current.begin(), current.end(), candidate.name) != current.end())
             result->push_back(candidate);
     }
     return B_OK;
@@ -149,8 +155,14 @@ status_t RelationHandler::AssociatedWith(const entry_ref& classification, std::v
 
 status_t RelationHandler::ApplySticky(const BMessage* message, BMessage* reply)
 {
+    std::vector<std::string> contexts;
+    const char* context;
+    for (int32 index = 0; message->FindString(sen::key::kContext, index, &context) == B_OK; index++)
+        contexts.push_back(context);
+    const bool contextsOnly = message->GetBool(sen::key::kContextsOnly, false);
+
     std::vector<entry_ref> sticky;
-    status_t status = StickyClassifications(&sticky);
+    status_t status = StickyClassifications(&sticky, &contexts, !contextsOnly);
     if (status != B_OK)
         return status;
 
@@ -167,6 +179,16 @@ status_t RelationHandler::ApplySticky(const BMessage* message, BMessage* reply)
             for (const entry_ref& entity : sticky) {
                 if (file == entity)
                     continue;
+                // (a file that was there before may have the association already, with other properties)
+                if (contextsOnly) {
+                    bool made = false;
+                    status = Associate(file, entity, &made);
+                    if (status != B_OK)
+                        break;
+                    if (made)
+                        applied++;
+                    continue;
+                }
                 BString relationId;
                 bool created = false;
                 BMessage properties;

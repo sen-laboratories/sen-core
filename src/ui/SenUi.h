@@ -6,6 +6,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <Node.h>
@@ -52,6 +53,9 @@ private:
 	void			_Show(BMessenger* window, BWindow* (SenUi::*make)(), uint32 activate);
 	BWindow*		_MakeInfo();
 	BWindow*		_MakeCheck();
+	BWindow*		_MakeMetadata();
+	/** SENricherr (the window for missing metadata) for a program that asked (kUiShowMetadata with a messenger): one of its own, shown only if there is something to say */
+	void			_CheckMetadataFor(BMessage* request);
 	BWindow*		_MakeExport();
 	BWindow*		_MakeImport();
 	void			_ShowSettings();
@@ -83,6 +87,8 @@ private:
 	RelationHandler*	fRelations;
 	BMessenger			fInfo;
 	BMessenger			fCheck;
+	BMessenger			fMetadata;
+	std::vector<BMessenger>	fMetadataChecks;	///< those of programs that asked
 	BMessenger			fExport;
 	BMessenger			fImport;
 	BMessenger			fAbout;

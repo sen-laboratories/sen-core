@@ -35,8 +35,11 @@
 #include <StringView.h>
 #include <TextControl.h>
 
+#include <sen/Sensei.h>
+#include <sen/Sen.h>
 #include <sen/SenAccess.h>
 #include <sen/SenContexts.h>
+#include <sen/SenMessages.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -365,6 +368,8 @@ FilmWindow::QuitRequested()
 {
 	// (the dialog is only put away: the movie that is being made goes on, and the dialog shows how far it is when it comes back)
 	SaveSettings();
+	fChecking = false;	// (a dialog that is put away waits for nothing)
+	_Update();
 	if (!IsHidden())
 		Hide();
 	return false;
@@ -483,7 +488,7 @@ FilmWindow::_FixExtension()
 void
 FilmWindow::_Update()
 {
-	const bool busy = Busy();
+	const bool busy = Busy() || fChecking;
 	for (BMenuField* field : {fThemeField, fTurnsField, fLengthField, fSizeField, fRateField, fFormatField})
 		field->SetEnabled(!busy);
 	fFrame->SetEnabled(!busy);
@@ -495,9 +500,9 @@ FilmWindow::_Update()
 	fCreditsLength->SetEnabled(credits);
 	fCreditsRolling->SetEnabled(credits);
 	// (the dialog that was brought back while a movie is made only closes: the movie is stopped with Stop)
-	fClose->SetLabel(busy ? "Close" : "Cancel");
-	fStart->SetLabel(busy ? "Stop" : "Render movie");
-	fStart->SetMessage(new BMessage(busy ? kStop : kStart));
+	fClose->SetLabel(Busy() ? "Close" : "Cancel");
+	fStart->SetLabel(Busy() ? "Stop" : "Render movie");
+	fStart->SetMessage(new BMessage(Busy() ? kStop : kStart));
 	for (BCheckBox* level : fLevels)
 		level->SetEnabled(!busy);
 	const bool selected = fSelectedOption->Value() == B_CONTROL_ON;
@@ -505,7 +510,7 @@ FilmWindow::_Update()
 	fSelectedOption->SetEnabled(!busy);
 	fContextList->SetListEnabled(selected && !busy);
 	const bool anything = fLevels[0]->Value() == B_CONTROL_ON || fLevels[1]->Value() == B_CONTROL_ON || fLevels[2]->Value() == B_CONTROL_ON;
-	fStart->SetEnabled(busy ? fStopped == 0 : anything && (!selected || !fContextList->Chosen().empty()));
+	fStart->SetEnabled(Busy() ? fStopped == 0 : !fChecking && anything && (!selected || !fContextList->Chosen().empty()));
 }
 
 
@@ -545,15 +550,12 @@ FilmWindow::_Launch(const std::string& path)
 	}
 	std::string levels;
 	for (int level = 0; level < 3; level++) {
-		if (fLevels[level]->Value() == B_CONTROL_ON)
+		if (_Levels() & access::Bit(static_cast<access::Level>(level)))
 			levels += (levels.empty() ? "" : ",") + std::string(access::Key(static_cast<access::Level>(level)));
 	}
 	arguments.push_back("--access");
 	arguments.push_back(levels.c_str());
-	// the chosen contexts; the default context is everything, so with it none is named
-	std::vector<std::string> contexts = fSelectedOption->Value() == B_CONTROL_ON ? fContextList->Chosen() : std::vector<std::string>(1, fCurrentContext);
-	if (std::find(contexts.begin(), contexts.end(), sen::config::kContextDefault) != contexts.end())
-		contexts.clear();
+	const std::vector<std::string> contexts = _Contexts();
 	for (const std::string& context : contexts) {
 		arguments.push_back("--context");
 		arguments.push_back(context.c_str());
@@ -602,10 +604,68 @@ FilmWindow::_Overlay(float fraction, const char* text)
 }
 
 
+std::vector<std::string>
+FilmWindow::_Contexts() const
+{
+	// (the default context is everything, so with it none is named)
+	std::vector<std::string> contexts = fSelectedOption->Value() == B_CONTROL_ON ? fContextList->Chosen() : std::vector<std::string>(1, fCurrentContext);
+	if (std::find(contexts.begin(), contexts.end(), sen::config::kContextDefault) != contexts.end())
+		contexts.clear();
+	return contexts;
+}
+
+
+uint32
+FilmWindow::_Levels() const
+{
+	uint32 levels = 0;
+	for (int level = 0; level < 3; level++) {
+		if (fLevels[level]->Value() == B_CONTROL_ON)
+			levels |= access::Bit(static_cast<access::Level>(level));
+	}
+	return levels;
+}
+
+
+bool
+FilmWindow::_CheckMetadata()
+{
+	BMessenger server(sen::kServerSignature);
+	if (!server.IsValid())
+		return false;
+	BMessage check(sen::cmd::kUiShowMetadata);
+	for (const std::string& context : _Contexts())
+		check.AddString(sen::key::kContext, context.c_str());
+	check.AddInt32(sen::key::kAccessLevels, _Levels());
+	check.AddMessenger(sensei::key::kReplyTo, BMessenger(this));
+	if (server.SendMessage(&check, BMessenger(this)) != B_OK)
+		return false;
+	fChecking = true;
+	fTaken = false;
+	fStatus->SetText("Looking for files without metadata" B_UTF8_ELLIPSIS);
+	_Update();
+	return true;
+}
+
+
+void
+FilmWindow::_Checked(bool proceed)
+{
+	if (!fChecking)
+		return;
+	fChecking = false;
+	fStatus->SetText("");
+	_Update();
+	// (a dialog that was put away meanwhile makes no movie by itself)
+	if (proceed && !IsHidden())
+		_Render();
+}
+
+
 void
 FilmWindow::_Start()
 {
-	if (Busy())
+	if (Busy() || fChecking)
 		return;
 	const std::string path = _Path();
 	if (path.empty() || path[0] != '/') {
@@ -619,6 +679,16 @@ FilmWindow::_Start()
 		if (alert->Go() != 1)
 			return;
 	}
+	fPending = path;
+	if (!_CheckMetadata())
+		_Render();
+}
+
+
+void
+FilmWindow::_Render()
+{
+	const std::string path = fPending;
 	if (!_Launch(path)) {
 		fStatus->SetText("The movie could not be started.");
 		return;
@@ -677,7 +747,19 @@ FilmWindow::_Finished(const char* text, bool ok, bool show)
 void
 FilmWindow::MessageReceived(BMessage* message)
 {
+	// the server's answer to the check of the metadata: it has taken it, else it cannot (and the movie is made without it)
+	if (message->IsReply() && fChecking && !fTaken) {
+		if (message->what == sen::cmd::kReplyStatus && message->GetInt32(sen::key::kStatus, 0) == 200)
+			fTaken = true;
+		else
+			_Checked(true);
+		return;
+	}
+
 	switch (message->what) {
+		case sen::cmd::kUiMetadataChecked:
+			_Checked(message->GetBool(sen::key::kProceed, false));
+			break;
 		case kStart:
 			_Start();
 			break;

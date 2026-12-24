@@ -5,6 +5,7 @@
 #include "RelationSets.h"
 
 #include <string.h>
+#include <time.h>
 
 #include <vector>
 
@@ -32,7 +33,9 @@ Identity(const BMessage& set)
 {
     BMessage copy(WithoutId(set));
     copy.RemoveName(onto::core::attr::kRelProvenance);
+    copy.RemoveName(onto::core::attr::kRelOrigin);
     copy.RemoveName(onto::core::attr::kRelConfidence);
+    copy.RemoveName(onto::core::attr::kRelRefreshed);
     return copy;
 }
 
@@ -150,6 +153,14 @@ TakePending(BMessage* relations, BMessage* pending)
     relations->RemoveName(key::kResolvedAt);
 }
 
+void
+Touch(BMessage* set)
+{
+    const time_t now = time(NULL);
+    set->RemoveName(onto::core::attr::kRelRefreshed);
+    set->AddData(onto::core::attr::kRelRefreshed, B_TIME_TYPE, &now, sizeof(now));
+}
+
 bool
 FillProvenance(BMessage* relations, const char* targetId, const BMessage& properties)
 {
@@ -165,6 +176,7 @@ FillProvenance(BMessage* relations, const char* targetId, const BMessage& proper
             continue;
         if (Identity(existing).HasSameData(wanted)) {
             existing.AddString(onto::core::attr::kRelProvenance, creator);
+            Touch(&existing);
             return relations->ReplaceMessage(targetId, i, &existing) == B_OK;
         }
     }
@@ -192,6 +204,7 @@ MergeConfidence(BMessage* relations, const char* targetId, const BMessage& prope
         if (merged == stored)
             return false;
         existing.ReplaceFloat(onto::core::attr::kRelConfidence, merged);
+        Touch(&existing);
         return relations->ReplaceMessage(targetId, i, &existing) == B_OK;
     }
     return false;
@@ -216,6 +229,9 @@ AddSet(BMessage* relations, const char* targetId, const BMessage& properties, BS
     }
 
     BMessage added(wanted);
+    // (a set that brings its time, from an import, keeps it)
+    if (!added.HasData(onto::core::attr::kRelRefreshed, B_TIME_TYPE))
+        Touch(&added);
     if (count >= 1) {
         // several relations of one type between the same two files: each needs an identity now
         for (int32 i = 0; i < count; i++) {

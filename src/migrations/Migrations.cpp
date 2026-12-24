@@ -23,6 +23,7 @@
 #include <sen/SenList.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoPeople.h>
+#include <sen/SenProvenance.h>
 
 #include "../relations/QueryUtil.h"
 
@@ -426,6 +427,87 @@ OntologyDescriptions(bool dryRun)
 }
 
 
+/**
+ * 4: the provenance of relations is pav:importedBy (the program), or pav:importedFrom (a web source), not prov:wasAttributedTo any more (which stays what it says: who
+ * something is credited to). On a file itself only the signature of a program moves; who a thing is attributed to stays.
+ */
+Counts
+ProvenanceNames(bool dryRun)
+{
+	Counts counts;
+	std::vector<entry_ref> objects;
+	status_t result = sen::QueryAllVolumes((BString(sen::attr::kId) << "==*").String(), &objects);
+	if (result != B_OK) {
+		spdlog::error("migration: the SEN objects could not be looked up: {}", strerror(result));
+		counts.failed++;
+		return counts;
+	}
+
+	for (const entry_ref& object : objects) {
+		BNode node(&object);
+		if (node.InitCheck() != B_OK)
+			continue;
+		bool changed = false, failed = false;
+
+		// (the names first: the attributes are written while they are gone through)
+		std::vector<BString> attributes;
+		char name[B_ATTR_NAME_LENGTH];
+		node.RewindAttrs();
+		while (node.GetNextAttrName(name) == B_OK) {
+			if (strncmp(name, sen::attr::kRelationPrefix, strlen(sen::attr::kRelationPrefix)) == 0)
+				attributes.push_back(name);
+		}
+		for (const BString& attribute : attributes) {
+			BMessage sets;
+			if (!ReadMessage(node, attribute.String(), &sets))
+				continue;
+			bool converted = false;
+			char* field;
+			type_code code;
+			int32 count;
+			for (int32 index = 0; sets.GetInfo(B_MESSAGE_TYPE, index, &field, &code, &count) == B_OK; index++) {
+				for (int32 each = 0; each < count; each++) {
+					BMessage set;
+					if (sets.FindMessage(field, each, &set) == B_OK && sen::provenance::ConvertRelation(&set)) {
+						sets.ReplaceMessage(field, each, &set);
+						converted = true;
+					}
+				}
+			}
+			if (!converted)
+				continue;
+			changed = true;
+			if (!dryRun && !WriteMessage(node, attribute.String(), sets)) {
+				spdlog::error("migration: could not write {} of {}", attribute.String(), object.name);
+				failed = true;
+			}
+		}
+
+		BString attributedTo;
+		if (node.ReadAttrString(sen::provenance::kAttributedTo, &attributedTo) == B_OK && attributedTo.StartsWith("application/")) {
+			changed = true;
+			if (!dryRun) {
+				BString importedBy;
+				if ((node.ReadAttrString(sen::provenance::kImportedBy, &importedBy) == B_OK
+						|| node.WriteAttrString(sen::provenance::kImportedBy, &attributedTo) == B_OK)
+						&& node.RemoveAttr(sen::provenance::kAttributedTo) == B_OK) {
+					// (moved)
+				} else {
+					spdlog::error("migration: could not move the provenance of {}", object.name);
+					failed = true;
+				}
+			}
+		}
+
+		if (failed)
+			counts.failed++;
+		else if (changed)
+			counts.changed++;
+	}
+	return counts;
+}
+
+
 const std::vector<Step>&
 Steps()
 {
@@ -433,6 +515,7 @@ Steps()
 		{1, "personal-relation", "the relation type person.knows is person (PersonalRelation) now", PersonalRelation},
 		{2, "ontology-provenance", "the relations of the ontologies that have no provenance are signed by the server", OntologyProvenance},
 		{3, "ontology-descriptions", "the relations of the ontologies show the description of their type", OntologyDescriptions},
+		{4, "provenance", "relations and files keep their provenance in pav:importedBy and pav:importedFrom", ProvenanceNames},
 	};
 	return steps;
 }

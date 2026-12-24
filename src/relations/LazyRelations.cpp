@@ -52,13 +52,14 @@ HasEntity(const BMessage& relations, const char* key)
     return false;
 }
 
-/** whether there is a relation to the target that the same creator made */
+/** whether there is a relation to the target that the same creator made, from the same source */
 bool
-HasSetOf(const BMessage& relations, const char* targetId, const char* provenance)
+HasSetOf(const BMessage& relations, const char* targetId, const char* provenance, const char* origin)
 {
     BMessage set;
     for (int32 index = 0; sen::relation::GetSet(relations, targetId, index, &set) == B_OK; index++) {
-        if (strcmp(set.GetString(sen::onto::core::attr::kRelProvenance, ""), provenance) == 0)
+        if (strcmp(set.GetString(sen::onto::core::attr::kRelProvenance, ""), provenance) == 0
+                && strcmp(set.GetString(sen::onto::core::attr::kRelOrigin, ""), origin) == 0)
             return true;
     }
     return false;
@@ -94,7 +95,7 @@ DropWhatTheTargetSays(const entry_ref& target, BMessage* properties)
     type_code type;
     attr_info info;
     for (int32 index = 0; properties->GetInfo(B_STRING_TYPE, index, &name, &type) == B_OK; index++) {
-        if (strncmp(name, "SEN:REL:", 8) != 0 && strncmp(name, "prov:", 5) != 0 && node.GetAttrInfo(name, &info) == B_OK)
+        if (strncmp(name, "SEN:REL:", 8) != 0 && strncmp(name, "prov:", 5) != 0 && strncmp(name, "pav:", 4) != 0 && node.GetAttrInfo(name, &info) == B_OK)
             said.push_back(name);
     }
     for (const BString& each : said)
@@ -139,7 +140,8 @@ status_t RelationHandler::StoreItems(const entry_ref& sourceRef, const char* rel
                 DropWhatTheTargetSays(targetRef, &properties);
             char targetId[sen::id::kLength];
             if (keepExisting && GetOrCreateId(&targetRef, targetId, false) == B_OK
-                    && HasSetOf(before, targetId, properties.GetString(sen::onto::core::attr::kRelProvenance, "")))
+                    && HasSetOf(before, targetId, properties.GetString(sen::onto::core::attr::kRelProvenance, ""),
+                        properties.GetString(sen::onto::core::attr::kRelOrigin, "")))
                 continue;
             if (AddRelationTx(sourceRef, targetRef, relationType, properties, relationConfig, &tx, &relationId, &created) == B_OK) {
                 (*stored)++;

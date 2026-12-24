@@ -10,6 +10,7 @@
 #include "ExchangeWindows.h"
 #include "GraphWindow.h"
 #include "InfoWindow.h"
+#include "MetadataWindow.h"
 #include "TypeAppsWindow.h"
 #include "QueryFiles.h"
 #include "../stats/SenStats.h"
@@ -20,6 +21,7 @@
 #include "../relations/RelationHandler.h"
 #include "../server/ProblemReport.h"
 
+#include <algorithm>
 #include <sen/Sen.h>
 #include <sen/Sensei.h>
 
@@ -77,6 +79,12 @@ SenUi::Handle(BMessage* message)
 			return true;
 		case sen::cmd::kUiShowInfo:
 			_Show(&fInfo, &SenUi::_MakeInfo, 'IWac');
+			return true;
+		case sen::cmd::kUiShowMetadata:
+			if (message->HasMessenger(sensei::key::kReplyTo))
+				_CheckMetadataFor(message);
+			else
+				_Show(&fMetadata, &SenUi::_MakeMetadata, 'MWac');
 			return true;
 		case sen::cmd::kUiShowCheck:
 			_Show(&fCheck, &SenUi::_MakeCheck, 'CWac');
@@ -160,7 +168,11 @@ SenUi::Handle(BMessage* message)
 void
 SenUi::CloseWindows()
 {
-	BMessenger* windows[] = {&fInfo, &fCheck, &fExport, &fImport, &fAbout, &fGraph, &fTypeApps};
+	BMessenger* windows[] = {&fInfo, &fCheck, &fMetadata, &fExport, &fImport, &fAbout, &fGraph, &fTypeApps};
+	for (BMessenger& window : fMetadataChecks) {
+		if (window.IsValid())
+			window.SendMessage(B_QUIT_REQUESTED);
+	}
 	for (BMessenger* window : windows) {
 		if (window->IsValid())
 			window->SendMessage(B_QUIT_REQUESTED);
@@ -210,6 +222,26 @@ SenUi::_Show(BMessenger* window, BWindow* (SenUi::*make)(), uint32 activate)
 
 BWindow* SenUi::_MakeInfo() { return new InfoWindow(); }
 BWindow* SenUi::_MakeCheck() { return new CheckWindow(); }
+BWindow* SenUi::_MakeMetadata() { return new MetadataWindow(fConfig, fRelations, BMessage(sen::cmd::kUiShowMetadata)); }
+
+
+void
+SenUi::_CheckMetadataFor(BMessage* request)
+{
+	BMessage taken(sen::cmd::kReplyStatus);
+	taken.AddInt32(sen::key::kStatus, 200);
+	request->SendReply(&taken);
+
+	MetadataWindow* window = new MetadataWindow(fConfig, fRelations, *request);
+	window->RemoveShortcut('Q', B_COMMAND_KEY);
+	window->AddShortcut('Q', B_COMMAND_KEY, new BMessage(B_QUIT_REQUESTED));
+	fMetadataChecks.erase(std::remove_if(fMetadataChecks.begin(), fMetadataChecks.end(), [](const BMessenger& each) { return !each.IsValid(); }),
+		fMetadataChecks.end());
+	fMetadataChecks.push_back(BMessenger(window));
+	// (its thread runs, and it is not seen until it has something to say)
+	window->Hide();
+	window->Show();
+}
 BWindow* SenUi::_MakeExport() { return new ExportWindow(fConfig, fRelations); }
 BWindow* SenUi::_MakeImport() { return new ImportWindow(fConfig, fRelations); }
 /** The settings are shown by the application sen_settings, not by the server: a fault in a form cannot take the server down. It is a single launch application: a second request brings its window to the front. */

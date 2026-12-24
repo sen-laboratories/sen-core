@@ -44,6 +44,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,7 @@ namespace deskbar {
 
 const char* const kItemName = "sen_server";
 
-/** the most entities of a classification that are listed in its menu; the rest is in the folder that choosing the menu opens */
+/** the most entities of a classification that are listed in its menu, of the current context and of the others each; for the rest there is "More..." with their folder */
 static const int32 kMaxEntities = 30;
 static const int32 kMaxFolderEntries = 60;
 
@@ -189,6 +190,7 @@ DeskbarView::IsServerCommand(uint32 command)
 {
 	switch (command) {
 		case sen::cmd::kUiShowInfo:
+		case sen::cmd::kUiShowMetadata:
 		case sen::cmd::kUiShowCheck:
 		case sen::cmd::kUiShowExport:
 		case sen::cmd::kUiShowImport:
@@ -869,7 +871,27 @@ DeskbarView::_AddJournalMenu(BMenu* menu)
 }
 
 
-/** A menu for every type of classification (labels, topics, projects...): choosing the menu opens their folder, its items are the entities. */
+/** the context that a classification is kept in (its folder is below that of the context); empty: it is in none */
+static std::string
+ContextOf(const entry_ref& entity)
+{
+	BPath contexts = SettingsPath();
+	BPath path(&entity);
+	if (contexts.InitCheck() != B_OK || contexts.Append(sen::config::kContextsDir) != B_OK || path.InitCheck() != B_OK)
+		return std::string();
+	const std::string prefix = std::string(contexts.Path()) + "/";
+	const std::string full(path.Path());
+	if (full.compare(0, prefix.size(), prefix) != 0)
+		return std::string();
+	const size_t end = full.find('/', prefix.size());
+	return end == std::string::npos ? std::string() : full.substr(prefix.size(), end - prefix.size());
+}
+
+
+/**
+ * A menu for every type of classification (labels, topics, projects...): choosing the menu opens their folder, its items are the entities, those of the current context first,
+ * then those of all others.
+ */
 void
 DeskbarView::_AddClassificationMenus(BMenu* menu)
 {
@@ -885,6 +907,10 @@ DeskbarView::_AddClassificationMenus(BMenu* menu)
 			types.push_back(type);
 	}
 	std::sort(types.begin(), types.end());
+
+	std::vector<std::string> contexts;
+	std::string currentContext;
+	sen::contexts::List(&contexts, &currentContext);
 
 	for (const std::string& classification : types) {
 		char shortName[B_MIME_TYPE_LENGTH];
@@ -923,20 +949,65 @@ DeskbarView::_AddClassificationMenus(BMenu* menu)
 		}
 		std::sort(entities.begin(), entities.end(), [](const entry_ref& a, const entry_ref& b) { return strcasecmp(a.name, b.name) < 0; });
 
-		int32 listed = 0;
+		// those of the current context, and those of all others, with the context that each is in
+		std::vector<std::pair<entry_ref, std::string> > here, elsewhere;
+		std::map<std::string, int> uses;	// (a name that two contexts have)
 		for (const entry_ref& entity : entities) {
-			if (listed++ >= kMaxEntities)
-				break;
+			const std::string context = ContextOf(entity);
+			(context == currentContext ? here : elsewhere).push_back(std::make_pair(entity, context));
+			uses[entity.name]++;
+		}
+
+		auto add = [&](const entry_ref& entity, const char* label) {
 			// choosing one shows the files that it classifies; with the Shift key it sticks (what is made new is put into it: shown in bold)
 			BMessage* classified = new BMessage(sen::cmd::kUiOpenClassified);
 			classified->AddRef("refs", &entity);
-			IconItem* item = new IconItem(entity.name, classified, IconOfFile(entity, classification.c_str()));
+			IconItem* item = new IconItem(label, classified, IconOfFile(entity, classification.c_str()));
 			bool sticky = false;
 			BNode node(&entity);
 			if (node.ReadAttr(sen::attr::kSticky, B_BOOL_TYPE, 0, &sticky, sizeof(sticky)) == sizeof(sticky))
 				item->SetBold(sticky);
 			submenu->AddItem(item);
-		}
+		};
+
+		// one of the two parts of the menu: what is not listed is in its folder, "More..." opens it (with several folders, one for each, with the name of the context)
+		auto addPart = [&](const std::vector<std::pair<entry_ref, std::string> >& part, bool nameContexts) {
+			std::vector<std::pair<entry_ref, std::string> > folders;	// of those that are not listed
+			for (size_t i = 0; i < part.size(); i++) {
+				const entry_ref& entity = part[i].first;
+				const std::string& context = part[i].second;
+				if (i < (size_t) kMaxEntities) {
+					// (where two have the name, the one of another context says which it is)
+					BString label(entity.name);
+					if (nameContexts && uses[entity.name] > 1 && !context.empty())
+						label << " (" << context.c_str() << ")";
+					add(entity, label.String());
+					continue;
+				}
+				BEntry entry(&entity), parent;
+				entry_ref folder;
+				if (entry.GetParent(&parent) != B_OK || parent.GetRef(&folder) != B_OK)
+					continue;
+				if (std::none_of(folders.begin(), folders.end(), [&](const std::pair<entry_ref, std::string>& each) { return each.first == folder; }))
+					folders.push_back(std::make_pair(folder, context.empty() ? std::string(folder.name) : context));
+			}
+			if (!folders.empty())
+				submenu->AddSeparatorItem();
+			for (const std::pair<entry_ref, std::string>& each : folders) {
+				BMessage* open = new BMessage(B_REFS_RECEIVED);
+				open->AddRef("refs", &each.first);
+				BString label("More");
+				if (folders.size() > 1)
+					label << " in " << each.second.c_str();
+				label << B_UTF8_ELLIPSIS;
+				submenu->AddItem(new BMenuItem(label.String(), open));
+			}
+		};
+
+		addPart(here, false);
+		if (!here.empty() && !elsewhere.empty())
+			submenu->AddSeparatorItem();
+		addPart(elsewhere, true);
 		submenu->SetTargetForItems(this);
 		// (with the icon of the type, as the Context menu has: the type of the entities that are in it)
 		menu->AddItem(new IconItem(submenu, showAll, IconOfType(classification.c_str())));
@@ -989,6 +1060,7 @@ DeskbarView::_BuildMenu()
 	menu->AddSeparatorItem();
 
 	menu->AddItem(new BMenuItem((BString("Info") << ellipsis).String(), new BMessage(sen::cmd::kUiShowInfo)));
+	menu->AddItem(new BMenuItem((BString("SENricherr") << ellipsis).String(), new BMessage(sen::cmd::kUiShowMetadata)));
 	menu->AddItem(new BMenuItem((BString("Check & Repair") << ellipsis).String(), new BMessage(sen::cmd::kUiShowCheck)));
 	menu->AddItem(new BMenuItem((BString("Send server log") << ellipsis).String(), new BMessage(sen::cmd::kUiSendLog)));
 	menu->AddSeparatorItem();

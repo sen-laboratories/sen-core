@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="SENricherr Plugin Icon">
+  <defs>
+    
+    <linearGradient id="srHull" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#e37c4f" />
+      <stop offset="55%" stop-color="#b84a27" />
+      <stop offset="100%" stop-color="#7a2c14" />
+    </linearGradient>
+    <linearGradient id="srWoodDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#913d21" />
+      <stop offset="100%" stop-color="#541b0b" />
+    </linearGradient>
+
+    
+    <linearGradient id="srSail" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#fffdf9" />
+      <stop offset="65%" stop-color="#f3ead8" />
+      <stop offset="100%" stop-color="#d9c6a8" />
+    </linearGradient>
+
+    
+    <linearGradient id="srTeal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3c8a99" />
+      <stop offset="58%" stop-color="#1d5664" />
+      <stop offset="100%" stop-color="#0f323d" />
+    </linearGradient>
+    <linearGradient id="srWater" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4de8d9" />
+      <stop offset="50%" stop-color="#248594" />
+      <stop offset="100%" stop-color="#174957" />
+    </linearGradient>
+
+    
+    <radialGradient id="srSkin" cx="42%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#ffe7cf" />
+      <stop offset="65%" stop-color="#f5c99f" />
+      <stop offset="100%" stop-color="#dfa473" />
+    </radialGradient>
+
+    
+    <linearGradient id="srGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff2b8" />
+      <stop offset="52%" stop-color="#ebb03d" />
+      <stop offset="100%" stop-color="#b8731c" />
+    </linearGradient>
+
+    
+    <radialGradient id="srNode" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#dcfffb" />
+      <stop offset="58%" stop-color="#56ebe0" />
+      <stop offset="100%" stop-color="#1ca39b" />
+    </radialGradient>
+
+    
+    <radialGradient id="srTerraNode" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#ffd0b8" />
+      <stop offset="60%" stop-color="#ee875b" />
+      <stop offset="100%" stop-color="#b84a27" />
+    </radialGradient>
+  </defs>
+
+  
+  
+  
+  <ellipse cx="32.5" cy="54.5" rx="24.5" ry="4.5" fill="#0d2c36" opacity="0.18" />
+  <ellipse cx="32.5" cy="53.8" rx="22.5" ry="3.8" fill="url(#srWater)" opacity="0.26" />
+
+  
+  
+  
+  <path d="M 9.2,34.8 Q 31.0,37.8 54.4,39.5 L 51.5,44.4 L 12.0,42.5 Z" fill="#dfc9a8" stroke="#133a47" stroke-width="0.9" stroke-linejoin="round" />
+  <path d="M 9.4,34.8 Q 31.0,37.8 54.2,39.5" fill="none" stroke="#9e4324" stroke-width="1.3" stroke-linecap="round" />
+  <line x1="51.5" y1="40.8" x2="60.5" y2="35.6" stroke="#133a47" stroke-width="2.6" stroke-linecap="round" />
+  <line x1="51.5" y1="40.8" x2="60.5" y2="35.6" stroke="#c97445" stroke-width="1.3" stroke-linecap="round" />
+
+  
+  
+  
+  <line x1="16.2" y1="39.8" x2="16.2" y2="3.8" stroke="#133a47" stroke-width="2.6" stroke-linecap="round" />
+  <line x1="16.2" y1="39.8" x2="16.2" y2="3.8" stroke="#c97445" stroke-width="1.3" stroke-linecap="round" />
+  
+  <polygon points="16.2,3.9 27.2,5.7 16.2,8.4" fill="url(#srHull)" stroke="#133a47" stroke-width="0.85" stroke-linejoin="round" />
+
+  
+  <line x1="8.4" y1="10.8" x2="23.8" y2="9.1" stroke="#133a47" stroke-width="1.6" stroke-linecap="round" />
+  <path d="M 9.4,10.7
+           C 10.2,15.6 10.5,19.8 9.6,23.6
+           Q 16.2,24.2 22.6,22.5
+           C 25.0,18.2 24.7,13.6 22.8,9.3
+           Q 16.0,10.3 9.4,10.7 Z" fill="url(#srSail)" stroke="#133a47" stroke-width="0.95" stroke-linejoin="round" />
+  
+  <g stroke="#2a7a8a" stroke-width="0.8" stroke-linecap="round">
+    <line x1="13.8" y1="14.9" x2="19.8" y2="14.3" />
+    <line x1="19.8" y1="14.3" x2="16.9" y2="19.6" />
+    <line x1="13.8" y1="14.9" x2="16.9" y2="19.6" />
+  </g>
+  <g fill="url(#srNode)" stroke="#133a47" stroke-width="0.6">
+    <circle cx="13.8" cy="14.9" r="1.25" />
+    <circle cx="19.8" cy="14.3" r="1.25" />
+    <circle cx="16.9" cy="19.6" r="1.35" />
+  </g>
+
+  
+  
+  
+  <g stroke-linecap="round">
+    
+    <path d="M 22.4,40.4 L 22.9,33.2 L 24.1,33.2 L 24.6,40.4 Z" fill="#913d21" stroke="#133a47" stroke-width="0.85" stroke-linejoin="round" />
+    
+    <g stroke="#133a47" stroke-width="1.45">
+      <line x1="23.5" y1="27.6" x2="23.5" y2="37.2" />
+      <line x1="18.7" y1="32.4" x2="28.3" y2="32.4" />
+      <line x1="20.1" y1="29.0" x2="26.9" y2="35.8" />
+      <line x1="20.1" y1="35.8" x2="26.9" y2="29.0" />
+    </g>
+    <g stroke="#d4844e" stroke-width="0.65">
+      <line x1="23.5" y1="27.8" x2="23.5" y2="37.0" />
+      <line x1="18.9" y1="32.4" x2="28.1" y2="32.4" />
+      <line x1="20.3" y1="29.2" x2="26.7" y2="35.6" />
+      <line x1="20.3" y1="35.6" x2="26.7" y2="29.2" />
+    </g>
+    
+    <circle cx="23.5" cy="32.4" r="3.4" fill="none" stroke="#133a47" stroke-width="2.0" />
+    <circle cx="23.5" cy="32.4" r="3.4" fill="none" stroke="#c97445" stroke-width="0.95" />
+    <circle cx="23.5" cy="32.4" r="1.2" fill="url(#srGold)" stroke="#133a47" stroke-width="0.7" />
+  </g>
+
+  
+  
+  
+  <g fill="none" stroke="#32b8b0" stroke-linecap="round">
+    
+    <path d="M 47.4,33.2 Q 44.6,28.8 42.8,25.0 Q 44.4,20.8 46.8,16.4" stroke-width="0.95" opacity="0.86" />
+    <line x1="42.8" y1="25.0" x2="40.6" y2="14.6" stroke-width="0.72" opacity="0.62" />
+    <line x1="42.8" y1="25.0" x2="51.6" y2="25.2" stroke-width="0.75" opacity="0.66" />
+    
+    <line x1="48.8" y1="33.0" x2="51.6" y2="25.2" stroke-width="0.9" opacity="0.78" />
+    <line x1="50.4" y1="33.4" x2="57.8" y2="22.8" stroke-width="0.8" opacity="0.72" />
+    
+    <line x1="51.6" y1="25.2" x2="46.8" y2="16.4" stroke-width="0.75" opacity="0.66" />
+    <line x1="51.6" y1="25.2" x2="54.8" y2="15.8" stroke-width="0.8" opacity="0.68" />
+    <line x1="51.6" y1="25.2" x2="57.8" y2="22.8" stroke-width="0.7" opacity="0.60" />
+    <line x1="57.8" y1="22.8" x2="54.8" y2="15.8" stroke-width="0.7" opacity="0.58" />
+    <line x1="46.8" y1="16.4" x2="40.6" y2="14.6" stroke-width="0.65" opacity="0.52" />
+    <line x1="46.8" y1="16.4" x2="51.0" y2="8.8" stroke-width="0.7" opacity="0.56" />
+    <line x1="46.8" y1="16.4" x2="54.8" y2="15.8" stroke-width="0.65" opacity="0.54" />
+    <line x1="54.8" y1="15.8" x2="51.0" y2="8.8" stroke-width="0.65" opacity="0.52" />
+    <line x1="54.8" y1="15.8" x2="59.0" y2="11.4" stroke-width="0.6" opacity="0.46" />
+  </g>
+  
+  <g stroke="#133a47">
+    <circle cx="51.6" cy="25.2" r="1.65" fill="url(#srGold)" stroke-width="0.65" />
+    <circle cx="57.8" cy="22.8" r="1.50" fill="url(#srNode)" stroke-width="0.6" />
+    <circle cx="46.8" cy="16.4" r="1.95" fill="url(#srTerraNode)" stroke-width="0.65" />
+    <circle cx="54.8" cy="15.8" r="1.80" fill="url(#srNode)" stroke-width="0.65" />
+    <circle cx="40.6" cy="14.6" r="1.50" fill="url(#srNode)" stroke-width="0.55" opacity="0.92" />
+    <circle cx="51.0" cy="8.8" r="1.60" fill="url(#srGold)" stroke-width="0.55" opacity="0.86" />
+    <circle cx="59.0" cy="11.4" r="1.35" fill="url(#srTerraNode)" stroke-width="0.55" opacity="0.82" />
+  </g>
+
+  
+  
+  
+  
+  <path d="M 30.2,34.4 Q 28.0,33.6 26.6,31.6" fill="none" stroke="#133a47" stroke-width="3.0" stroke-linecap="round" />
+  <path d="M 30.2,34.4 Q 28.0,33.6 26.6,31.6" fill="none" stroke="#225e6b" stroke-width="1.55" stroke-linecap="round" />
+  
+  <circle cx="26.4" cy="31.4" r="1.45" fill="url(#srSkin)" stroke="#133a47" stroke-width="0.75" />
+
+  
+  <path d="M 29.0,33.2 L 36.2,33.6 L 37.2,42.8 L 28.0,42.8 Z" fill="url(#srTeal)" stroke="#133a47" stroke-width="0.95" stroke-linejoin="round" />
+  
+  <polygon points="30.8,33.0 35.6,33.4 34.4,36.4 32.0,36.2" fill="url(#srHull)" stroke="#133a47" stroke-width="0.75" stroke-linejoin="round" />
+
+  
+  <path d="M 35.2,34.8 Q 38.2,32.8 39.4,29.4" fill="none" stroke="#133a47" stroke-width="3.0" stroke-linecap="round" />
+  <path d="M 35.2,34.8 Q 38.2,32.8 39.4,29.4" fill="none" stroke="#2d7482" stroke-width="1.6" stroke-linecap="round" />
+  
+  <path d="M 38.7,29.0
+           L 40.6,25.1
+           C 41.6,22.9 44.4,22.6 45.2,24.4
+           C 45.6,25.3 45.1,26.3 44.1,26.8
+           C 44.4,25.9 44.3,25.1 43.8,24.7
+           C 43.1,24.1 42.1,24.5 41.7,25.6
+           L 40.3,29.4 Z" fill="url(#srGold)" stroke="#133a47" stroke-width="0.75" stroke-linejoin="miter" stroke-miterlimit="3" />
+  
+  <ellipse cx="39.5" cy="29.3" rx="1.6" ry="1.0" fill="url(#srGold)" stroke="#133a47" stroke-width="0.75" />
+
+  
+  <circle cx="32.4" cy="28.1" r="4.6" fill="url(#srSkin)" stroke="#133a47" stroke-width="0.95" />
+  
+  <line x1="28.2" y1="29.8" x2="35.6" y2="24.8" stroke="#133a47" stroke-width="0.95" stroke-linecap="round" />
+  
+  <ellipse cx="31.5" cy="27.7" rx="1.75" ry="1.4" fill="#133a47" />
+  
+  <circle cx="35.1" cy="27.7" r="0.88" fill="#133a47" />
+  <path d="M 31.6,30.5 Q 33.8,32.2 35.5,30.2" fill="none" stroke="#133a47" stroke-width="0.95" stroke-linecap="round" />
+
+  
+  <path d="M 26.4,25.2
+           C 27.4,21.2 30.2,19.1 32.8,19.1
+           C 35.6,19.1 37.8,21.2 38.6,25.1
+           Q 32.6,23.6 26.4,25.2 Z" fill="url(#srTeal)" stroke="#133a47" stroke-width="0.95" stroke-linejoin="round" />
+  <path d="M 26.6,25.1 Q 32.6,23.0 38.4,25.0" fill="none" stroke="url(#srGold)" stroke-width="1.05" stroke-linecap="round" />
+  <circle cx="33.3" cy="21.4" r="1.25" fill="url(#srNode)" stroke="#133a47" stroke-width="0.6" />
+
+  
+  
+  
+  <g stroke="#133a47" stroke-width="0.85" stroke-linejoin="round">
+    <path d="M 45.2,31.8 C 46.2,29.6 52.0,30.2 53.0,32.4 L 52.2,34.6 L 44.6,33.6 Z" fill="url(#srWoodDark)" />
+    <path d="M 45.4,34.4 Q 48.6,31.8 51.8,35.0 Z" fill="url(#srGold)" />
+    <polygon points="44.6,34.4 52.4,35.4 51.8,41.2 44.2,40.2" fill="url(#srHull)" />
+    <line x1="44.6" y1="34.9" x2="52.4" y2="35.9" stroke="url(#srGold)" stroke-width="1.15" stroke-linecap="round" />
+    <rect x="47.4" y="35.2" width="2.0" height="2.2" rx="0.4" fill="url(#srGold)" />
+  </g>
+
+  
+  
+  
+  <path d="M 8.6,34.8
+           C 18.2,39.6 38.5,41.6 55.6,39.8
+           C 53.2,47.0 47.6,51.8 41.0,52.8
+           L 18.6,52.4
+           C 12.8,51.2 9.6,44.0 8.6,34.8 Z" fill="url(#srHull)" stroke="#133a47" stroke-width="1.1" stroke-linejoin="round" />
+
+  
+  <path d="M 9.8,39.0 C 19.8,43.2 38.5,44.6 53.8,43.0" fill="none" stroke="url(#srGold)" stroke-width="1.45" stroke-linecap="round" />
+
+  
+  <circle cx="19.5" cy="46.2" r="2.05" fill="#174957" stroke="url(#srGold)" stroke-width="0.95" />
+  <circle cx="30.5" cy="47.6" r="2.05" fill="#174957" stroke="url(#srGold)" stroke-width="0.95" />
+  <circle cx="41.5" cy="47.1" r="2.05" fill="#174957" stroke="url(#srGold)" stroke-width="0.95" />
+
+  
+  <path d="M 9.5,52.6 Q 15.5,49.8 21.5,52.4 T 33.5,52.4 T 45.5,52.4 T 55.5,51.6" fill="none" stroke="#1d5664" stroke-width="1.65" stroke-linecap="round" />
+  <path d="M 13.5,55.2 Q 20.5,53.2 27.5,55.2 T 41.5,55.0 T 52.0,54.6" fill="none" stroke="#45dbd0" stroke-width="1.15" stroke-linecap="round" opacity="0.85" />
+</svg>

@@ -80,7 +80,8 @@ public:
         /** put files (refs) into the sticky classifications, see RelationSticky.cpp */
         status_t    ApplySticky             (const BMessage* message, BMessage* reply);
         /** the classifications that are sticky now (of the contexts only the current one), and their SEN:IDs */
-        status_t    StickyClassifications   (std::vector<entry_ref>* result);
+        /** @param contexts  names that count instead of the current context (NULL or empty: the current one) @param locked  also what the user locked (projects, labels, contexts) */
+        status_t    StickyClassifications   (std::vector<entry_ref>* result, const std::vector<std::string>* contexts = NULL, bool locked = true);
         status_t    StickyClassificationIds (std::vector<std::string>* ids);
 
         /** @return a new TSID, see sen::id::New() */

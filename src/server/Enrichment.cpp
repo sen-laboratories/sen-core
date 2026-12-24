@@ -81,10 +81,10 @@ PluginFor(const std::vector<entry_ref>& plugins, const BString& type, const BStr
 	return false;
 }
 
-/** a job for the queue: the file as `file`, the plugin as `plugin`, `wipe` and `auto` as they were asked */
+/** a job for the queue: the files as `refs`, the plugin as `plugin`, `wipe`, `auto`, `quiet` and `reply_to` as they were asked */
 static const uint32 kEnrichJob = 'SEnj';
 
-/** the longest that a plugin is waited for (one that asks the user may take its time) */
+/** the longest that a plugin is waited for, for each file of a list up to a few (one that asks the user may take its time) */
 static const bigtime_t kLongestWait = 15 * 60 * 1000000LL;
 
 /** the relations that the plugins made are removed from the thread of a queue, with the application locked (the server answers its requests from the thread of the application): the handler to ask is set by Handle() */
@@ -125,57 +125,83 @@ public:
 			return;
 		}
 
-		entry_ref file, plugin;
-		if (message->FindRef("file", &file) != B_OK || message->FindRef("plugin", &plugin) != B_OK)
+		entry_ref plugin;
+		std::vector<entry_ref> files;
+		entry_ref file;
+		for (int32 index = 0; message->FindRef("refs", index, &file) == B_OK; index++)
+			files.push_back(file);
+		if (files.empty() || message->FindRef("plugin", &plugin) != B_OK)
 			return;
+		const bool quiet = message->GetBool("quiet", false);
+		BMessenger reportTo;
+		message->FindMessenger(sensei::key::kReplyTo, &reportTo);
 
 		// a file that a person has enriched before: what the plugin made of it then goes, the plugin makes it again (the server cannot know which of the old relations the plugin would
 		// make again, a relation to another entity is not the same one: so they would be there twice)
-		sen::AttrSnapshot before;
-		int32 cleared = 0;
+		struct Before {
+			sen::AttrSnapshot	attributes;
+			int32				cleared = 0;
+		};
+		std::vector<Before> before(files.size());
 		const BString signature = SignatureOf(plugin);
-		const bool forget = sRelations != NULL && !message->GetBool("auto", false) && !signature.IsEmpty();
-		if (forget && be_app->Lock()) {
-			if (sRelations->RemoveRelationsMadeBy(file, signature.String(), &before, &cleared) != B_OK) {
-				before.Restore();
-				cleared = 0;
+		const bool forget = sRelations != NULL && !message->GetBool("auto", false) && !quiet && !signature.IsEmpty();
+		for (size_t i = 0; forget && i < files.size(); i++) {
+			if (!be_app->Lock())
+				break;
+			if (sRelations->RemoveRelationsMadeBy(files[i], signature.String(), &before[i].attributes, &before[i].cleared) != B_OK) {
+				before[i].attributes.Restore();
+				before[i].cleared = 0;
 			}
 			be_app->Unlock();
-			if (cleared > 0)
-				spdlog::info("enrich: {} relations that '{}' made of '{}' are made again", (int)cleared, plugin.name, file.name);
+			if (before[i].cleared > 0)
+				spdlog::info("enrich: {} relations that '{}' made of '{}' are made again", (int)before[i].cleared, plugin.name, files[i].name);
 		}
 
+		// (one start of the plugin for all of its files: it can keep to the limits of a service across them)
 		BMessage launch(B_REFS_RECEIVED);
-		launch.AddRef("refs", &file);
+		for (const entry_ref& each : files)
+			launch.AddRef("refs", &each);
 		launch.AddBool("wipe", message->GetBool("wipe", true));
 		if (message->GetBool("auto", false))
 			launch.AddBool("auto", true);
+		if (quiet)
+			launch.AddBool(sen::key::kQuiet, true);
+		const char* context;
+		for (int32 index = 0; message->FindString(sen::key::kContext, index, &context) == B_OK; index++)
+			launch.AddString(sen::key::kContext, context);
+		if (reportTo.IsValid())
+			launch.AddMessenger(sensei::key::kReplyTo, reportTo);
 
 		team_id team = -1;
 		status_t result = be_roster->Launch(&plugin, &launch, &team);
 		if (result != B_OK && result != B_ALREADY_RUNNING) {
-			spdlog::error("enrich: could not start plugin '{}' for '{}': {}", plugin.name, file.name, strerror(result));
-			if (cleared > 0 && be_app->Lock()) {
-				before.Restore();
-				be_app->Unlock();
-			}
-			return;
+			spdlog::error("enrich: could not start plugin '{}' for {} file(s): {}", plugin.name, files.size(), strerror(result));
+		} else {
+			spdlog::info("enrich: {} file(s) go to plugin '{}'", files.size(), plugin.name);
+			// (a plugin that was running already, as a single launch application, is waited for as well)
+			bigtime_t deadline = system_time() + kLongestWait * static_cast<bigtime_t>(files.size() < 8 ? files.size() : 8);
+			app_info info;
+			while (team >= 0 && be_roster->GetRunningAppInfo(team, &info) == B_OK && system_time() < deadline)
+				snooze(200000);
 		}
-		spdlog::info("enrich: '{}' goes to plugin '{}'", file.name, plugin.name);
 
-		// (a plugin that was running already, as a single launch application, is waited for as well)
-		bigtime_t deadline = system_time() + kLongestWait;
-		app_info info;
-		while (team >= 0 && be_roster->GetRunningAppInfo(team, &info) == B_OK && system_time() < deadline)
-			snooze(200000);
-
-		// a plugin that made no relation at all (nothing found, the services not reachable) has not made them again: what was there is put back
-		if (cleared > 0 && be_app->Lock()) {
-			if (sRelations->CountRelationsMadeBy(file, signature.String()) == 0) {
-				before.Restore();
-				spdlog::info("enrich: '{}' made no relations of '{}': the old ones are kept", plugin.name, file.name);
+		// a plugin that made no relation at all (nothing found, the services not reachable, not started) has not made them again: what was there is put back
+		for (size_t i = 0; i < files.size(); i++) {
+			if (before[i].cleared == 0 || !be_app->Lock())
+				continue;
+			if (sRelations->CountRelationsMadeBy(files[i], signature.String()) == 0) {
+				before[i].attributes.Restore();
+				spdlog::info("enrich: '{}' made no relations of '{}': the old ones are kept", plugin.name, files[i].name);
 			}
 			be_app->Unlock();
+		}
+
+		if (reportTo.IsValid()) {
+			BMessage done(sensei::cmd::kResult);
+			done.AddBool(sen::key::kEnrichDone, true);
+			for (const entry_ref& each : files)
+				done.AddRef("refs", &each);
+			reportTo.SendMessage(&done, static_cast<BHandler*>(NULL), 5000000);
 		}
 	}
 };
@@ -195,7 +221,7 @@ QueueFor(const entry_ref& plugin)
 }
 
 status_t
-Handle(const BMessage& request, BString* detail, RelationHandler* relations)
+Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMessage* handled)
 {
 	if (relations != NULL)
 		sRelations = relations;
@@ -209,7 +235,11 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations)
 
 	const bool wipe = request.GetBool("wipe", true);
 	const bool automatic = request.GetBool("auto", false);
+	const bool quiet = request.GetBool(sen::key::kQuiet, false);
+	BMessenger reportTo;
+	request.FindMessenger(sensei::key::kReplyTo, &reportTo);
 
+	// one job for each plugin, with all of its files
 	std::vector<BMessage> jobs;
 	int32 started = 0, unhandled = 0, files = 0;
 	BString unhandledNames, unhandledType;
@@ -228,12 +258,28 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations)
 			continue;
 		}
 
-		BMessage job(kEnrichJob);
-		job.AddRef("file", &ref);
-		job.AddRef("plugin", &plugin);
-		job.AddBool("wipe", wipe);
-		job.AddBool("auto", automatic);
-		jobs.push_back(job);
+		BMessage* job = NULL;
+		for (BMessage& each : jobs) {
+			entry_ref of;
+			if (each.FindRef("plugin", &of) == B_OK && of == plugin)
+				job = &each;
+		}
+		if (job == NULL) {
+			jobs.push_back(BMessage(kEnrichJob));
+			job = &jobs.back();
+			job->AddRef("plugin", &plugin);
+			job->AddBool("wipe", wipe);
+			job->AddBool("auto", automatic);
+			job->AddBool("quiet", quiet);
+			if (reportTo.IsValid())
+				job->AddMessenger(sensei::key::kReplyTo, reportTo);
+			const char* context;
+			for (int32 index = 0; request.FindString(sen::key::kContext, index, &context) == B_OK; index++)
+				job->AddString(sen::key::kContext, context);
+		}
+		job->AddRef("refs", &ref);
+		if (handled != NULL)
+			handled->AddRef("refs", &ref);
 		spdlog::info("enrich: '{}' (type '{}') is for plugin '{}'", ref.name, type.String(), plugin.name);
 		started++;
 	}
@@ -244,7 +290,7 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations)
 	}
 
 	// said once, not a dialog: nothing is held up and nothing stays on the screen
-	if (unhandled > 0) {
+	if (unhandled > 0 && !quiet) {
 		BString text;
 		if (unhandled == 1 && !unhandledType.IsEmpty())
 			text << "No plugin enriches a file of the type " << unhandledType << ": " << unhandledNames << ".";
@@ -262,13 +308,13 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations)
 		return B_NOT_SUPPORTED;
 	}
 
-	// one after the other, in the queue of the plugin: the server is not held up
+	// in the queue of the plugin: the server is not held up
 	for (BMessage& job : jobs) {
 		entry_ref plugin;
 		if (job.FindRef("plugin", &plugin) == B_OK)
 			QueueFor(plugin)->PostMessage(&job);
 	}
-	*detail = BString() << started << " file(s) will be enriched, one after the other";
+	*detail = BString() << started << " file(s) will be enriched";
 	return B_OK;
 }
 

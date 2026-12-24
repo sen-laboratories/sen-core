@@ -1031,6 +1031,7 @@ status_t RelationHandler::UpdateRelation(const BMessage* message, BMessage* repl
         status = B_NOT_ALLOWED;
 
     if (status == B_OK && hasProperties) {
+        sen::relation::Touch(&newProperties);
         status = sen::relation::ReplaceSet(&forward, targetId.String(), index, ForwardProperties(relationConfig, newProperties));
         if (status == B_OK)
             status = StoreRelationMessage(source, relationType, forward, &tx);
@@ -1092,6 +1093,8 @@ status_t RelationHandler::UpdateRelation(const BMessage* message, BMessage* repl
                     status = sen::relation::GetSet(forward, targetId.String(), index, &moved);
                 if (status == B_OK) {
                     moved.RemoveName(sen::key::kRelationId);
+                    // (it is written now)
+                    moved.RemoveName(sen::onto::core::attr::kRelRefreshed);
                     // the label of the type that it leaves is not one of the new type
                     BMessage direction;
                     if (strcmp(newType, relationType) != 0 && relationConfig.FindMessage(sen::conf::kRelation, &direction) == B_OK

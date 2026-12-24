@@ -19,6 +19,8 @@ resource app_version {
 
 /* the picture of the About window (the logo of sen-core), a PNG that the translators of the system turn into a bitmap */
 resource(100, "about-logo") #'bits' import "about-logo.png";
+/* the picture of SENricherr, the window for missing metadata (ui/MetadataWindow): made from images/senricherr-logo.svg at 192 x 192 (Inkscape) */
+resource(101, "senricherr-logo") #'bits' import "senricherr-logo.png";
 
 /* The icon of the program: the hand with the knot, as the icons of the other servers. Made from images/sen-server_icon.svg by
    sento/tools/svg2hvif.py (python3 ../sento/tools/svg2hvif.py images/sen-server_icon.svg --rdef). */

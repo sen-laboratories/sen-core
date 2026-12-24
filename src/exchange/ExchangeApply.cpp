@@ -38,6 +38,7 @@
 #include <sen/SenAttribution.h>
 #include <sen/SenList.h>
 #include <sen/SenSha256.h>
+#include <sen/SenProvenance.h>
 
 #include <spdlog/spdlog.h>
 
@@ -496,6 +497,8 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		BMessage properties;
 		for (const Property& property : relation.properties)
 			AddToMessage(&properties, property);
+		// (an export of before 1.0 has the provenance under its old name)
+		sen::provenance::ConvertRelation(&properties);
 		bool created = false;
 		const status_t stored = relations->StoreImportedRelation(source->second, targetId.c_str(), relation.type.c_str(), properties, &created);
 		if (stored != B_OK) {

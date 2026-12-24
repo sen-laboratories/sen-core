@@ -36,6 +36,7 @@ SRCS := src/relations/RelationHandler.cpp \
 	src/ui/GraphWindow.cpp \
 	src/ui/FileTypesLink.cpp \
 	src/ui/InfoWindow.cpp \
+	src/ui/MetadataWindow.cpp \
 	src/ui/Knot.cpp \
 	src/ui/QueryFiles.cpp \
 	src/ui/SenUi.cpp \
