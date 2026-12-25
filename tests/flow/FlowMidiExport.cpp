@@ -89,7 +89,6 @@ main(int argc, char** argv)
 		events.push_back({0, 0, {static_cast<unsigned char>(0xc0 | channel), static_cast<unsigned char>(voice.program)}});
 		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 7, static_cast<unsigned char>(voice.volume)}});
 		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 91, static_cast<unsigned char>(voice.reverbSend)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 1, static_cast<unsigned char>(voice.vibrato)}});
 	}
 	{
 		const Accompaniment& other = sound.bed2;
@@ -103,7 +102,6 @@ main(int argc, char** argv)
 		events.push_back({0, 0, {static_cast<unsigned char>(0xc0 | channel), static_cast<unsigned char>(sound.improv.program)}});
 		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 7, static_cast<unsigned char>(sound.improv.volume)}});
 		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 91, static_cast<unsigned char>(sound.improv.reverbSend)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 1, static_cast<unsigned char>(sound.improv.vibrato)}});
 	}
 	double now = 0;
 	int count = 0;

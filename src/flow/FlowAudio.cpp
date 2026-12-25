@@ -25,7 +25,6 @@ namespace {
 
 const int kBankSelect = 0;
 const int kVolume = 7;
-const int kModulation = 1;
 const int kPan = 10;
 const int kReverbSend = 91;
 
@@ -151,12 +150,10 @@ OfflineSynth::ApplyTheme(int theme)
 		const int program = layer ? sound.voices[index].program : improv ? sound.improv.program : sound.bed2.program;
 		const int volume = layer ? sound.voices[index].volume : improv ? (sound.improv.active ? sound.improv.volume : 0) : sound.bed2.volume;
 		const int reverb = layer ? sound.voices[index].reverbSend : improv ? sound.improv.reverbSend : sound.bed2.reverbSend;
-		const int vibrato = layer ? sound.voices[index].vibrato : improv ? sound.improv.vibrato : 0;
 		fProgram[index] = program;
 		fluid_synth_cc(synth, index, kBankSelect, 0);
 		fluid_synth_program_change(synth, index, program);
 		fluid_synth_cc(synth, index, kPan, 64);
-		fluid_synth_cc(synth, index, kModulation, vibrato);
 		fVolumeTo[index] = volume;
 		fReverbSendTo[index] = reverb;
 		if (!fThemeApplied) {

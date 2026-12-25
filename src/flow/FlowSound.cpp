@@ -30,7 +30,6 @@ namespace {
 const uchar kAllNotesOff = 123;
 const uchar kBankSelect = 0;
 const uchar kVolume = 7;
-const uchar kModulation = 1;
 const uchar kPan = 10;
 const uchar kReverbSend = 91;
 
@@ -186,14 +185,12 @@ FlowSound::ApplyTheme(int theme)
 		const int program = layer ? sound.voices[index].program : improv ? sound.improv.program : sound.bed2.program;
 		const int volume = layer ? sound.voices[index].volume : improv ? (sound.improv.active ? sound.improv.volume : 0) : sound.bed2.volume;
 		const int reverb = layer ? sound.voices[index].reverbSend : improv ? sound.improv.reverbSend : sound.bed2.reverbSend;
-		const int vibrato = layer ? sound.voices[index].vibrato : improv ? sound.improv.vibrato : 0;
 		const uchar channel = static_cast<uchar>(index + 1);
 		// (the voices that ring keep the instrument they began with; the new instrument is for the notes that follow)
 		fProgram[index] = program;
 		fSynth->ControlChange(channel, kBankSelect, 0);
 		fSynth->ProgramChange(channel, static_cast<uchar>(program));
 		fSynth->ControlChange(channel, kPan, 64);
-		fSynth->ControlChange(channel, kModulation, static_cast<uchar>(vibrato));
 		fVolumeTo[index] = volume;
 		fReverbSendTo[index] = reverb;
 		if (!fThemeApplied) {

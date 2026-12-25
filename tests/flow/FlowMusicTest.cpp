@@ -122,7 +122,6 @@ main()
 		CHECK(epic.bed2.program == 97 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f && epic.beatSnap > 0 && epic.improv.active && epic.improv.phrases && epic.improv.program == 2 && !epic.improv.expressive && epic.voices[1].volume >= 80 && epic.voices[1].volume <= 95 && epic.improv.velocity <= 46 && epic.improv.volume <= 80);		// (present, but a keyboard under the others)
 		CHECK(epic.voices[1].velocity >= 38 && epic.voices[1].velocity <= 52 && epic.voices[2].velocity >= 38 && epic.voices[2].velocity <= 52);
 		CHECK(epic.voices[5].velocity >= 38 && epic.voices[5].velocity <= 52 && epic.voices[5].reverbSend >= 65 && epic.voices[5].reverbSend <= 75 && epic.voices[0].reverbSend >= 65 && epic.voices[0].reverbSend <= 75);
-		CHECK(epic.voices[1].vibrato > 0 && epic.voices[1].vibrato <= 64 && epic.improv.vibrato == epic.voices[1].vibrato);	// (a gentle vibrato on the keyboard)
 		CHECK(epic.voices[1].reverbSend >= 95 && epic.improv.reverbSend >= 95 && epic.voices[2].reverbSend >= 95 && epic.bed2.reverbSend >= 95 && epic.voices[4].reverbSend >= 95);
 		CHECK(epic.voices[1].duration * epic.durationScale >= 6.0f && epic.voices[2].duration * epic.durationScale >= 3.0f && epic.voices[2].duration * epic.durationScale <= 5.0f);
 		CHECK(epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale >= 0.4f - 1e-4f && epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale <= 0.55f + 1e-4f);
