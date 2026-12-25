@@ -114,15 +114,16 @@ main()
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
 	// Epic (prog rock), after the specification: Dorian, the big hall (the cavern, with the high sends of the atmospheric voices and moderate ones for the plucked bass and guitar), fretless bass,
-	// rock organ, Mellotron-like synth strings, pan flute, brightness and a mellow JAZZ guitar (the steel guitar was too close to the Asian pluck; no overdriven one), a Soundtrack pad whose strokes are the pulse, no improvising voice, a wave of intensity
+	// electric grand, Mellotron-like synth strings, pan flute, brightness and a mellow JAZZ guitar (the steel guitar was too close to the Asian pluck; no overdriven one), a Soundtrack pad whose strokes are the pulse, no improvising voice, a wave of intensity
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
 		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[5] == 9 && epic.scale[6] == 10 && epic.reverb == kReverbCavern);
-		CHECK(epic.voices[0].program == 35 && epic.voices[1].program == 18 && epic.voices[2].program == 51 && epic.voices[3].program == 75 && epic.voices[4].program == 100 && epic.voices[5].program == 26);
-		CHECK(epic.bed2.program == 97 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f && epic.beatSnap > 0 && epic.improv.active && epic.improv.phrases && epic.improv.program == 18 && !epic.improv.expressive && epic.voices[1].volume >= 80 && epic.voices[1].volume <= 95 && epic.improv.velocity <= 46 && epic.improv.volume <= 80);		// (present, but a keyboard under the others)
+		CHECK(epic.voices[0].program == 35 && epic.voices[1].program == 2 && epic.voices[2].program == 51 && epic.voices[3].program == 75 && epic.voices[4].program == 100 && epic.voices[5].program == 26);
+		CHECK(epic.bed2.program == 97 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f && epic.beatSnap > 0 && epic.improv.active && epic.improv.phrases && epic.improv.program == 2 && !epic.improv.expressive && epic.voices[1].volume >= 80 && epic.voices[1].volume <= 95 && epic.improv.velocity <= 46 && epic.improv.volume <= 80);		// (present, but a keyboard under the others)
 		CHECK(epic.voices[1].velocity >= 38 && epic.voices[1].velocity <= 52 && epic.voices[2].velocity >= 38 && epic.voices[2].velocity <= 52);
 		CHECK(epic.voices[5].velocity >= 38 && epic.voices[5].velocity <= 52 && epic.voices[5].reverbSend >= 65 && epic.voices[5].reverbSend <= 75 && epic.voices[0].reverbSend >= 65 && epic.voices[0].reverbSend <= 75);
-		CHECK(epic.voices[2].reverbSend >= 95 && epic.bed2.reverbSend >= 95 && epic.voices[4].reverbSend >= 95);
+		CHECK(epic.voices[1].vibrato > 0 && epic.voices[1].vibrato <= 64 && epic.improv.vibrato == epic.voices[1].vibrato);	// (a gentle vibrato on the keyboard)
+		CHECK(epic.voices[1].reverbSend >= 95 && epic.improv.reverbSend >= 95 && epic.voices[2].reverbSend >= 95 && epic.bed2.reverbSend >= 95 && epic.voices[4].reverbSend >= 95);
 		CHECK(epic.voices[1].duration * epic.durationScale >= 6.0f && epic.voices[2].duration * epic.durationScale >= 3.0f && epic.voices[2].duration * epic.durationScale <= 5.0f);
 		CHECK(epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale >= 0.4f - 1e-4f && epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale <= 0.55f + 1e-4f);
 		CHECK(epic.swell > 0.1f && epic.swell < 0.5f);

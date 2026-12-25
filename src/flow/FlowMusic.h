@@ -35,6 +35,7 @@ struct VoiceSound {
 	float	cooldown;		///< the least time between two notes of the voice, seconds; for the Context (the bass) the time between two notes of the bed, so that it never stops
 	int		volume;			///< controller 7
 	int		reverbSend;		///< controller 91
+	int		vibrato = 0;	///< controller 1 (the modulation wheel), all the time; 0: none
 };
 
 /** a second voice of the bed (MIDI channel 7), played with the bass of the Context: a pad that sounds with every note of the bed, or a single stroke when a Context is entered */
@@ -61,7 +62,8 @@ struct Improvisation {
 	int		volume;			///< controller 7
 	int		reverbSend;		///< controller 91
 	bool	phrases = true;	///< false: the voice plays no phrases of its own (the groove uses the channel for its piano)
-	bool	expressive = true;	///< slides into the notes and a late vibrato (a bowed string); false: the notes are plain (an organ)
+	bool	expressive = true;	///< slides into the notes and a late vibrato (a bowed string); false: the notes are plain (a keyboard)
+	int		vibrato = 0;		///< controller 1, all the time, for a voice that is not expressive (an expressive one has its own, note by note)
 };
 
 inline constexpr int kAccompanimentChannel = 7;
