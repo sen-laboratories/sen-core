@@ -372,6 +372,9 @@ FilmWindow::QuitRequested()
 	_Update();
 	if (!IsHidden())
 		Hide();
+	// (without the flight there is nothing left of Flow to go back to)
+	if (fAlone)
+		fFlight.SendMessage(kFlowFilmClosed);
 	return false;
 }
 
@@ -449,6 +452,7 @@ FilmWindow::Offer(int theme, bool cycle, uint32_t seed)
 	if (Busy())
 		return;
 	fSeed = seed;
+	fMade = false;
 	_MarkTheme(theme, cycle);
 }
 
@@ -500,7 +504,7 @@ FilmWindow::_Update()
 	fCreditsLength->SetEnabled(credits);
 	fCreditsRolling->SetEnabled(credits);
 	// (the dialog that was brought back while a movie is made only closes: the movie is stopped with Stop)
-	fClose->SetLabel(Busy() ? "Close" : "Cancel");
+	fClose->SetLabel(Busy() || fMade ? "Close" : "Cancel");
 	fStart->SetLabel(Busy() ? "Stop" : "Render movie");
 	fStart->SetMessage(new BMessage(Busy() ? kStop : kStart));
 	for (BCheckBox* level : fLevels)
@@ -696,6 +700,7 @@ FilmWindow::_Render()
 	SaveSettings();
 	fStopped = 0;
 	fFinishedByReport = false;
+	fMade = false;
 	fBar->Reset();
 	fBar->SetMaxValue(100);
 	if (fBar->IsHidden())
@@ -704,9 +709,12 @@ FilmWindow::_Render()
 	delete fCheck;
 	fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
 	_Update();
-	// the dialog is put away: how far the movie is shows as a bar over the flight (a click on it stops the movie); the dialog comes back only if that fails
-	_Overlay(0.0f, "Rendering movie" B_UTF8_ELLIPSIS);
-	Hide();
+	// the dialog is put away: how far the movie is shows as a bar over the flight (a click on it stops the movie); the dialog comes back only if that fails.
+	// Without a flight the dialog stays and shows it itself.
+	if (!fAlone) {
+		_Overlay(0.0f, "Rendering movie" B_UTF8_ELLIPSIS);
+		Hide();
+	}
 }
 
 
@@ -727,6 +735,13 @@ void
 FilmWindow::_Finished(const char* text, bool ok, bool show)
 {
 	SetTitle("Render movie");
+	if (fAlone) {
+		// (nothing else can say it: the dialog stays)
+		show = true;
+		fMade = ok;
+		if (ok)
+			fBar->SetTo(100, NULL, "100 %");
+	}
 	fTeam = -1;
 	fStopped = 0;
 	delete fCheck;
@@ -757,6 +772,14 @@ FilmWindow::MessageReceived(BMessage* message)
 	}
 
 	switch (message->what) {
+		case kFlowFilmAlone:
+			fAlone = message->GetBool("alone", false);
+			fMade = false;
+			if (!Busy() && !fChecking) {
+				fStatus->SetText(fAlone ? "The flight is closed, the movie can still be rendered." : "A second Flow renders the movie while this one flies on.");
+			}
+			_Update();
+			break;
 		case sen::cmd::kUiMetadataChecked:
 			_Checked(message->GetBool(sen::key::kProceed, false));
 			break;

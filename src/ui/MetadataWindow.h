@@ -56,8 +56,11 @@ private:
 	/** a file of the batch that is at the plugin */
 	struct Item {
 		entry_ref	ref;
-		BNode		node;		///< open while it is enriched: a plugin may rename the file
-		bool		reported;
+		BNode		node;				///< open while it is enriched: a plugin may rename the file
+		bool		reported = false;	///< its plugin has said what became of it, or it has none
+		bool		counted = false;	///< it is in one of the three numbers of the status line
+		bool		handled = false;	///< the server has found a plugin for it
+		entry_ref	plugin;
 	};
 
 	void			_Check();
@@ -65,6 +68,14 @@ private:
 	void			_Enrich();
 	void			_SendNextBatch();
 	void			_CountBatch();
+	/** enriched or not: what counts is that a plugin has written */
+	void			_Count(Item& item);
+	/** the file that the plugins are at: its name at the bar, the icon of its plugin on the stripe */
+	void			_ShowCurrent();
+	/** the picture of SENricherr on the stripe, or the icon of @p plugin */
+	void			_ShowPicture(const entry_ref* plugin);
+	/** the status line: how many files were enriched, skipped, or had nothing found */
+	void			_UpdateTally();
 	void			_Finish();
 	void			_Tell(bool proceed);
 	void			_Update();
@@ -97,12 +108,17 @@ private:
 	bool				fAnswered = false;	///< the server has said which of the batch it handles
 	int32				fEnriched = 0;
 	int32				fFailed = 0;
+	std::vector<BString>	fSkippedNames;	///< no plugin for them
+	std::vector<BString>	fFailedNames;	///< a plugin found nothing
+	entry_ref			fShownPlugin;		///< whose icon is on the stripe (none: the picture of SENricherr)
+	bool				fShowsPlugin = false;
 	bool				fStopped = false;
 
 	BTextView*			fStatus;
 	BTextView*			fNote;
 	BTextView*			fHint;
 	BStatusBar*			fBar;
+	BTextView*			fTally;			///< the status line
 	BButton*			fClose;
 	BButton*			fIgnore = NULL;
 	BButton*			fAction;

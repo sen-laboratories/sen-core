@@ -278,8 +278,10 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMe
 				job->AddString(sen::key::kContext, context);
 		}
 		job->AddRef("refs", &ref);
-		if (handled != NULL)
+		if (handled != NULL) {
 			handled->AddRef("refs", &ref);
+			handled->AddRef("plugin", &plugin);
+		}
 		spdlog::info("enrich: '{}' (type '{}') is for plugin '{}'", ref.name, type.String(), plugin.name);
 		started++;
 	}

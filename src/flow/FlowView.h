@@ -91,6 +91,9 @@ public:
 	void			SetFullScreen(bool on) { fFullScreen = on; }
 	/** the sound is stopped at once (the program is quitting) */
 	void			Silence() { fSound.SetMuted(true); }
+	/** the window of the flight is put away, the program stays (the dialog Render movie is open): nothing is drawn and nothing sounds until Wake() */
+	void			Rest();
+	void			Wake();
 
 	/** the theme that plays now, and the seed of the journey (what a movie is offered as its beginning) */
 	int				ThemeIndex() const { return fScene ? fScene->ThemeIndex() : fOptions.theme; }
@@ -241,6 +244,7 @@ private:
 	bool			fFullScreen = false;
 	bigtime_t		fFadeFrom = 0;		///< the picture fades out from this time ...
 	float			fFadeSeconds = 0;	///< ... for this long (0: not)
+	bool			fMutedBeforeRest = false;
 	float			fFilmFraction = -1;	///< the movie that is being made: how far it is, less than 0 none
 	std::string		fFilmText;
 	float			fFixedStep;			///< seconds that a frame advances the flight, 0 = by the clock

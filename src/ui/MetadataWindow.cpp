@@ -5,10 +5,15 @@
 
 #include "MetadataWindow.h"
 
+#include <AppFileInfo.h>
 #include <Application.h>
 #include <Button.h>
+#include <ControlLook.h>
+#include <File.h>
+#include <IconUtils.h>
 #include <LayoutBuilder.h>
 #include <NodeInfo.h>
+#include <SpaceLayoutItem.h>
 #include <StatusBar.h>
 #include <TextView.h>
 #include <TranslationUtils.h>
@@ -54,6 +59,43 @@ Logo()
 	BBitmap* scaled = sen::ScaleDown(logo, kLogoSize);
 	delete logo;
 	return scaled;
+}
+
+
+/** The icon of a plugin, as large as the picture of SENricherr; NULL if it has none of its own. */
+static BBitmap*
+IconOfPlugin(const entry_ref& plugin)
+{
+	BFile file(&plugin, B_READ_ONLY);
+	BAppFileInfo info(&file);
+	uint8* data = NULL;
+	size_t size = 0;
+	if (file.InitCheck() != B_OK || info.InitCheck() != B_OK || info.GetIcon(&data, &size) != B_OK)
+		return NULL;
+	BBitmap* icon = new BBitmap(BRect(0, 0, kLogoSize - 1, kLogoSize - 1), B_RGBA32);
+	if (BIconUtils::GetVectorIcon(data, size, icon) != B_OK) {
+		delete icon;
+		icon = NULL;
+	}
+	delete[] data;
+	return icon;
+}
+
+
+/** the names of files for a tool tip, a line each, not all of very many */
+static void
+ListNames(BString& text, const char* heading, const std::vector<BString>& names)
+{
+	if (names.empty())
+		return;
+	if (!text.IsEmpty())
+		text << "\n\n";
+	text << heading;
+	const size_t listed = std::min(names.size(), static_cast<size_t>(12));
+	for (size_t i = 0; i < listed; i++)
+		text << "\n" << names[i];
+	if (names.size() > listed)
+		text << "\nand " << static_cast<int32>(names.size() - listed) << " more";
 }
 
 
@@ -250,22 +292,38 @@ MetadataWindow::MetadataWindow(SenConfigHandler* config, RelationHandler* relati
 	// (as wide as the text: a long file name is cut short, it does not widen the window)
 	fBar->SetExplicitMinSize(BSize(TextWidth(), B_SIZE_UNSET));
 	fBar->SetExplicitPreferredSize(BSize(TextWidth(), B_SIZE_UNSET));
+	fTally = Paragraph("tally");
 	fClose = new BButton("close", "Close", new BMessage(kClose));
 	fAction = new BButton("enrich", "Enrich now", new BMessage(kEnrich));
 	if (fCaller.IsValid())
 		fIgnore = new BButton("ignore", "Ignore", new BMessage(kIgnore));
 
+	fAction->MakeDefault(true);
+
 	// (the stripe dialog has the spacing and the insets of its content)
+	// The message is centred in the space above the buttons, which is at least as high as the picture (the strut beside it), and the picture is centred on the same space.
+	const float frame = kLogoSize + 4;
 	BLayoutBuilder::Group<> builder(ContentLayout());
-	builder.Add(fStatus).Add(fNote).Add(fHint).Add(fBar);
+	builder.AddGroup(B_HORIZONTAL, 0)
+		.Add(new BSpaceLayoutItem(BSize(0, frame), BSize(0, B_SIZE_UNLIMITED), BSize(0, frame), BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP)))
+		.AddGroup(B_VERTICAL, B_USE_DEFAULT_SPACING)
+			.AddGlue()
+			.Add(fStatus)
+			.Add(fNote)
+			.Add(fHint)
+			.Add(fBar)
+			.Add(fTally)
+			.AddGlue()
+		.End()
+	.End();
 	BLayoutBuilder::Group<>::GroupBuilder buttons = builder.AddGroup(B_HORIZONTAL);
 	buttons.Add(fClose).AddGlue();
 	if (fIgnore != NULL)
 		buttons.Add(fIgnore);
 	buttons.Add(fAction).End();
+	Stripe()->CenterAbove(fAction->PreferredSize().height + be_control_look->DefaultItemSpacing());
 
 	fBar->Hide();
-	fAction->MakeDefault(true);
 	CenterOnScreen();
 	_Check();
 }
@@ -295,8 +353,25 @@ MetadataWindow::MessageReceived(BMessage* message)
 			return;
 		fAnswered = true;
 		entry_ref ref;
-		for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+		for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++) {
 			fHandled.push_back(ref);
+			for (Item& item : fBatch) {
+				if (item.ref == ref && !item.handled) {
+					item.handled = message->FindRef("plugin", i, &item.plugin) == B_OK;
+					break;
+				}
+			}
+		}
+		// (the others are skipped: no plugin enriches them)
+		for (Item& item : fBatch) {
+			if (item.counted || std::find(fHandled.begin(), fHandled.end(), item.ref) != fHandled.end())
+				continue;
+			item.counted = item.reported = true;
+			fSkippedNames.push_back(item.ref.name);
+			fBar->Update(1);
+		}
+		_UpdateTally();
+		_ShowCurrent();
 		_CountBatch();
 		return;
 	}
@@ -335,7 +410,7 @@ MetadataWindow::MessageReceived(BMessage* message)
 				// (Stop: what the plugin is at work on it finishes by itself)
 				fStopped = true;
 				for (Item& item : fBatch) {
-					if (sen::provenance::HasMetadataOfAPlugin(item.node))
+					if (!item.counted && sen::provenance::HasMetadataOfAPlugin(item.node))
 						fEnriched++;
 				}
 				fBatch.clear();
@@ -359,9 +434,12 @@ MetadataWindow::MessageReceived(BMessage* message)
 				for (Item& item : fBatch) {
 					if (item.ref == ref && !item.reported) {
 						item.reported = true;
+						_Count(item);
 						BString trailing;
 						trailing << static_cast<int32>(fBar->CurrentValue() + 1) << " of " << static_cast<int32>(fFiles.size());
 						fBar->Update(1, NULL, trailing.String());
+						_UpdateTally();
+						_ShowCurrent();
 						break;
 					}
 				}
@@ -456,8 +534,11 @@ MetadataWindow::_Enrich()
 	fNext = 0;
 	fEnriched = 0;
 	fFailed = 0;
+	fSkippedNames.clear();
+	fFailedNames.clear();
 	fBar->Reset();
 	fBar->SetMaxValue(fFiles.size());
+	_UpdateTally();
 	_Update();
 	_SendNextBatch();
 }
@@ -479,7 +560,10 @@ MetadataWindow::_SendNextBatch()
 	const std::vector<std::string> contexts = fFiles[fNext].contexts;
 	while (fNext < fFiles.size() && fFiles[fNext].type == type && fFiles[fNext].contexts == contexts && fBatch.size() < kBatchSize) {
 		const entry_ref& ref = fFiles[fNext].ref;
-		fBatch.push_back(Item{ref, BNode(&ref), false});
+		Item item;
+		item.ref = ref;
+		item.node.SetTo(&ref);
+		fBatch.push_back(item);
 		request.AddRef("refs", &ref);
 		fNext++;
 	}
@@ -514,16 +598,74 @@ MetadataWindow::_CountBatch()
 		if (std::find(fEnded.begin(), fEnded.end(), ref) == fEnded.end())
 			return;
 	}
+	// (those of which no report came)
 	for (Item& item : fBatch) {
-		// (what counts is that a plugin has written: it may say that all is well and have found nothing)
-		if (sen::provenance::HasMetadataOfAPlugin(item.node))
-			fEnriched++;
-		else
-			fFailed++;
+		_Count(item);
 		if (!item.reported)
 			fBar->Update(1);
 	}
+	_UpdateTally();
 	_SendNextBatch();
+}
+
+
+void
+MetadataWindow::_Count(Item& item)
+{
+	if (item.counted)
+		return;
+	item.counted = true;
+	// (what counts is that a plugin has written: it may say that all is well and have found nothing)
+	if (sen::provenance::HasMetadataOfAPlugin(item.node))
+		fEnriched++;
+	else {
+		fFailed++;
+		fFailedNames.push_back(item.ref.name);
+	}
+}
+
+
+void
+MetadataWindow::_ShowCurrent()
+{
+	for (const Item& item : fBatch) {
+		if (item.reported)
+			continue;
+		fBar->Update(0, item.ref.name);
+		// (until the server has answered it is not known who is at work: the picture stays)
+		if (item.handled)
+			_ShowPicture(&item.plugin);
+		return;
+	}
+}
+
+
+void
+MetadataWindow::_ShowPicture(const entry_ref* plugin)
+{
+	if (plugin == NULL ? !fShowsPlugin : fShowsPlugin && *plugin == fShownPlugin)
+		return;
+	BBitmap* picture = plugin != NULL ? IconOfPlugin(*plugin) : NULL;
+	Stripe()->SetPicture(picture != NULL ? picture : Logo());
+	fShowsPlugin = plugin != NULL;
+	if (plugin != NULL)
+		fShownPlugin = *plugin;
+}
+
+
+void
+MetadataWindow::_UpdateTally()
+{
+	BString text;
+	text << fEnriched << " enriched, " << static_cast<int32>(fSkippedNames.size()) << " skipped, " << fFailed << " could not be enriched.";
+	BFont small(be_plain_font);
+	small.SetSize(small.Size() * 0.9f);
+	Say(fTally, text, small);
+
+	BString names;
+	ListNames(names, "Skipped, no plugin for them:", fSkippedNames);
+	ListNames(names, "Nothing found for:", fFailedNames);
+	fTally->SetToolTip(names.IsEmpty() ? NULL : names.String());
 }
 
 
@@ -579,10 +721,10 @@ MetadataWindow::_Update()
 			break;
 		case kDone:
 		{
-			status << Counted(fEnriched) << " enriched, " << Counted(fFailed) << " could not be enriched.";
-			const int32 left = static_cast<int32>(fFiles.size()) - fEnriched - fFailed;
+			status = fStopped ? "Enriching was stopped." : "Enriching has finished.";
+			const int32 left = static_cast<int32>(fFiles.size()) - fEnriched - fFailed - static_cast<int32>(fSkippedNames.size());
 			if (fStopped && left > 0)
-				note << "Stopped: " << Counted(left) << " not finished.";
+				note << Counted(left) << " not finished.";
 			break;
 		}
 	}
@@ -591,6 +733,12 @@ MetadataWindow::_Update()
 	Say(fStatus, status, *be_plain_font);
 	Say(fNote, note, *be_plain_font);
 	Say(fHint, hint, small);
+
+	// (the status line has the numbers from the start of the enrichment on; the plugin has no more work when it is over)
+	if (fState != kEnriching && fState != kDone)
+		Say(fTally, "", *be_plain_font);
+	if (fState != kEnriching)
+		_ShowPicture(NULL);
 
 	const bool showBar = fState == kEnriching;
 	if (showBar && fBar->IsHidden(fBar))

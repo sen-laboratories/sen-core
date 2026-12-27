@@ -41,6 +41,12 @@ static const uint32 kFlowFilmOverlay = 'FLfo';
 /** to the window of the flight, from the bar: stop the movie */
 static const uint32 kFlowFilmStop = 'FLst';
 
+/** to the dialog: the flight is closed (`alone`) and the dialog is all there is of Flow, or it is back */
+static const uint32 kFlowFilmAlone = 'FLal';
+
+/** to the window of the flight, from a dialog that was alone: it is closed, Flow ends */
+static const uint32 kFlowFilmClosed = 'FLcl';
+
 /** the signature of the program that makes a movie: a copy of Flow that runs next to it, so that the flight can go on while the movie is made (one movie at a time: a second program with this signature does not start) */
 extern const char* const kFilmSignature;
 
@@ -50,6 +56,7 @@ inline constexpr const char* kFlowSignature = "application/x-vnd.sen-labs.sen-fl
 /**
  * The dialog "Render movie": the theme, the length, the size, the frame rate, the format, the access levels of what it shows, the music, the file and the end credits. A movie is made by a second Flow (`sen_flow --render ...`, which
  * flies as fast as the machine can and writes the frames), started from here; it reports how far it is, and Stop ends it. The movie does not depend on Flow: it goes on when Flow is closed.
+ * When the flight is closed while the dialog is open, the dialog stays (kFlowFilmAlone): it then shows how far the movie is itself, and closing it ends Flow.
  */
 class FilmWindow : public BWindow {
 public:
@@ -118,6 +125,8 @@ private:
 	team_id			fTeam;
 	bigtime_t		fStopped;		///< when Stop was asked, 0 = not
 	bool			fFinishedByReport;
+	bool			fAlone = false;		///< the flight is closed: there is only this dialog
+	bool			fMade = false;		///< alone: the movie has been rendered, the button says Close
 	bool			fChecking = false;	///< the metadata is being looked at, or its window waits for the user
 	bool			fTaken = false;		///< the server has taken the check: its answer comes later
 	std::string		fPending;			///< the file of the movie that waits for it

@@ -925,6 +925,30 @@ FlowView::FadeOut(float seconds)
 
 
 void
+FlowView::Rest()
+{
+	delete fRunner;
+	fRunner = NULL;
+	fMutedBeforeRest = fSound.Muted();
+	fSound.SetMuted(true);
+}
+
+
+void
+FlowView::Wake()
+{
+	fFadeSeconds = 0;
+	fSound.Unfade();
+	fSound.SetMuted(fMutedBeforeRest);
+	fLast = 0;
+	fAllDirty = true;
+	if (fRunner == NULL)
+		fRunner = new BMessageRunner(BMessenger(this), new BMessage(kFlowTick), kFrameTime);
+	Invalidate();
+}
+
+
+void
 FlowView::_Hint(const std::string& text, float seconds)
 {
 	fHint = text;

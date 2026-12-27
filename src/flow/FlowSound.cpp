@@ -232,6 +232,23 @@ FlowSound::FadeOut(float seconds)
 }
 
 
+void
+FlowSound::Unfade()
+{
+	if (!fFading)
+		return;
+	fFading = false;
+	if (fSynth == NULL)
+		return;
+	for (int index = 0; index < kChannelCount; index++) {
+		fVolume[index] = fVolumeTo[index];
+		fReverbSend[index] = fReverbSendTo[index];
+		fSynth->ControlChange(static_cast<uchar>(index + 1), kVolume, static_cast<uchar>(fVolume[index]));
+		fSynth->ControlChange(static_cast<uchar>(index + 1), kReverbSend, static_cast<uchar>(fReverbSend[index]));
+	}
+}
+
+
 /** everything that rings is switched off, and what was waiting is dropped */
 void
 FlowSound::_Silence()

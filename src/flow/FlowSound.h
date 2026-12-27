@@ -45,6 +45,8 @@ public:
 	void			SetMuted(bool muted);
 	/** the volume of every channel goes down to nothing over @p seconds (the program is quitting: a soft end, not a cut) */
 	void			FadeOut(float seconds);
+	/** after a fade that did not end the program: the channels have the volumes of the theme again */
+	void			Unfade();
 	bool			Muted() const { return fMuted; }
 	bool			Ready() const { return fReady; }
 	/** true if there is a synthesiser with a SoundFont that will make sound (false: silent, Status() says why) */

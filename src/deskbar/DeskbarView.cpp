@@ -347,6 +347,15 @@ public:
 			where.y = frame.top + (frame.Height() - kIconSize) / 2;
 			Menu()->SetDrawingMode(B_OP_ALPHA);
 			Menu()->DrawBitmap(fIcon, where);
+			if (!IsEnabled()) {
+				// (greyed like the label: the background is laid over the icon, half through)
+				const rgb_color below = Menu()->LowColor();
+				Menu()->PushState();
+				Menu()->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+				Menu()->SetHighColor(below.red, below.green, below.blue, 160);
+				Menu()->FillRect(BRect(where.x, where.y, where.x + kIconSize - 1, where.y + kIconSize - 1));
+				Menu()->PopState();
+			}
 			Menu()->SetDrawingMode(B_OP_COPY);
 			Menu()->MovePenBy(kIconSize + kIconPadding, 0);
 		}
@@ -473,9 +482,36 @@ DeskbarView::_AddContextMenu(BMenu* menu)
 }
 
 
+/** Whether there is a file in this folder or in a folder below it, hidden ones left out: folders alone are nothing to browse. A link counts as a file (it is something to open), it is not followed. */
+static bool
+HasContent(const entry_ref& folder, int depth = 0)
+{
+	BDirectory directory(&folder);
+	std::vector<entry_ref> folders;
+	entry_ref ref;
+	while (directory.GetNextRef(&ref) == B_OK) {
+		if (ref.name[0] == '.')
+			continue;
+		BEntry entry(&ref);
+		if (!entry.IsDirectory())
+			return true;
+		folders.push_back(ref);
+	}
+	// (deeper than this it is taken to have something, rather than to be read to its end)
+	if (depth >= 8)
+		return !folders.empty();
+	for (const entry_ref& each : folders) {
+		if (HasContent(each, depth + 1))
+			return true;
+	}
+	return false;
+}
+
+
 /**
  * The contents of a folder as a menu, nested to any depth like the navigation menus of Tracker: the items are made when the menu opens (a folder is not read before it is looked into),
- * the folders first, then the files, hidden ones left out; a folder is a menu again, and choosing it opens the folder; choosing a file opens it.
+ * the folders first, then the files, hidden ones left out; a folder is a menu again, and choosing it opens the folder; choosing a file opens it. A folder that has no file in it or below it
+ * is greyed.
  */
 class FolderMenu : public BMenu {
 public:
@@ -549,6 +585,13 @@ private:
 		for (const Entry& entry : entries) {
 			if (listed++ >= kMaxFolderEntries)
 				break;
+			if (entry.folder && !HasContent(entry.ref)) {
+				// (the menu is for what is there: a folder without files is shown greyed, with no menu of its own)
+				BMenuItem* nothing = new IconItem(entry.ref.name, NULL, IconOfEntry(entry.ref));
+				nothing->SetEnabled(false);
+				AddItem(nothing);
+				continue;
+			}
 			AddItem(ItemFor(entry.ref, entry.folder, fTarget));
 		}
 		if (entries.empty()) {

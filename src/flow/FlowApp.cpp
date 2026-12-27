@@ -54,6 +54,12 @@ InitialFrame(const FlowOptions& options)
 }
 
 
+/** to the window: the application quits (all of it, not only the flight) */
+static const uint32 kFlowQuit = 'FLqt';
+
+/** to the window: Flow was started again, the flight comes to the front, or back if it was closed */
+static const uint32 kFlowReturn = 'FLrt';
+
 /** The window of Flow: just the picture. The full screen is a window without a border that covers the screen. */
 class FlowWindow : public BWindow {
 public:
@@ -73,14 +79,17 @@ public:
 	{
 		// (the picture fills the window: a view without a layout would keep its size of nothing)
 		BLayoutBuilder::Group<>(this, B_VERTICAL, 0).Add(fView);
-		AddShortcut('Q', B_COMMAND_KEY, new BMessage(B_QUIT_REQUESTED));
+		// (Alt+Q is the one of every window: it quits the application; Alt+W and the close box close the flight)
 		AddShortcut('W', B_COMMAND_KEY, new BMessage(B_QUIT_REQUESTED));
 	}
 
 	virtual bool QuitRequested()
 	{
+		// (a flight that is closed already is not on the screen: only the dialog, or quitting, ends Flow)
+		if (fAlone && !fQuitting)
+			return false;
 		// a soft end: the picture goes dark and the music down (not in the program that makes a movie: it has no one to hear it); a second request ends it at once
-		if (!fFading && !fRendering) {
+		if (!fFading && !fRendering && !fAlone) {
 			fFading = true;
 			fView->FadeOut(1.8f);
 			delete fFadeRunner;
@@ -89,16 +98,13 @@ public:
 		}
 		delete fFadeRunner;
 		fFadeRunner = NULL;
-		if (!fRendering) {
-			// what Flow is left as is the way it starts the next time: the place and size of the window (the one it has when it is not full screen) and the full screen
-			const BRect frame = fFull ? fWindowFrame : Frame();
-			BMessage settings = ReadFlowSettings();
-			settings.RemoveName("window");
-			settings.RemoveName("full_screen");
-			settings.AddRect("window", frame);
-			settings.AddBool("full_screen", fFull);
-			WriteFlowSettings(settings);
+		// closing the flight while the dialog Render movie is open leaves the dialog: the movie can be rendered without the flight (quitting ends both)
+		if (!fQuitting && !fAlone && _FilmDialogShown()) {
+			_CloseFlight();
+			return false;
 		}
+		if (!fRendering && !fAlone)
+			_KeepPlace();
 		_Full(false);
 		delete fCursorRunner;
 		fCursorRunner = NULL;
@@ -158,6 +164,19 @@ public:
 				if (fFilm != NULL)
 					fFilm->PostMessage('FMst');
 				break;
+			case kFlowQuit:
+				fQuitting = true;
+				PostMessage(B_QUIT_REQUESTED);
+				break;
+			case kFlowFilmClosed:
+				if (fAlone) {
+					fQuitting = true;
+					PostMessage(B_QUIT_REQUESTED);
+				}
+				break;
+			case kFlowReturn:
+				_Return();
+				break;
 			case kFlowFadeDone:
 				if (fFading)
 					PostMessage(B_QUIT_REQUESTED);		// (the fade is over: the second request is the real one)
@@ -190,6 +209,61 @@ private:
 			fFilm->Quit();
 			fFilm = NULL;
 		}
+	}
+
+	/** what Flow is left as is the way it starts the next time: the place and size of the window (the one it has when it is not full screen) and the full screen */
+	void _KeepPlace()
+	{
+		const BRect frame = fFull ? fWindowFrame : Frame();
+		BMessage settings = ReadFlowSettings();
+		settings.RemoveName("window");
+		settings.RemoveName("full_screen");
+		settings.AddRect("window", frame);
+		settings.AddBool("full_screen", fFull);
+		WriteFlowSettings(settings);
+	}
+
+	bool _FilmDialogShown()
+	{
+		if (fFilm == NULL || !fFilm->Lock())
+			return false;
+		const bool shown = !fFilm->IsHidden();
+		fFilm->Unlock();
+		return shown;
+	}
+
+	void _TellDialog(bool alone)
+	{
+		if (fFilm == NULL)
+			return;
+		BMessage message(kFlowFilmAlone);
+		message.AddBool("alone", alone);
+		fFilm->PostMessage(&message);
+	}
+
+	/** the flight goes, the program and the dialog stay */
+	void _CloseFlight()
+	{
+		_KeepPlace();
+		_Full(false);
+		fFading = false;
+		fAlone = true;
+		fView->Rest();
+		Hide();
+		_TellDialog(true);
+	}
+
+	void _Return()
+	{
+		if (fAlone) {
+			fAlone = false;
+			fView->Wake();
+			Show();
+			_TellDialog(false);
+		}
+		if (IsMinimized())
+			Minimize(false);
+		Activate();
 	}
 
 	void _Full(bool on)
@@ -234,6 +308,8 @@ private:
 	bool		fFading;		///< the soft end has begun (the next request to quit is the real one)
 	time_t		fSince;			///< the time frame of a review (0: everything)
 	bool		fRendering;		///< this program makes a movie
+	bool		fQuitting = false;	///< the application was asked to quit
+	bool		fAlone = false;		///< the flight is closed, only the dialog Render movie is left
 };
 
 
@@ -248,14 +324,9 @@ public:
 	{
 		if (message->what == kFlowFilmProgress && fWindow != NULL)
 			fWindow->PostMessage(message);
-		else if (message->what == B_SILENT_RELAUNCH && fWindow != NULL) {
-			if (fWindow->Lock()) {
-				if (fWindow->IsMinimized())
-					fWindow->Minimize(false);
-				fWindow->Activate();
-				fWindow->Unlock();
-			}
-		} else
+		else if (message->what == B_SILENT_RELAUNCH && fWindow != NULL)
+			fWindow->PostMessage(kFlowReturn);
+		else
 			BApplication::MessageReceived(message);
 	}
 
@@ -264,7 +335,7 @@ public:
 		// the window ends a movie that is being made, in its own thread: waiting here would hold the lock of the application, and the small dialog that says what is being waited for could not be drawn
 		if (fWindow != NULL && BMessenger(fWindow).IsValid() && !fQuitAsked) {
 			fQuitAsked = true;
-			fWindow->PostMessage(B_QUIT_REQUESTED);
+			fWindow->PostMessage(kFlowQuit);
 			return false;
 		}
 		return BApplication::QuitRequested();
