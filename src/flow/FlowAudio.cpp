@@ -91,7 +91,7 @@ OfflineSynth::OfflineSynth()
 	fThemeApplied(false),
 	fPeak(0)
 {
-	for (int i = 0; i < 7; i++)
+	for (int i = 0; i < kChannelCount; i++)
 		fProgram[i] = fVolume[i] = fReverbSend[i] = fVolumeTo[i] = fReverbSendTo[i] = fVolumeFrom[i] = fReverbSendFrom[i] = 0;
 }
 
@@ -143,17 +143,26 @@ OfflineSynth::ApplyTheme(int theme)
 		return;
 	fluid_synth_t* synth = static_cast<fluid_synth_t*>(fSynth);
 	const SoundTheme& sound = SoundThemeAt(theme);
+	const bool arranged = sound.arrangement != nullptr || SoundThemeAt(fTheme).arrangement != nullptr;
+	fTheme = theme;
 	SetRoom(synth, sound.reverb);
+	// (the synthesiser of the window has the chorus on; the movie has it for the arranged theme, which asks for it, and stays as it was for the others)
+	fluid_synth_set_chorus_on(synth, sound.arrangement != nullptr ? 1 : 0);
+	fLfoExpression = fLfoPan = -1;
 	for (int index = 0; index < kChannelCount; index++) {
-		const bool layer = index < 6;
-		const bool improv = index == kImprovChannel - 1;
-		const int program = layer ? sound.voices[index].program : improv ? sound.improv.program : sound.bed2.program;
-		const int volume = layer ? sound.voices[index].volume : improv ? (sound.improv.active ? sound.improv.volume : 0) : sound.bed2.volume;
-		const int reverb = layer ? sound.voices[index].reverbSend : improv ? sound.improv.reverbSend : sound.bed2.reverbSend;
+		const ChannelSetup setup = SetupOf(sound, index + 1);
+		const int program = setup.program;
+		const int volume = setup.volume;
+		const int reverb = setup.reverbSend;
 		fProgram[index] = program;
 		fluid_synth_cc(synth, index, kBankSelect, 0);
 		fluid_synth_program_change(synth, index, program);
-		fluid_synth_cc(synth, index, kPan, 64);
+		fluid_synth_cc(synth, index, kPan, setup.pan);
+		if (arranged) {
+			for (const auto& control : SetupControls(setup))
+				fluid_synth_cc(synth, index, control.first, control.second);
+			fluid_synth_pitch_bend(synth, index, 8192);
+		}
 		fVolumeTo[index] = volume;
 		fReverbSendTo[index] = reverb;
 		if (!fThemeApplied) {
@@ -216,7 +225,9 @@ OfflineSynth::_Send(const Pending& event)
 			fluid_synth_cc(synth, channel, kBankSelect, 0);
 			fluid_synth_program_change(synth, channel, fProgram[event.channel - 1]);
 		}
-		fluid_synth_cc(synth, channel, kPan, event.pan);
+		const Arrangement* arrangement = SoundThemeAt(fTheme).arrangement;
+		if (arrangement == nullptr || event.channel != arrangement->lfo.channel)		// (the auto-pan has the place of that channel)
+			fluid_synth_cc(synth, channel, kPan, event.pan);
 		fluid_synth_noteon(synth, channel, event.note, event.velocity);
 		fHeld[key]++;
 	} else {
@@ -240,6 +251,15 @@ OfflineSynth::Advance(double seconds, int frames, std::vector<int16_t>* out)
 		const Pending event = fQueue.begin()->second;
 		fQueue.erase(fQueue.begin());
 		_Send(event);
+	}
+	if (const Arrangement* arrangement = SoundThemeAt(fTheme).arrangement) {
+		const Lfo& lfo = arrangement->lfo;
+		int expression, pan;
+		LfoValues(lfo, fTime, &expression, &pan);
+		if (lfo.channel > 0 && expression != fLfoExpression)
+			fluid_synth_cc(synth, lfo.channel - 1, 11, fLfoExpression = expression);
+		if (lfo.channel > 0 && pan != fLfoPan)
+			fluid_synth_cc(synth, lfo.channel - 1, kPan, fLfoPan = pan);
 	}
 	if (fRamping) {
 		const float t = std::min(1.0f, static_cast<float>((fTime - fRampStart) / 1.5));

@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <utility>
 #include <vector>
 
 #include "FlowScene.h"
@@ -66,7 +67,60 @@ struct Improvisation {
 
 inline constexpr int kAccompanimentChannel = 7;
 inline constexpr int kImprovChannel = 8;
-inline constexpr int kChannelCount = 8;		///< the six layers, the second voice of the bed, the improvising voice
+inline constexpr int kChannelCount = 9;		///< the six layers, the second voice of the bed, the improvising voice, and one more for an arranged theme
+/** An arranged theme (Arrangement) has no second voice of the bed and no improvisation: their channels and the last one carry the echoes and the harmony of its lead. */
+inline constexpr int kEchoChannel = 7;
+inline constexpr int kEcho2Channel = 8;
+inline constexpr int kHarmonyChannel = 9;		///< (not 10: that is the percussion of General MIDI)
+
+/** How a channel is set up (FlowSound and OfflineSynth do the same with it, see SetupControls()). */
+struct ChannelSetup {
+	int		program = 0;		///< General MIDI, 0 based
+	int		volume = 0;			///< controller 7
+	int		reverbSend = 0;		///< controller 91
+	int		pan = 64;			///< controller 10 (the notes of a voice of the graph bring their own)
+	int		chorus = 0;			///< controller 93
+	int		modulation = 0;		///< controller 1
+	// Controllers 73 and 74 (attack, brightness) do nothing with GeneralUser GS. These two are offsets of generators of the SoundFont, sent as its NRPN messages:
+	int		attack = 0;			///< attackVolEnv in timecents, more than 0 is a softer onset
+	int		filter = 0;			///< initialFilterFc in cents, less than 0 is darker
+};
+
+/** A tremolo and auto-pan that runs by itself on a channel: expression (controller 11) and pan (controller 10) as sine waves. */
+struct Lfo {
+	int		channel = 0;		///< 1 based, 0: none
+	float	tremoloHz = 0;
+	int		expressionLow = 127, expressionHigh = 127;
+	float	panHz = 0;
+	int		panLow = 64, panHigh = 64;
+};
+
+/** the values of an Lfo at a time */
+void LfoValues(const Lfo& lfo, double seconds, int* expression, int* pan);
+
+/** one chord of a progression: MIDI notes in the registers of the voices */
+struct Chord {
+	int		bass;				///< the pedal of the Context
+	int		topic[4];			///< the voicing of the keyboard
+	int		strings[3];			///< the swell of the strings (the Concepts)
+	int		node[6];			///< what the arpeggios of the plucked voice are picked from, ascending
+};
+
+/**
+ * A theme that is written out: it has a home key of its own instead of the key of the Context, a chord progression on a tempo grid that all voices follow, and a lead
+ * with echoes. The voices of the SoundTheme still say the registers, strengths, lengths and rests of the layers.
+ */
+struct Arrangement {
+	int				root;				///< pitch class of the key
+	float			tempo;				///< beats a minute; four to a bar
+	int				barsPerChord;
+	const Chord*	chords;
+	int				chordCount;
+	ChannelSetup	channels[kChannelCount];
+	Lfo				lfo;
+	float			echoBeats[2];		///< when the lead is heard again, in beats
+	float			echoStrength[2];	///< the velocity of an echo against that of the lead
+};
 
 /** How much of the cooldown of a voice (and of the cooldown scale of its theme) counts: the themes are tuned against each other, this makes them all denser (the music was too thin on a real graph). */
 inline constexpr float kCooldownFactor = 0.8f;
@@ -84,9 +138,16 @@ struct SoundTheme {
 	Improvisation	improv;				///< a voice that plays along between the notes of the nodes (active = false: none)
 	float			swell = 0;			///< 0, or how far the loudness of the voices rises and falls in a slow wave of about a minute (0.3: a third louder at the crest, a third softer in the trough): intensity
 	int				beatSnap = 0;		///< 0, or into how many parts a stroke of the beat (bed2, kBeat) is divided: the voices start on these parts, so that everything is in the same rhythm
+	const Arrangement*	arrangement = nullptr;	///< a theme that is written out (the Epic)
 };
 
 const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Epic
+
+/** how a channel (1 .. kChannelCount) of a theme is set up */
+ChannelSetup SetupOf(const SoundTheme& theme, int channel);
+
+/** the controller messages (number, value) beyond program, volume, reverb and pan that put a channel in the state of @p setup; also what undoes those of an arranged theme */
+std::vector<std::pair<int, int>> SetupControls(const ChannelSetup& setup);
 
 /** a note that is to sound `delay` seconds from now, for `duration` seconds */
 struct NoteEvent {
@@ -100,6 +161,9 @@ struct NoteEvent {
 	bool	expressive = false;
 	float	bend = 0;			///< semitones below the note that it starts at, 0 = dead on (the range of the pitch bend is the two semitones of General MIDI)
 	float	vibrato = 0;		///< 0 .. 1, how deep the vibrato (modulation wheel) becomes after about a third of a second
+	// a sung lead (the guitar of the Epic): a picked onset that settles, a bend up into the note (`bend`), a vibrato that blooms (`vibrato`) and a tail that eases out
+	bool	lead = false;
+	float	bendTime = 0;		///< seconds that the bend takes to reach the note
 };
 
 /** a controller that is set some time after the start of a note */
@@ -130,7 +194,7 @@ public:
 	int				Root() const { return fRoot; }
 
 	/** the bed starts again with the next frame (after a mute or a change of the theme) */
-	void			Restart() { fBedNext = 0; fGroovePos = 0; fBeatNext = 0; fBeatOrigin = -1; fImproNext = 0; fRestarted = true; }
+	void			Restart() { fBedNext = 0; fGroovePos = 0; fBeatNext = 0; fBeatOrigin = -1; fImproNext = 0; fRestarted = true; fOrigin = -1; }
 
 	/** the notes for the events of one step of the scene; @p now is a clock in seconds that goes on while the flight is paused (the bass does not stop) */
 	void			Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes);
@@ -150,6 +214,14 @@ private:
 	/** a little off the beat: the time of the eighth note @p grid (counted from the origin of the groove) with swing, and a human unevenness of up to @p jitter seconds */
 	double			_Feel(double on, long long grid, double jitter, const SoundTheme& sound);
 	bool			_Voice(const Item& item, int layer, int degree, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	/** Compose() of an arranged theme */
+	void			_Arranged(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	void			_Pedal(float delay, bool strong, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	/** what an item of a layer plays in the chord of the moment, if its voice is not resting */
+	void			_ArrangedVoice(const Item& item, int layer, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	void			_Lead(uint32_t hash, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes);
+	/** the delay that puts a note on the next sixteenth of the grid */
+	float			_OnGrid(double now, float delay, const Arrangement& arrangement) const;
 
 	int				fTheme;
 	int				fRoot;
@@ -171,6 +243,16 @@ private:
 	int				fBeatCount = 0;
 	double			fImproNext = 0;
 	int				fImproNote = -1;	///< the last note of the improvisation
+	// an arranged theme
+	double			fOrigin = -1;		///< the time of the first beat of the grid, -1 before the start
+	long			fBar = 0;			///< the bar that the pedal was played for last
+	long			fChordBar = 0;		///< the bar that the chord of the moment began in
+	int				fChord = 0;
+	bool			fMoveOn = false;	///< another Context was entered: the next chord comes with the next bar
+	int				fArpeggio = 0;		///< where the arpeggios are, so that one goes on from the last
+	int				fLeadNote = -1;
+	double			fLeadUntil = 0;		///< the lead sings one note at a time
+	double			fLeadAsked = -1000;	///< when a Label last wanted the lead (several together bring its harmony)
 	uint32_t		fRandom = 2463534242u;
 };
 

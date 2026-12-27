@@ -5,7 +5,7 @@
 
 /**
  * Writes the music of a flight of SEN Flow as a Standard MIDI file, to listen to it on any machine (macOS plays a .mid file with its General MIDI synthesiser):
- * `flow-midi <out.mid> [theme 0..2] [seconds] [seed]`. The graph is a made-up one with four Contexts, so this tells the character of the music, not the one of a real graph.
+ * `flow-midi <out.mid> [theme 0..6] [seconds] [seed]`. The graph is a made-up one with four Contexts, so this tells the character of the music, not the one of a real graph.
  */
 
 #include <stdio.h>
@@ -83,25 +83,33 @@ main(int argc, char** argv)
 	const double ticksPerSecond = 960;		// 480 per quarter note at 120 beats a minute
 
 	std::vector<Event> events;
-	for (int layer = 0; layer < 6; layer++) {
-		const VoiceSound& voice = sound.voices[layer];
-		const unsigned char channel = static_cast<unsigned char>(layer);
-		events.push_back({0, 0, {static_cast<unsigned char>(0xc0 | channel), static_cast<unsigned char>(voice.program)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 7, static_cast<unsigned char>(voice.volume)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 91, static_cast<unsigned char>(voice.reverbSend)}});
+	const auto controller = [&](long tick, int channel, int number, int value) {
+		events.push_back({tick, 0, {static_cast<unsigned char>(0xb0 | (channel - 1)), static_cast<unsigned char>(number), static_cast<unsigned char>(value)}});
+	};
+	for (int channel = 1; channel <= kChannelCount; channel++) {
+		const ChannelSetup setup = SetupOf(sound, channel);
+		events.push_back({0, 0, {static_cast<unsigned char>(0xc0 | (channel - 1)), static_cast<unsigned char>(setup.program)}});
+		controller(0, channel, 7, setup.volume);
+		controller(0, channel, 91, setup.reverbSend);
+		controller(0, channel, 10, setup.pan);
+		if (sound.arrangement != nullptr) {
+			for (const auto& control : SetupControls(setup))
+				controller(0, channel, control.first, control.second);
+		}
 	}
-	{
-		const Accompaniment& other = sound.bed2;
-		const unsigned char channel = static_cast<unsigned char>(kAccompanimentChannel - 1);
-		events.push_back({0, 0, {static_cast<unsigned char>(0xc0 | channel), static_cast<unsigned char>(other.program)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 7, static_cast<unsigned char>(other.volume)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 91, static_cast<unsigned char>(other.reverbSend)}});
-	}
-	if (sound.improv.active) {
-		const unsigned char channel = static_cast<unsigned char>(kImprovChannel - 1);
-		events.push_back({0, 0, {static_cast<unsigned char>(0xc0 | channel), static_cast<unsigned char>(sound.improv.program)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 7, static_cast<unsigned char>(sound.improv.volume)}});
-		events.push_back({0, 0, {static_cast<unsigned char>(0xb0 | channel), 91, static_cast<unsigned char>(sound.improv.reverbSend)}});
+	const Lfo lfo = sound.arrangement != nullptr ? sound.arrangement->lfo : Lfo();
+	if (lfo.channel > 0) {
+		// the tremolo and the auto-pan, 20 times a second
+		int lastExpression = -1, lastPan = -1;
+		for (int step = 0; step < 20 * seconds; step++) {
+			int expression, pan;
+			LfoValues(lfo, step / 20.0, &expression, &pan);
+			const long tick = static_cast<long>(step / 20.0 * ticksPerSecond);
+			if (expression != lastExpression)
+				controller(tick, lfo.channel, 11, lastExpression = expression);
+			if (pan != lastPan)
+				controller(tick, lfo.channel, 10, lastPan = pan);
+		}
 	}
 	double now = 0;
 	int count = 0;
@@ -115,7 +123,17 @@ main(int argc, char** argv)
 			const long on = static_cast<long>((now + note.delay) * ticksPerSecond);
 			const long off = on + static_cast<long>(note.duration * ticksPerSecond);
 			const unsigned char channel = static_cast<unsigned char>(note.channel - 1);
-			events.push_back({on, 1, {static_cast<unsigned char>(0xb0 | channel), 10, static_cast<unsigned char>(note.pan)}});
+			if (note.channel != lfo.channel)
+				events.push_back({on, 1, {static_cast<unsigned char>(0xb0 | channel), 10, static_cast<unsigned char>(note.pan)}});
+			for (const ControlStep& step : ExpressionOf(note)) {
+				// (what is at the start of a note comes before its note on: order 1)
+				const long tick = on + static_cast<long>(step.at * ticksPerSecond);
+				const unsigned char value = static_cast<unsigned char>(step.value & 0x7f);
+				if (step.kind == ControlStep::kPitchBend)
+					events.push_back({tick, 1, {static_cast<unsigned char>(0xe0 | channel), value, static_cast<unsigned char>((step.value >> 7) & 0x7f)}});
+				else
+					events.push_back({tick, 1, {static_cast<unsigned char>(0xb0 | channel), static_cast<unsigned char>(step.kind == ControlStep::kModulation ? 1 : 11), value}});
+			}
 			events.push_back({on, 2, {static_cast<unsigned char>(0x90 | channel), static_cast<unsigned char>(note.note), static_cast<unsigned char>(note.velocity)}});
 			events.push_back({off, 0, {static_cast<unsigned char>(0x80 | channel), static_cast<unsigned char>(note.note), 0}});
 			count++;

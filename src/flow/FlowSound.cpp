@@ -60,7 +60,7 @@ FlowSound::FlowSound()
 	fStatus("not started"),
 	fLock(create_sem(1, "flow sound"))
 {
-	for (int i = 0; i < 7; i++)
+	for (int i = 0; i < kChannelCount; i++)
 		fProgram[i] = 0;
 }
 
@@ -176,21 +176,28 @@ FlowSound::ApplyTheme(int theme)
 	fWantedTheme = theme;
 	if (fSynth == NULL)
 		return;
+	// (an arranged theme sets more of the channels, which has to be undone when it is left)
+	const bool arranged = SoundThemeAt(theme).arrangement != nullptr || SoundThemeAt(fTheme).arrangement != nullptr;
 	fTheme = theme;
 	const SoundTheme& sound = SoundThemeAt(theme);
 	be_synth->SetReverb(static_cast<reverb_mode>(sound.reverb));
+	fLfoExpression = fLfoPan = -1;
 	for (int index = 0; index < kChannelCount; index++) {
-		const bool layer = index < 6;
-		const bool improv = index == kImprovChannel - 1;
-		const int program = layer ? sound.voices[index].program : improv ? sound.improv.program : sound.bed2.program;
-		const int volume = layer ? sound.voices[index].volume : improv ? (sound.improv.active ? sound.improv.volume : 0) : sound.bed2.volume;
-		const int reverb = layer ? sound.voices[index].reverbSend : improv ? sound.improv.reverbSend : sound.bed2.reverbSend;
+		const ChannelSetup setup = SetupOf(sound, index + 1);
+		const int program = setup.program;
+		const int volume = setup.volume;
+		const int reverb = setup.reverbSend;
 		const uchar channel = static_cast<uchar>(index + 1);
 		// (the voices that ring keep the instrument they began with; the new instrument is for the notes that follow)
 		fProgram[index] = program;
 		fSynth->ControlChange(channel, kBankSelect, 0);
 		fSynth->ProgramChange(channel, static_cast<uchar>(program));
-		fSynth->ControlChange(channel, kPan, 64);
+		fSynth->ControlChange(channel, kPan, static_cast<uchar>(setup.pan));
+		if (arranged) {
+			for (const auto& control : SetupControls(setup))
+				fSynth->ControlChange(channel, static_cast<uchar>(control.first), static_cast<uchar>(control.second));
+			fSynth->PitchBend(channel, 0, 64);
+		}
 		fVolumeTo[index] = volume;
 		fReverbSendTo[index] = reverb;
 		if (!fThemeApplied) {
@@ -208,6 +215,14 @@ FlowSound::ApplyTheme(int theme)
 		fRamping = true;
 	}
 	fThemeApplied = true;
+}
+
+
+int
+FlowSound::_LfoChannel() const
+{
+	const Arrangement* arrangement = SoundThemeAt(fTheme).arrangement;
+	return arrangement != nullptr ? arrangement->lfo.channel : 0;
 }
 
 
@@ -306,7 +321,8 @@ FlowSound::_Send(const Pending& event)
 			fSynth->ControlChange(channel, kBankSelect, 0);
 			fSynth->ProgramChange(channel, static_cast<uchar>(fProgram[event.channel - 1]));
 		}
-		fSynth->ControlChange(channel, kPan, static_cast<uchar>(event.pan));
+		if (event.channel != _LfoChannel())		// (the auto-pan has the place of that channel)
+			fSynth->ControlChange(channel, kPan, static_cast<uchar>(event.pan));
 		fSynth->NoteOn(channel, static_cast<uchar>(event.note), static_cast<uchar>(event.velocity));
 		fHeld[key]++;
 	} else {
@@ -332,6 +348,16 @@ FlowSound::Tick()
 		fQueue.erase(fQueue.begin());
 		if (!fMuted)
 			_Send(event);
+	}
+	if (!fMuted && fSynth != NULL && _LfoChannel() > 0) {
+		// the tremolo and the auto-pan of the arranged theme: sent when a value changes
+		const Lfo& lfo = SoundThemeAt(fTheme).arrangement->lfo;
+		int expression, pan;
+		LfoValues(lfo, static_cast<double>(now) / 1000000.0, &expression, &pan);
+		if (expression != fLfoExpression)
+			fSynth->ControlChange(static_cast<uchar>(lfo.channel), 11, static_cast<uchar>(fLfoExpression = expression));
+		if (pan != fLfoPan)
+			fSynth->ControlChange(static_cast<uchar>(lfo.channel), kPan, static_cast<uchar>(fLfoPan = pan));
 	}
 	if (fFading && fSynth != NULL) {
 		// the volume of every channel goes down with the square of the time left: it sounds even, as a fade does

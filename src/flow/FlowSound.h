@@ -67,6 +67,7 @@ private:
 	void			_Init();
 	void			_Send(const Pending& event);
 	void			_Silence();
+	int				_LfoChannel() const;	///< the channel of the tremolo of the theme, 0 if it has none
 	std::string		_FindSoundFont();
 
 	BMidiSynth*		fSynth;
@@ -91,6 +92,7 @@ private:
 	bool			fFading = false;
 	bigtime_t		fFadeStart = 0, fFadeLength = 1;
 	int				fFadeSent[kChannelCount];
+	int				fLfoExpression = -1, fLfoPan = -1;		///< what the tremolo sent last
 	bool			fThemeApplied;						///< a theme has been set up before (the first one is set at once)
 	sem_id			fLock;			///< guards fStatus (the thread writes it)
 };

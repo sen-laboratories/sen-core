@@ -130,7 +130,7 @@ struct Theme {
 	Rgb			accentSoft;
 	float		speed;			///< the drift, 1 = balanced
 	float		sway;			///< how much roll and sway
-	float		pace;			///< how fast the roll, the sway and the turn go, in step with the tempo of the music (1 = a stroke every two seconds; the Epic pad every four: 0.55)
+	float		pace;			///< how fast the roll, the sway and the turn go, in step with the tempo of the music (1 = a stroke every two seconds; a bar of the Epic every three and a half: 0.57)
 };
 
 inline constexpr int kThemeCount = 7;

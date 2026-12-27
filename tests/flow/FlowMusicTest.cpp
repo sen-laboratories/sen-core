@@ -113,23 +113,60 @@ main()
 	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 108.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
-	// Epic (prog rock), after the specification: Dorian, the big hall (the cavern, with the high sends of the atmospheric voices and moderate ones for the plucked bass and guitar), fretless bass,
-	// electric grand, Mellotron-like synth strings, pan flute, brightness and a mellow JAZZ guitar (the steel guitar was too close to the Asian pluck; no overdriven one), a Soundtrack pad whose strokes are the pulse, no improvising voice, a wave of intensity
+	// Epic (prog rock), after the addendum of the specification: E Aeolian in the cavern, fretless bass, Rhodes, strings, overdriven and harmonic guitar, steel guitar;
+	// written out (a key, a chord progression and a tempo of its own), no pad, no improvising voice, no brass
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
-		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[5] == 9 && epic.scale[6] == 10 && epic.reverb == kReverbCavern);
-		CHECK(epic.voices[0].program == 35 && epic.voices[1].program == 2 && epic.voices[2].program == 51 && epic.voices[3].program == 75 && epic.voices[4].program == 100 && epic.voices[5].program == 26);
-		CHECK(epic.bed2.program == 97 && epic.bed2.mode == Accompaniment::kBeat && epic.bed2.beat > 1.5f && epic.beatSnap > 0 && epic.improv.active && epic.improv.phrases && epic.improv.program == 2 && !epic.improv.expressive && epic.voices[1].volume >= 80 && epic.voices[1].volume <= 95 && epic.improv.velocity <= 46 && epic.improv.volume <= 80);		// (present, but a keyboard under the others)
-		CHECK(epic.voices[1].velocity >= 38 && epic.voices[1].velocity <= 52 && epic.voices[2].velocity >= 38 && epic.voices[2].velocity <= 52);
-		CHECK(epic.voices[5].velocity >= 38 && epic.voices[5].velocity <= 52 && epic.voices[5].reverbSend >= 65 && epic.voices[5].reverbSend <= 75 && epic.voices[0].reverbSend >= 65 && epic.voices[0].reverbSend <= 75);
-		CHECK(epic.voices[1].reverbSend >= 95 && epic.improv.reverbSend >= 95 && epic.voices[2].reverbSend >= 95 && epic.bed2.reverbSend >= 95 && epic.voices[4].reverbSend >= 95);
-		CHECK(epic.voices[1].duration * epic.durationScale >= 6.0f && epic.voices[2].duration * epic.durationScale >= 3.0f && epic.voices[2].duration * epic.durationScale <= 5.0f);
-		CHECK(epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale >= 0.4f - 1e-4f && epic.voices[5].cooldown * kCooldownFactor * epic.cooldownScale <= 0.55f + 1e-4f);
-		CHECK(epic.swell > 0.1f && epic.swell < 0.5f);
-		CHECK(epic.cooldownScale < SoundThemeAt(1).cooldownScale);
-		CHECK(epic.reverb == SoundThemeAt(1).reverb);
-		for (int t = 0; t < kThemeCount; t++)
-			CHECK((t == 6) == (SoundThemeAt(t).swell > 0.0f));
+		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[5] == 8 && epic.scale[6] == 10 && epic.reverb == kReverbCavern);
+		CHECK(epic.arrangement != nullptr && epic.arrangement->root == 4 && epic.arrangement->tempo == 68.0f && epic.bed2.mode == Accompaniment::kNone && !epic.improv.active);
+		const int programs[] = {35, 4, 48, 29, 31, 25, 29, 29, 29};
+		const int volumes[] = {96, 104, 82, 84, 72, 90, 52, 34, 64};
+		const int sends[] = {68, 94, 104, 116, 108, 84, 127, 127, 120};
+		for (int channel = 1; channel <= kChannelCount; channel++) {
+			const ChannelSetup setup = SetupOf(epic, channel);
+			CHECK(setup.program == programs[channel - 1] && setup.volume == volumes[channel - 1] && setup.reverbSend == sends[channel - 1]);
+			if (channel <= 6)
+				CHECK(setup.program == epic.voices[channel - 1].program && setup.volume == epic.voices[channel - 1].volume && setup.reverbSend == epic.voices[channel - 1].reverbSend);
+		}
+		CHECK(SetupOf(epic, kEchoChannel).pan == 34 && SetupOf(epic, kEcho2Channel).pan == 98 && SetupOf(epic, kHarmonyChannel).pan == 48 && kHarmonyChannel != 10);
+		CHECK(SetupOf(epic, 2).chorus == 52 && SetupOf(epic, 4).chorus == 60);
+		for (int i = 0; i < epic.arrangement->chordCount; i++) {
+			const Chord& chord = epic.arrangement->chords[i];
+			CHECK(InScale(chord.bass, 4, epic) && chord.bass >= 40 && chord.bass <= 45);
+			for (int note : chord.topic)
+				CHECK(InScale(note, 4, epic) && note >= epic.voices[1].low && note <= epic.voices[1].high);
+			for (int note : chord.strings)
+				CHECK(InScale(note, 4, epic) && note >= epic.voices[2].low && note <= epic.voices[2].high);
+			for (int n = 0; n < 6; n++)
+				CHECK(InScale(chord.node[n], 4, epic) && chord.node[n] >= epic.voices[5].low && chord.node[n] <= epic.voices[5].high && (n == 0 || chord.node[n] > chord.node[n - 1]));
+		}
+		// the themes that are not written out keep the plain set up: nothing of the arrangement stays behind
+		for (int t = 0; t < 6; t++) {
+			for (int channel = 1; channel <= kChannelCount; channel++) {
+				const ChannelSetup setup = SetupOf(SoundThemeAt(t), channel);
+				CHECK(SoundThemeAt(t).arrangement == nullptr && setup.chorus == 0 && setup.attack == 0 && setup.filter == 0 && setup.pan == 64);
+			}
+		}
+		// the controllers: an offset of 0 is the middle of the NRPN
+		const std::vector<std::pair<int, int>> controls = SetupControls(ChannelSetup());
+		CHECK((controls == std::vector<std::pair<int, int>>{{93, 0}, {1, 0}, {11, 127}, {99, 120}, {98, 34}, {38, 0}, {6, 64}, {99, 120}, {98, 8}, {38, 0}, {6, 64}}));
+		// the Suitcase tremolo: about 3.8 Hz between 56 and 127, the auto-pan about half as fast between 40 and 88
+		int low = 127, high = 0, left = 127, right = 0, turns = 0, last = 0, rising = 0;
+		for (int step = 0; step < 4000; step++) {
+			int expression, pan;
+			LfoValues(epic.arrangement->lfo, step / 400.0, &expression, &pan);
+			low = std::min(low, expression);
+			high = std::max(high, expression);
+			left = std::min(left, pan);
+			right = std::max(right, pan);
+			if (step > 0 && expression != last) {
+				const int direction = expression > last ? 1 : -1;
+				turns += rising != 0 && direction != rising;
+				rising = direction;
+			}
+			last = expression;
+		}
+		CHECK(epic.arrangement->lfo.channel == 2 && low == 56 && high == 127 && left == 40 && right == 88 && turns >= 74 && turns <= 78);
 	}
 	// the Cathedral does not stack more voices than the other themes (it used to sound 9 notes at once on average, the others 6 to 8)
 	{
@@ -174,6 +211,8 @@ main()
 	// a flight of four minutes in each theme: every note is of the scale of its time, in its register, within the cap
 	for (int t = 0; t < kThemeCount; t++) {
 		const SoundTheme& theme = SoundThemeAt(t);
+		if (theme.arrangement != nullptr)
+			continue;		// (the written out theme: its own flight below)
 		Scene scene(&snapshot, 5);
 		Composer composer;
 		composer.SetTheme(t);
@@ -314,6 +353,131 @@ main()
 		if (getenv("FLOW_MUSIC_VERBOSE"))
 			printf("%s: %d notes in four minutes, key changes %d, per layer %d %d %d %d %d %d, most in five seconds %d\n", theme.name, total, keyChanges, perLayer[0],
 				perLayer[1], perLayer[2], perLayer[3], perLayer[4], perLayer[5], worst);
+	}
+
+	// a flight of four minutes in the Epic: chords of the progression on the bar lines, one lead with its two echoes, rolling arpeggios, everything on the sixteenths
+	{
+		const SoundTheme& epic = SoundThemeAt(6);
+		const double beat = 60.0 / epic.arrangement->tempo, sixteenth = beat / 4, bar = beat * 4;
+		Scene scene(&snapshot, 5);
+		Composer composer;
+		composer.SetTheme(6);
+		std::vector<double> pedals;
+		std::set<int> basses, leads;
+		std::map<int, int> perChannel;
+		int bad = 0, offGrid = 0, outside = 0, loud = 0, echoBad = 0, harmonyBad = 0, leadOverlap = 0, arpeggioBad = 0, panBad = 0, expressionBad = 0;
+		double now = 0, origin = -1, leadEnd = 0;
+		int slowFigures = 0, quickFigures = 0;
+		for (int frame = 0; frame < 30 * 240; frame++) {
+			std::vector<FocusEvent> events;
+			scene.Step(1.0f / 30, &events);
+			now += 1.0 / 30;
+			std::vector<NoteEvent> notes;
+			composer.Compose(events, snapshot, now, &notes);
+			for (size_t i = 0; i < notes.size(); i++) {
+				const NoteEvent& note = notes[i];
+				const double start = now + note.delay;
+				perChannel[note.channel]++;
+				bad += !InScale(note.note, composer.Root(), epic) || note.delay < 0 || note.duration < 0.5f;
+				panBad += note.pan < 10 || note.pan > 118;
+				if (note.channel == 1) {
+					if (origin < 0)
+						origin = start;
+					pedals.push_back(start);
+					basses.insert(note.note);
+					outside += note.note < 40 || note.note > 45;
+					loud += note.velocity < 62 || note.velocity > 72;
+					continue;
+				}
+				// (the voicing of the keyboard is rolled: 90 ms a note; the arpeggios go by sixteenths or eighths)
+				const double k = (start - origin) / sixteenth;
+				offGrid += std::fabs(k - std::round(k)) * sixteenth > (note.channel == 2 ? 0.28 : 0.001);
+				if (note.channel <= 6) {
+					const VoiceSound& voice = epic.voices[note.channel - 1];
+					outside += note.note < voice.low || note.note > voice.high;
+					loud += note.velocity < 40 || note.velocity > voice.velocity;
+				}
+				if (note.channel == 4) {
+					leads.insert(note.note);
+					leadOverlap += start < leadEnd - 1e-6;
+					leadEnd = start + note.duration;
+					// the two echoes follow it in the list
+					echoBad += i + 2 >= notes.size() || notes[i + 1].channel != kEchoChannel || notes[i + 2].channel != kEcho2Channel;
+					for (int e = 0; e < 2 && i + 2 < notes.size(); e++) {
+						const NoteEvent& echo = notes[i + 1 + e];
+						echoBad += echo.note != note.note || std::fabs(echo.delay - note.delay - epic.arrangement->echoBeats[e] * beat) > 0.001
+							|| std::fabs(echo.velocity - note.velocity * epic.arrangement->echoStrength[e]) > 1 || echo.pan != (e == 0 ? 34 : 98);
+					}
+					// a picked onset, a bend up into the note, a vibrato that blooms, a tail that eases out
+					const std::vector<ControlStep> steps = ExpressionOf(note);
+					float last = -1;
+					int firstExpression = -1, lastExpression = -1, firstBend = -1, lastBend = -1, deepest = 0, atOnset = -1;
+					for (const ControlStep& step : steps) {
+						expressionBad += step.at < last || step.at > note.duration;
+						last = step.at;
+						if (step.kind == ControlStep::kExpression) {
+							firstExpression = firstExpression < 0 ? step.value : firstExpression;
+							lastExpression = step.value;
+						} else if (step.kind == ControlStep::kPitchBend) {
+							firstBend = firstBend < 0 ? step.value : firstBend;
+							lastBend = step.value;
+						} else {
+							atOnset = atOnset < 0 ? step.value : atOnset;
+							deepest = std::max(deepest, step.value);
+						}
+					}
+					expressionBad += note.note != 0 && (firstExpression != 122 || lastExpression != 34 || (firstBend != 4096 && firstBend != 0) || lastBend != 8192 || atOnset != 0
+						|| deepest < 70 || deepest > 82);
+				}
+				if (note.channel == kHarmonyChannel) {
+					bool found = false;
+					for (const NoteEvent& lead : notes) {
+						const int under = lead.note - note.note;
+						found = found || (lead.channel == 4 && std::fabs(lead.delay - note.delay) < 0.001 && (under == 3 || under == 4 || under == 6 || under == 7));
+					}
+					harmonyBad += !found;
+				}
+				if (note.channel == 6 && (i == 0 || notes[i - 1].channel != 6)) {
+					const bool slow = i + 1 < notes.size() && notes[i + 1].delay - note.delay > beat / 3;
+					const double step = slow ? beat / 2 : sixteenth;
+					slowFigures += slow;
+					quickFigures += !slow;
+					for (int n = 1; n < 4; n++)
+						arpeggioBad += i + n >= notes.size() || notes[i + n].channel != 6 || std::fabs(notes[i + n].delay - note.delay - n * step) > 0.001 || notes[i + n].duration < (slow ? 2.6f : 1.8f)
+							|| notes[i + n].duration > (slow ? 3.4f : 2.4f);
+				}
+			}
+		}
+		if (getenv("FLOW_MUSIC_VERBOSE")) {
+			printf("Epic, notes in four minutes:");
+			for (const auto& count : perChannel)
+				printf(" channel %d: %d", count.first, count.second);
+			printf("\n");
+		}
+		CHECK(composer.Root() == 4 && bad == 0 && offGrid == 0 && outside == 0 && loud == 0 && panBad == 0);
+		CHECK(echoBad == 0 && harmonyBad == 0 && leadOverlap == 0 && arpeggioBad == 0 && expressionBad == 0);
+		CHECK(slowFigures >= 20 && quickFigures >= 20);
+		// the pedal is struck with every bar
+		bool steady = pedals.size() >= static_cast<size_t>(230 / bar);
+		for (size_t i = 1; i < pedals.size(); i++)
+			steady = steady && std::fabs(pedals[i] - pedals[i - 1] - bar) < 0.04;
+		CHECK(steady);
+		CHECK(basses.size() == 4 && leads.size() >= 6);
+		CHECK(perChannel[4] >= 30 && perChannel[4] <= 100 && perChannel[2] >= 80 && perChannel[3] >= 45 && perChannel[6] >= 200 && perChannel[6] <= 1200);
+		CHECK(perChannel[kEchoChannel] == perChannel[4] && perChannel[kEcho2Channel] == perChannel[4] && perChannel[kHarmonyChannel] < perChannel[4]);
+	}
+
+	// (the test graph has no Tags) a Tag chimes one high glassy note of the chord
+	{
+		Composer composer;
+		composer.SetTheme(6);
+		std::vector<NoteEvent> ignored, notes;
+		composer.Compose({}, snapshot, 99, &ignored);
+		FocusEvent event;
+		event.item = snapshot.IndexOf("ctx0-2");
+		event.layer = Layer::Tag;
+		composer.Compose({event}, snapshot, 100, &notes);
+		CHECK(notes.size() == 1 && notes[0].channel == 5 && notes[0].note >= 76 && notes[0].note <= 91 && notes[0].velocity >= 42 && notes[0].velocity <= 52);
 	}
 
 	// paused: no events, the bed goes on all the same
@@ -547,8 +711,8 @@ main()
 		CHECK(newKey);
 	}
 
-	// the themes with a stroke to count by (Asian: the Taiko, Epic: the pad): every voice (the nodes, the bed, the flute) starts on a quarter of a stroke, so that it is all in one rhythm
-	for (int snapTheme : {3, 6}) {
+	// the theme with a stroke to count by (Asian: the Taiko): every voice (the nodes, the bed, the flute) starts on a quarter of a stroke, so that it is all in one rhythm
+	for (int snapTheme : {3}) {
 		Scene scene(&snapshot, 5);
 		Composer composer;
 		composer.SetTheme(snapTheme);
@@ -574,7 +738,7 @@ main()
 		CHECK(off == 0);
 	}
 	for (int t = 0; t < kThemeCount; t++)
-		CHECK((t == 3 || t == 6) == (SoundThemeAt(t).beatSnap > 0));
+		CHECK((t == 3) == (SoundThemeAt(t).beatSnap > 0));
 
 	// there is always a Context: the bass begins with the very first frame, before any event, in every theme, and a Context that is entered then changes the key
 	for (int theme = 0; theme < kThemeCount; theme++) {

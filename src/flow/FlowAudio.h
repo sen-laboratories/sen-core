@@ -11,8 +11,6 @@
 
 #include "FlowMusic.h"
 
-#include "FlowMusic.h"
-
 namespace sen {
 namespace flow {
 
@@ -70,6 +68,8 @@ private:
 	bool			fRamping;
 	bool			fThemeApplied;
 	float			fPeak;
+	int				fTheme = 0;
+	int				fLfoExpression = -1, fLfoPan = -1;		///< what the tremolo sent last
 };
 
 }	// namespace flow

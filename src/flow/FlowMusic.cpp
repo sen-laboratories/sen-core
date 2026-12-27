@@ -17,6 +17,30 @@ const int kLydian[] = {0, 2, 4, 6, 7, 9, 11};
 const int kDorian[] = {0, 2, 3, 5, 7, 9, 10};
 const int kMixolydian[] = {0, 2, 4, 5, 7, 9, 10};		// the sunny scale of the groove
 const int kRyukyu[] = {0, 4, 5, 7, 11};		// the bright pentatonic scale of the Okinawan islands: a major third and a leading note, light and curious
+const int kAeolian[] = {0, 2, 3, 5, 7, 8, 10};	// natural minor: the Epic, in E
+
+// The Epic: Em9 - Cmaj7 - Gmaj7(add9) - D/F# - Am9, two bars each at 68 beats a minute. The bass is a pedal between E2 and A2 (the E stays under the Cmaj7).
+const Chord kEpicChords[] = {
+	/* Em9      */ {40, {55, 59, 62, 66}, {59, 64, 67}, {52, 59, 64, 66, 67, 71}},
+	/* Cmaj7/E  */ {40, {48, 55, 59, 64}, {60, 64, 71}, {55, 60, 64, 67, 71, 72}},
+	/* Gmaj7add9*/ {43, {59, 62, 66, 69}, {59, 62, 67}, {55, 59, 62, 66, 69, 71}},
+	/* D/F#     */ {42, {57, 62, 64, 66}, {57, 62, 66}, {54, 57, 62, 64, 66, 69}},
+	/* Am9      */ {45, {55, 60, 64, 71}, {60, 64, 69}, {57, 60, 64, 67, 69, 71}},
+};
+
+// (program, volume, reverb, pan, chorus, modulation, attack, filter)
+const Arrangement kEpic = {4, 68.0f, 2, kEpicChords, 5, {
+	/* Context  Fretless Bass        */ {35, 96, 68, 64, 0, 20},
+	/* Topic    Electric Piano 1     */ {4, 104, 94, 64, 52, 54},
+	/* Concept  String Ensemble 1    */ {48, 82, 104, 70, 0, 30},
+	/* Label    Overdriven Guitar    */ {29, 84, 116, 74, 60, 0},
+	/* Tag      Guitar Harmonics     */ {31, 72, 108, 84, 0, 0},
+	/* Node     Steel Guitar         */ {25, 90, 84, 48, 0, 0},
+	/* echo 1: left, soft and dark   */ {29, 52, 127, 34, 88, 0, 2000, -2000},
+	/* echo 2: right, further away   */ {29, 34, 127, 98, 90, 0, 2400, -2600},
+	/* harmony below the lead        */ {29, 64, 120, 48, 0, 0, 800, -900}},
+	/* the Suitcase tremolo of the piano */ {2, 3.8f, 56, 127, 1.9f, 40, 88},
+	{0.75f, 1.5f}, {0.58f, 0.42f}};
 
 /** the keys that a Context may have: a chain of fifths (B flat, F, C, G, D), so that the change from one to the next shares nearly all notes */
 const int kRoots[] = {10, 5, 0, 7, 2};
@@ -83,19 +107,18 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
 		/* Muted Guitar: the chops on the offbeats */ {28, Accompaniment::kWithBed, 55, 67, 54, 0.3f, 82, 35, 0.0f}, 108.0f,
 		/* the Piano, soft, that frames the groove: a chord on the first beat of a round, an answer on the third, a pickup before a fill */ {true, 0, 52, 84, 50, 0.0f, 0.0f, 0.0f, 92, 55, false}},
-	// Epic (prog rock), after the specification: a widescreen soundscape of warm keyboards and a resonant acoustic guitar, with nothing brittle in it (no electric guitar: its patches are harsh in a SoundFont):
-	// a singing fretless bass under a slowly breathing Soundtrack pad (a stroke of the pad every four seconds is the pulse that all the voices start on), long chords of an electric grand deep in the room, Mellotron-like
-	// Synth Strings, a breathy Pan Flute, shimmering Brightness for the tags and a mellow jazz guitar for the nodes (the electric grand also plays slow phrases of its own between the notes), in the Dorian mode; a big hall; the loudness rises and falls in a slow wave (swell)
-	{"Epic", kDorian, 7, kReverbCavern, 1.1f, 1.0f, {
-		/* Context  Fretless Bass      */ {35, 36, 47, 60, 5.0f, 4.0f, 90, 70},
-		/* Topic    Electric Grand Piano */ {2, 43, 64, 46, 7.0f, 2.0f, 88, 115},
-		/* Concept  Synth Strings 2    */ {51, 55, 76, 46, 4.5f, 2.4f, 82, 105},
-		/* Label    Pan Flute          */ {75, 72, 88, 54, 2.2f, 1.6f, 80, 85},
-		/* Tag      FX Brightness      */ {100, 79, 96, 44, 1.6f, 1.2f, 76, 105},
-		/* Node     Jazz Guitar        */ {26, 52, 76, 50, 3.0f, 0.55f, 92, 70}},
-		/* FX Soundtrack: a long swell for every Context and then one every four seconds (the pulse) */ {97, Accompaniment::kBeat, 48, 67, 44, 6.0f, 84, 105, 4.0f}, 0.0f,
-		/* the Electric Grand: slow phrases between the notes, plain, like a keyboard solo in the haze of the pad */ {true, 2, 52, 76, 44, 2.0f, 2.5f, 6.0f, 76, 115, true, false}, 0.2f,
-		/* every voice starts on a quarter of that pulse: one rhythm */ 4},
+	// Epic (prog rock), after the addendum of the specification: a singing fretless bass as a pedal, a Rhodes with the Suitcase tremolo, chamber strings, rolling steel guitar
+	// arpeggios, glassy harmonics and a sung lead on the overdriven guitar with a ping-pong echo, in a cavern. It is written out (kEpic): its own key, chords and tempo.
+	// (the strength of a voice is the top of its range, see _ArrangedVoice; the Context rests one bar, which is how often the pedal is struck)
+	// The levels are those of the addendum.
+	{"Epic", kAeolian, 7, kReverbCavern, 1.0f, 1.0f, {
+		/* Context  Fretless Bass      */ {35, 40, 45, 72, 3.7f, 3.53f, 96, 68},
+		/* Topic    Electric Piano 1   */ {4, 48, 71, 68, 6.0f, 6.6f, 104, 94},
+		/* Concept  String Ensemble 1  */ {48, 55, 76, 60, 5.0f, 6.5f, 82, 104},
+		/* Label    Overdriven Guitar  */ {29, 76, 88, 98, 4.0f, 4.4f, 84, 116},
+		/* Tag      Guitar Harmonics   */ {31, 76, 91, 52, 3.0f, 1.5f, 72, 108},
+		/* Node     Steel Guitar       */ {25, 52, 79, 56, 3.0f, 2.0f, 90, 84}},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}, 0.0f, 0, &kEpic},
 };
 
 float
@@ -111,6 +134,59 @@ const SoundTheme&
 SoundThemeAt(int index)
 {
 	return kThemes[((index % kThemeCount) + kThemeCount) % kThemeCount];
+}
+
+
+ChannelSetup
+SetupOf(const SoundTheme& theme, int channel)
+{
+	const int index = channel - 1;
+	if (index < 0 || index >= kChannelCount)
+		return ChannelSetup();
+	if (theme.arrangement != nullptr)
+		return theme.arrangement->channels[index];
+	ChannelSetup setup;
+	if (index < 6) {
+		setup.program = theme.voices[index].program;
+		setup.volume = theme.voices[index].volume;
+		setup.reverbSend = theme.voices[index].reverbSend;
+	} else if (channel == kAccompanimentChannel) {
+		setup.program = theme.bed2.program;
+		setup.volume = theme.bed2.volume;
+		setup.reverbSend = theme.bed2.reverbSend;
+	} else if (channel == kImprovChannel) {
+		setup.program = theme.improv.program;
+		setup.volume = theme.improv.active ? theme.improv.volume : 0;
+		setup.reverbSend = theme.improv.reverbSend;
+	}
+	return setup;
+}
+
+
+std::vector<std::pair<int, int>>
+SetupControls(const ChannelSetup& setup)
+{
+	std::vector<std::pair<int, int>> controls = {{93, setup.chorus}, {1, setup.modulation}, {11, 127}};
+	// an offset of a generator of the SoundFont as the NRPN of SoundFont 2: 99 = 120, 98 = the generator, the value around 8192 in the data entry
+	const auto offset = [&](int generator, int amount) {
+		const int value = 8192 + amount / 2;		// (both generators count in steps of 2)
+		controls.insert(controls.end(), {{99, 120}, {98, generator}, {38, value & 0x7f}, {6, (value >> 7) & 0x7f}});
+	};
+	offset(34, setup.attack);		// attackVolEnv
+	offset(8, setup.filter);		// initialFilterFc
+	return controls;
+}
+
+
+void
+LfoValues(const Lfo& lfo, double seconds, int* expression, int* pan)
+{
+	const double turn = 2 * 3.14159265358979;
+	const auto wave = [&](float hertz, int low, int high) {
+		return static_cast<int>(std::lround((low + high) / 2.0 + (high - low) / 2.0 * std::sin(seconds * hertz * turn)));
+	};
+	*expression = wave(lfo.tremoloHz, lfo.expressionLow, lfo.expressionHigh);
+	*pan = wave(lfo.panHz, lfo.panLow, lfo.panHigh);
 }
 
 
@@ -495,6 +571,31 @@ std::vector<ControlStep>
 ExpressionOf(const NoteEvent& note)
 {
 	std::vector<ControlStep> steps;
+	if (note.lead) {
+		// the pick: full before the note begins, then it settles within a sixth of a second
+		steps.push_back({0.0f, ControlStep::kExpression, 122});
+		for (int i = 1; i <= 4; i++)
+			steps.push_back({0.04f * i, ControlStep::kExpression, 122 - 5 * i});
+		// the bend up into the note, eased
+		const int slides = note.bend > 0.01f ? 6 : 0;
+		for (int i = 0; i <= slides; i++) {
+			const float t = slides > 0 ? static_cast<float>(i) / slides : 1.0f;
+			const float left = note.bend * (1.0f - t) * (1.0f - t);
+			steps.push_back({slides > 0 ? note.bendTime * t : 0.0f, ControlStep::kPitchBend, 8192 - static_cast<int>(std::lround(left * 4096.0f))});
+		}
+		// the vibrato: none at the pick, it blooms from a quarter of a second on
+		const int deep = static_cast<int>(std::lround(127 * note.vibrato));
+		steps.push_back({0.0f, ControlStep::kModulation, 0});
+		steps.push_back({0.25f, ControlStep::kModulation, deep / 4});
+		steps.push_back({0.4f, ControlStep::kModulation, deep * 2 / 3});
+		steps.push_back({0.55f, ControlStep::kModulation, deep});
+		// the tail eases out over the last 0.4 seconds
+		const float release = std::min(0.4f, note.duration * 0.4f);
+		for (int i = 0; i <= 4; i++)
+			steps.push_back({note.duration - release * (1.0f - i / 4.5f), ControlStep::kExpression, 102 - 17 * i});
+		std::stable_sort(steps.begin(), steps.end(), [](const ControlStep& a, const ControlStep& b) { return a.at < b.at; });
+		return steps;
+	}
 	if (!note.expressive)
 		return steps;
 	// the pitch: it starts below the note and slides up into it over about a tenth of a second (the same rise for every note, so that it sounds like a habit)
@@ -631,12 +732,273 @@ Composer::_Improvise(double now, const SoundTheme& sound, std::vector<NoteEvent>
 }
 
 
+float
+Composer::_OnGrid(double now, float delay, const Arrangement& arrangement) const
+{
+	const double sixteenth = 15.0 / arrangement.tempo;
+	const double on = fOrigin + std::ceil((now + delay - fOrigin) / sixteenth - 1e-6) * sixteenth;
+	return static_cast<float>(std::max(0.0, on - now));
+}
+
+
+/** The pedal of the Context: the bass of the chord, struck again with every bar, softer in the second bar of a chord. */
+void
+Composer::_Pedal(float delay, bool strong, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+{
+	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Context)];
+	NoteEvent note;
+	note.channel = static_cast<int>(Layer::Context) + 1;
+	note.note = sound.arrangement->chords[fChord].bass;
+	note.velocity = strong ? voice.velocity : voice.velocity - 10;
+	note.delay = delay;
+	note.duration = voice.duration;
+	note.pan = sound.arrangement->channels[note.channel - 1].pan;
+	notes->push_back(note);
+}
+
+
+/** The lead: one note of the chord, near the one before, so that it sings a line; then its two echoes, and a second guitar below when several Labels come together. */
+void
+Composer::_Lead(uint32_t hash, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+{
+	const Arrangement& arrangement = *sound.arrangement;
+	const bool cluster = now - fLeadAsked < 3.0;
+	fLeadAsked = now;
+	const VoiceSound& voice = sound.voices[static_cast<int>(Layer::Label)];
+	const double start = now + delay;
+	if (start < fLeadUntil || now - fLast[static_cast<int>(Layer::Label)] < voice.cooldown * sound.cooldownScale * kCooldownFactor)
+		return;
+
+	const Chord& chord = arrangement.chords[fChord];
+	std::vector<int> tones;		// the notes of the chord in the register of the lead
+	for (int note = voice.low; note <= voice.high; note++) {
+		bool inChord = false;
+		for (int tone : chord.topic)
+			inChord = inChord || note % 12 == tone % 12;
+		if (inChord || note % 12 == chord.bass % 12)
+			tones.push_back(note);
+	}
+	if (tones.empty())
+		return;
+	// (the next note of the chord above or below the last one, sometimes the one after it; the line turns back at the ends of the register)
+	int index = static_cast<int>(hash % tones.size());
+	if (fLeadNote >= 0) {
+		int above = 0;
+		while (above < static_cast<int>(tones.size()) && tones[above] <= fLeadNote)
+			above++;
+		int below = static_cast<int>(tones.size()) - 1;
+		while (below >= 0 && tones[below] >= fLeadNote)
+			below--;
+		const int leap = static_cast<int>((hash >> 8) % 4) == 0 ? 1 : 0;
+		bool up = ((hash >> 12) & 1) != 0;
+		if (above >= static_cast<int>(tones.size()))
+			up = false;
+		if (below < 0)
+			up = true;
+		index = up ? std::min(above + leap, static_cast<int>(tones.size()) - 1) : std::max(below - leap, 0);
+	}
+
+	NoteEvent note;
+	note.channel = static_cast<int>(Layer::Label) + 1;
+	note.note = tones[index];
+	note.velocity = 82 + static_cast<int>(std::lround(16 * Fraction(hash, 12)));		// (strong, for the picked sample)
+	note.delay = delay;
+	note.duration = voice.duration * (0.8f + 0.4f * Fraction(hash, 20));
+	note.pan = arrangement.channels[note.channel - 1].pan;
+	note.lead = true;
+	note.bend = (hash >> 4) % 3 == 0 ? 2.0f : 1.0f;
+	note.bendTime = 0.25f + 0.13f * Fraction(hash, 6);
+	note.vibrato = (70 + 12 * Fraction(hash, 9)) / 127.0f;
+	notes->push_back(note);
+
+	const float beat = 60.0f / arrangement.tempo;
+	const int echoes[2] = {kEchoChannel, kEcho2Channel};
+	for (int i = 0; i < 2; i++) {
+		NoteEvent echo = note;
+		echo.channel = echoes[i];
+		echo.velocity = std::max(1, static_cast<int>(std::lround(note.velocity * arrangement.echoStrength[i])));
+		echo.delay = note.delay + arrangement.echoBeats[i] * beat;
+		echo.pan = arrangement.channels[echo.channel - 1].pan;
+		notes->push_back(echo);
+	}
+	if (cluster) {
+		// a diatonic third below; a fifth when the progression is at home
+		const std::vector<int> scale = ScaleNotes(arrangement.root, sound.scale, sound.scaleSize, note.note - 12, note.note);
+		const int steps = fChord == 0 ? 4 : 2;
+		if (static_cast<int>(scale.size()) > steps) {
+			NoteEvent harmony = note;
+			harmony.channel = kHarmonyChannel;
+			harmony.note = scale[scale.size() - 1 - steps];
+			harmony.pan = arrangement.channels[harmony.channel - 1].pan;
+			notes->push_back(harmony);
+		}
+	}
+
+	fLeadNote = note.note;
+	fLeadUntil = start + note.duration;
+	fLast[static_cast<int>(Layer::Label)] = now;
+	fStarts.push_back(now);
+}
+
+
+void
+Composer::_ArrangedVoice(const Item& item, int layer, float pan, float delay, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+{
+	const Arrangement& arrangement = *sound.arrangement;
+	const uint32_t hash = HashOf(item.id);
+	delay = _OnGrid(now, delay, arrangement);
+	if (layer == static_cast<int>(Layer::Label)) {
+		_Lead(hash, delay, now, sound, notes);
+		return;
+	}
+	const VoiceSound& voice = sound.voices[layer];
+	if (now - fLast[layer] < voice.cooldown * sound.cooldownScale * kCooldownFactor || fStarts.size() >= 9)
+		return;
+
+	const Chord& chord = arrangement.chords[fChord];
+	const float across = std::max(-1.0f, std::min(1.0f, pan));
+	NoteEvent note;
+	note.channel = layer + 1;
+	note.delay = delay;
+	note.duration = voice.duration;
+	note.pan = arrangement.channels[layer].pan;
+	const auto strength = [&](int range, int shift) { return voice.velocity - range + static_cast<int>(std::lround(range * Fraction(hash, shift))); };
+	switch (static_cast<Layer>(layer)) {
+		case Layer::Topic:		// the voicing of the chord, rolled slowly from below
+			note.velocity = strength(10, 12);
+			for (int i = 0; i < 4; i++) {
+				note.note = chord.topic[i];
+				note.delay = delay + 0.09f * i;
+				notes->push_back(note);
+			}
+			break;
+		case Layer::Concept:	// the swell of the strings
+			note.velocity = strength(14, 12);
+			for (int tone : chord.strings) {
+				note.note = tone;
+				notes->push_back(note);
+			}
+			break;
+		case Layer::Tag: {		// one glassy chime
+			std::vector<int> tones;
+			for (int high = voice.low; high <= voice.high; high++) {
+				for (int tone : chord.topic) {
+					if (high % 12 == tone % 12)
+						tones.push_back(high);
+				}
+			}
+			if (tones.empty())
+				return;
+			note.velocity = strength(10, 12);
+			note.note = tones[hash % tones.size()];
+			note.pan = std::max(0, std::min(127, arrangement.channels[layer].pan + static_cast<int>(std::lround(across * 24))));
+			notes->push_back(note);
+			break;
+		}
+		default: {				// a fingerpicked figure of four notes, by turns slow (on the eighths) and quick (on the sixteenths); the next one goes on from here, so that nodes that pass together roll
+			static const int kPick[4] = {0, 2, 1, 3};
+			const bool slow = fArpeggio % 2 == 0;
+			const double step = (slow ? 30.0 : 15.0) / arrangement.tempo;
+			const float ring = voice.duration * (slow ? 1.0f : 0.7f);
+			const int top = voice.velocity;
+			note.pan = 64 + static_cast<int>(std::lround(across * 48));
+			for (int i = 0; i < 4; i++) {
+				note.note = chord.node[(fArpeggio + kPick[i]) % 6];
+				note.velocity = i == 0 ? top - static_cast<int>(std::lround(6 * Fraction(hash, 12))) : top - 14 + static_cast<int>(std::lround(8 * Fraction(hash, 4 * i)));
+				note.delay = delay + static_cast<float>(i * step);
+				note.duration = ring * (0.87f + 0.26f * Fraction(hash, 20));
+				notes->push_back(note);
+			}
+			fArpeggio = (fArpeggio + 1) % 6;
+			break;
+		}
+	}
+	fLast[layer] = now;
+	fStarts.push_back(now);
+}
+
+
+void
+Composer::_Arranged(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, const SoundTheme& sound, std::vector<NoteEvent>* notes)
+{
+	const Arrangement& arrangement = *sound.arrangement;
+	const double bar = 240.0 / arrangement.tempo;
+	fRoot = arrangement.root;
+
+	// the start, and after a change of the theme or a long pause: the progression begins at home
+	if (fOrigin < 0 || now - fOrigin - fBar * bar > 3 * bar) {
+		fOrigin = now;
+		fBar = 0;
+		fChordBar = 0;
+		fChord = 0;
+		fMoveOn = false;
+		fBed = true;
+		fRestarted = false;
+		fLeadUntil = 0;
+		fLeadNote = -1;
+		fBedBeats = 0;
+		_Pedal(0, true, sound, notes);
+	}
+	// (a bar is prepared a little before it begins, so that its pedal is on time)
+	const long at = static_cast<long>((now + 0.1 - fOrigin) / bar);
+	if (at > fBar) {
+		fBar = at;
+		if (fMoveOn || fBar - fChordBar >= arrangement.barsPerChord) {
+			fChord = (fChord + 1) % arrangement.chordCount;
+			fChordBar = fBar;
+			fMoveOn = false;
+		}
+		const float delay = static_cast<float>(std::max(0.0, fOrigin + fBar * bar - now));
+		_Pedal(delay, fBar == fChordBar, sound, notes);
+	}
+
+	for (const FocusEvent& event : events) {
+		if (event.item < 0 || event.item >= snapshot.Count())
+			continue;
+		const Item& item = snapshot.At(event.item);
+		const int layer = static_cast<int>(event.layer);
+		if (layer < 0 || layer > 5)
+			continue;
+		if (event.layer == Layer::Context) {
+			// entering another Context moves the progression on (not the one that the flight begins in)
+			const uint32_t hash = HashOf(item.id);
+			if (hash != fContext && now - fOrigin > bar)
+				fMoveOn = true;
+			fContext = hash;
+			continue;
+		}
+		_ArrangedVoice(item, layer, event.pan, 0, now, sound, notes);
+		if (event.layer != Layer::Node)
+			continue;
+		// what the Node is filed under follows it, one beat after the other (the best connected Topic, Concept, Label and Tag)
+		float delay = 0;
+		for (Layer wanted : {Layer::Topic, Layer::Concept, Layer::Label, Layer::Tag}) {
+			int best = -1;
+			for (int neighbor : snapshot.Neighbors(event.item)) {
+				const Item& other = snapshot.At(neighbor);
+				if (other.layer == wanted && (best < 0 || other.degree > snapshot.At(best).degree))
+					best = neighbor;
+			}
+			if (best < 0)
+				continue;
+			delay += static_cast<float>(60.0 / arrangement.tempo);
+			_ArrangedVoice(snapshot.At(best), static_cast<int>(wanted), event.pan, delay, now, sound, notes);
+		}
+	}
+}
+
+
 void
 Composer::Compose(const std::vector<FocusEvent>& events, const Snapshot& snapshot, double now, std::vector<NoteEvent>* notes)
 {
 	const SoundTheme& sound = SoundThemeAt(fTheme);
 	while (!fStarts.empty() && now - fStarts.front() > 5.0)
 		fStarts.pop_front();
+
+	if (sound.arrangement != nullptr) {
+		_Arranged(events, snapshot, now, sound, notes);
+		return;
+	}
 
 	// (the strokes of the beat are made first, so that the voices can start on its parts, and are added to the notes last)
 	std::vector<NoteEvent> beat;
