@@ -115,7 +115,9 @@ main()
 	CHECK(CappedCreditsSeconds(50, 100, 2.5f) == 22.5f);
 	CHECK(CappedCreditsSeconds(10, 100, 2.5f) == 10.0f);
 	CHECK(CappedCreditsSeconds(50, 0, 2.5f) == 50.0f);
-	CHECK(CappedCreditsSeconds(50, 10, 2.5f) == 3.0f);
+	CHECK(CappedCreditsSeconds(6, 10, 2.5f) == 3.0f);
+	// (never more than three times as fast as its own pace: a short flight keeps a long list readable)
+	CHECK(CappedCreditsSeconds(60, 10, 2.5f) == 20.0f);
 	// (the roll goes in whole pixels, else the lines ripple)
 	CHECK(WholeRollSpeed(2.75f, true) == 3.0f && WholeRollSpeed(2.75f, false) == 3.0f && WholeRollSpeed(1.2f, false) == 1.0f);
 	CHECK(WholeRollSpeed(1.2f, true) == 2.0f && WholeRollSpeed(1.001f, true) == 1.0f && WholeRollSpeed(0.3f, false) == 1.0f);

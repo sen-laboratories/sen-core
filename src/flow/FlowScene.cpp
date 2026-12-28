@@ -188,17 +188,86 @@ Walker::Walker(const Snapshot* snapshot, uint32_t seed, bool tour)
 	if (!fTour)
 		return;
 	fShown.assign(fSnapshot->Count(), 0);
-	if (fSnapshot->Contexts().empty()) {
-		fTourSize = fSnapshot->Count();
-		return;
-	}
-	std::vector<char> counted(fSnapshot->Count(), 0);
+	fOfTour.assign(fSnapshot->Count(), fSnapshot->Contexts().empty() ? 1 : 0);
 	for (int context : fSnapshot->Contexts()) {
-		for (int each : _Around(context)) {
-			fTourSize += counted[each] ? 0 : 1;
-			counted[each] = 1;
+		for (int each : _Around(context))
+			fOfTour[each] = 1;
+	}
+	fTourSize = static_cast<int>(std::count(fOfTour.begin(), fOfTour.end(), 1));
+	fUnseen.assign(fSnapshot->Count(), 0);
+	for (int each = 0; each < fSnapshot->Count(); each++) {
+		for (int neighbor : fSnapshot->Neighbors(each)) {
+			if (neighbor > each && _Counts(each, neighbor)) {
+				fUnseen[each]++;
+				fUnseen[neighbor]++;
+				fRelations++;
+			}
 		}
 	}
+	fUnseenCount = fRelations;
+}
+
+
+bool
+Walker::_Counts(int a, int b) const
+{
+	return fOfTour[a] && fOfTour[b] && fSnapshot->At(a).layer != Layer::Context && fSnapshot->At(b).layer != Layer::Context;
+}
+
+
+void
+Walker::_Remember(int item)
+{
+	if (!fTour)
+		return;
+	if (!fShown[item]) {
+		fShown[item] = 1;
+		fShownCount++;
+	}
+	const std::vector<int>& neighbors = fSnapshot->Neighbors(item);
+	for (int other : fWindow) {
+		if (std::find(neighbors.begin(), neighbors.end(), other) == neighbors.end() || !_Counts(item, other))
+			continue;
+		if (fSeen.insert(std::make_pair(std::min(item, other), std::max(item, other))).second) {
+			fUnseen[item]--;
+			fUnseen[other]--;
+			fUnseenCount--;
+		}
+	}
+	fWindow.push_back(item);
+	while (fWindow.size() > kTogether)
+		fWindow.pop_front();
+}
+
+
+int
+Walker::_NextRelation()
+{
+	const auto onScreen = [this](int item) { return std::find(fWindow.begin(), fWindow.end(), item) != fWindow.end(); };
+	// (a relation that is not seen yet has at most one of its nodes on the screen: the other one completes it)
+	std::vector<int> completes(fSnapshot->Count(), 0);
+	int most = 0;
+	for (int each : fWindow) {
+		for (int neighbor : fSnapshot->Neighbors(each)) {
+			if (!_Counts(each, neighbor) || onScreen(neighbor) || fSeen.count(std::make_pair(std::min(each, neighbor), std::max(each, neighbor))) != 0)
+				continue;
+			most = std::max(most, ++completes[neighbor]);
+		}
+	}
+	std::vector<int> best;
+	for (int each = 0; each < fSnapshot->Count(); each++) {
+		if (most > 0 ? completes[each] == most : fUnseen[each] > 0 && !onScreen(each)) {
+			// (of those that complete as many, the one with the most left; without one, the node with the most left starts anew)
+			if (!best.empty() && fUnseen[each] < fUnseen[best.front()])
+				continue;
+			if (!best.empty() && fUnseen[each] > fUnseen[best.front()])
+				best.clear();
+			best.push_back(each);
+		}
+	}
+	if (best.empty())
+		return -1;
+	return best[std::uniform_int_distribution<size_t>(0, best.size() - 1)(fRandom)];
 }
 
 
@@ -242,6 +311,13 @@ Walker::Done() const
 		return true;
 	if (!fTour)
 		return false;
+	return _FirstPassDone() && fUnseenCount == 0;
+}
+
+
+bool
+Walker::_FirstPassDone() const
+{
 	if (fSnapshot->Contexts().empty())
 		return fShownCount >= fSnapshot->Count();
 	if (fChapterCount == 0 || fAnnounce || _MoreInChapter())
@@ -359,16 +435,23 @@ Walker::Next()
 		fLeft = 0;		// (turned: this chapter ends here)
 	if (fTour && Done())
 		return -1;
+	if (fTour && _FirstPassDone()) {
+		if (fLeftByFirstPass < 0)
+			fLeftByFirstPass = fUnseenCount;
+		const int item = _NextRelation();
+		if (item >= 0) {
+			fAnchor = item;
+			_Remember(item);
+		}
+		return item;
+	}
 	// (a chapter of a tour ends when all of it was shown, not after a number of nodes)
 	if (fChapterCount == 0 || (fTour ? !fAnnounce && !_MoreInChapter() : fLeft <= 0))
 		_StartChapter();
 
 	const size_t keep = static_cast<size_t>(std::min<size_t>(40, std::max<size_t>(1, fMembers.size() / 2)));
 	const auto remember = [this, keep](int item) {
-		if (fTour && !fShown[item]) {
-			fShown[item] = 1;
-			fShownCount++;
-		}
+		_Remember(item);
 		fRecent.push_back(item);
 		while (fRecent.size() > keep)
 			fRecent.pop_front();
@@ -516,7 +599,7 @@ Scene::_Focus(float depth, float x, float y) const
 bool
 Scene::Finished() const
 {
-	if (!fWalker.Done() || fTime < fParams.tourSeconds)
+	if (!fWalker.Done())
 		return false;
 	const float last = fTourZ >= 0 ? fTourZ : fLastZ;
 	return last - fCamera < fParams.bandCentre - fParams.bandHalf;
@@ -631,19 +714,26 @@ Scene::Project(float width, float height, std::vector<Projected>* nodes, std::ve
 
 	if (edges == nullptr)
 		return;
-	std::map<int, int> where;
+	std::multimap<int, int> where;
 	for (size_t i = 0; i < nodes->size(); i++)
 		where.emplace((*nodes)[i].item, static_cast<int>(i));
+	std::set<std::pair<int, int>> drawn;
 	for (size_t i = 0; i < nodes->size(); i++) {
 		for (int neighbor : fSnapshot->Neighbors((*nodes)[i].item)) {
-			const auto found = where.find(neighbor);
-			if (found == where.end() || found->second <= static_cast<int>(i))
+			// (a node can be in the world twice: the line goes to the one that is nearer in depth)
+			int other = -1;
+			const auto range = where.equal_range(neighbor);
+			for (auto each = range.first; each != range.second; ++each) {
+				if (other < 0 || std::fabs((*nodes)[each->second].depth - (*nodes)[i].depth) < std::fabs((*nodes)[other].depth - (*nodes)[i].depth))
+					other = each->second;
+			}
+			if (other < 0 || !drawn.insert(std::make_pair(std::min<int>(i, other), std::max<int>(i, other))).second)
 				continue;
 			const Projected& a = (*nodes)[i];
-			const Projected& b = (*nodes)[found->second];
+			const Projected& b = (*nodes)[other];
 			EdgeLine line;
 			line.a = static_cast<int>(i);
-			line.b = found->second;
+			line.b = other;
 			// (the neighbours of the node in focus light up: the local constellation)
 			line.strength = std::min(a.alpha, b.alpha) * (0.16f + 0.84f * std::max(a.focus, b.focus));
 			if (line.strength > 0.01f)

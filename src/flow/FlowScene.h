@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <deque>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -69,8 +70,9 @@ private:
  */
 class Walker {
 public:
-	/** @p tour: a walk with an end. Every Context has its chapter once, with all that is around it (a node is shown once), then there is nothing more; without
-	 * Contexts, the end is when every node was shown. */
+	/** @p tour: a walk with an end. First every Context has its chapter, with all that is around it (a node is shown once); without Contexts, that is every
+	 * node. A second pass follows for the relations that were not on the screen yet: it brings nodes back only where that shows a new one. Then there is
+	 * nothing more. */
 					Walker(const Snapshot* snapshot, uint32_t seed, bool tour = false);
 
 	/** the next node to show (an index of the snapshot), -1 if the snapshot is empty or a tour is done */
@@ -90,6 +92,11 @@ public:
 	/** a tour: how many nodes had their turn, and how many there are to show */
 	int				Shown() const { return fShownCount; }
 	int				TourSize() const { return fTourSize; }
+	/** a tour: the relations between its nodes (those of a Context aside: its chapter says what belongs to it), and how many were not on the screen yet */
+	int				Relations() const { return fRelations; }
+	int				UnseenRelations() const { return fUnseenCount; }
+	/** a tour: how many of them the first pass left for the second one */
+	int				LeftByFirstPass() const { return fLeftByFirstPass; }
 
 private:
 	void			_StartChapter();
@@ -98,6 +105,13 @@ private:
 	int				_Density(int context) const;
 	/** a tour: whether the chapter that is on has something that was not shown yet */
 	bool			_MoreInChapter() const;
+	/** a tour: every Context had its chapter and every node its turn */
+	bool			_FirstPassDone() const;
+	/** a tour, second pass: the node that shows the most relations that were not seen with the nodes that are on the screen, else a new start */
+	int				_NextRelation();
+	/** a node takes its turn: it is remembered, and its relations to the nodes that are on the screen with it are seen */
+	void			_Remember(int item);
+	bool			_Counts(int a, int b) const;		///< a relation that a tour is to show
 	/** a Context and what is within two relations of it (without the other Contexts): what its chapter is made of */
 	std::vector<int>	_Around(int context) const;
 
@@ -118,6 +132,15 @@ private:
 	int				fShownCount = 0;
 	int				fTourSize = 0;
 	bool			fAllShown = false;	///< the tour is over, the walk goes on
+	/** a tour: the last nodes, which are on the screen together */
+	static constexpr size_t kTogether = 10;
+	std::deque<int>	fWindow;
+	std::set<std::pair<int, int>>	fSeen;
+	std::vector<char>	fOfTour;		///< a tour: the nodes that it shows
+	std::vector<int>	fUnseen;		///< per node, its relations not seen yet
+	int				fRelations = 0;
+	int				fUnseenCount = 0;
+	int				fLeftByFirstPass = -1;
 };
 
 /** The colours and the pace of a theme (the music of the themes is in FlowMusic). */
@@ -191,19 +214,9 @@ struct SceneParams {
 	float	spread = 3.4f;			///< the half width of the world to the sides (and 0.6 of it up and down)
 	float	speed = 0.7f;			///< units of depth per second at the speed 1
 	float	trigger = 0.45f;			///< the focus from which a node is reported
-	bool	tour = false;			///< a flight with an end (see Walker): it is over when every node was shown once and tourSeconds have passed
-	float	tourSeconds = 0;			///< a tour lasts at least so long: a small graph comes round again
+	bool	tour = false;			///< a flight with an end (see Walker): it is over when every node and every relation was on the screen
 	float	turnEvery = 0;			///< seconds between the turns that the flight makes by itself (a movie: no one is there to press R); 0 = none
 };
-
-/** how long a tour of a movie lasts at least: a minute, and one and a half times what the credits would take at their own pace (they get at most a quarter of
- * the flight, see CappedCreditsSeconds(), so a long list rolls about three times as fast and no faster) */
-inline float
-TourSeconds(float creditsSeconds)
-{
-	return creditsSeconds > 40 ? 1.5f * creditsSeconds : 60.0f;
-}
-
 
 /** The flight. Step() moves it on, Project() says what is to be seen. */
 class Scene {
@@ -228,9 +241,7 @@ public:
 	int				ThemeIndex() const { return fTheme; }
 
 	float			Time() const { return fTime; }
-	/** the least time of a tour (see SceneParams), for one that was made before it was known */
-	void			SetTourSeconds(float seconds) { fParams.tourSeconds = seconds; }
-	/** a tour is over: all nodes had their turn, the last of them has flown through the focal band, and tourSeconds have passed */
+	/** a tour is over: all nodes and relations had their turn, and the last node has flown through the focal band */
 	bool			Finished() const;
 	/** a tour: how many nodes had their turn so far */
 	int				Shown() const { return fWalker.Shown(); }

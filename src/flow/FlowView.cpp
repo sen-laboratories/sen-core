@@ -1540,7 +1540,6 @@ FlowView::_RenderTick()
 		}
 		// (how long a tour takes would be known only at its end: it is flown once ahead, so that the progress and the length are right from the start)
 		if (fOptions.renderTour) {
-			fScene->SetTourSeconds(TourSeconds(static_cast<float>(fCreditsFrames) / std::max(1, fOptions.renderFps)));
 			fTourEstimate = _CountTourFrames();
 			// (now the length of the flight is known: the credits that follow it are fitted to it)
 			std::string problem;
@@ -1677,8 +1676,11 @@ FlowView::_CountTourFrames() const
 				ahead.SetTheme(ahead.ThemeIndex() + 1);
 			context = event.item;
 		}
-		if (ahead.Finished())
+		if (ahead.Finished()) {
+			const Walker& walk = ahead.GetWalker();
+			fprintf(stderr, "flow: tour: %d items, %d relations (%d of them in a second pass), %d not shown\n", walk.TourSize(), walk.Relations(), std::max(0, walk.LeftByFirstPass()), walk.UnseenRelations());
 			return frame + 3 * fps;
+		}
 	}
 	return 0;
 }

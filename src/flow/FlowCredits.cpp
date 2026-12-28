@@ -356,7 +356,7 @@ CappedCreditsSeconds(float seconds, float flightSeconds, float hold)
 {
 	if (flightSeconds <= 0)
 		return seconds;
-	return std::min(seconds, std::max(3.0f, flightSeconds / 4 - hold));
+	return std::min(seconds, std::max({3.0f, flightSeconds / 4 - hold, seconds / 3}));
 }
 
 

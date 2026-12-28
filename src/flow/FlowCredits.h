@@ -54,8 +54,9 @@ float CreditsSeconds(float textHeight, float pictureHeight);
 
 /**
  * How long the moving part of the credits gets, so that all of the credits are at most a fifth of the movie (a quarter of the flight): @p seconds is what the
- * text would take at its own pace, @p hold what the end stays after it (that time is not shortened). Never under 3 seconds. A flight of unknown length (0) has
- * no limit.
+ * text would take at its own pace, @p hold what the end stays after it (that time is not shortened). Never under 3 seconds, and never more than three times as
+ * fast as its own pace, or a short flight would leave a long list unreadable (its credits are then more than a fifth). A flight of unknown length (0) has no
+ * limit.
  */
 float CappedCreditsSeconds(float seconds, float flightSeconds, float hold);
 

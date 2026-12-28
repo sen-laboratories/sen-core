@@ -55,6 +55,27 @@ MakeGraph()
 	return graph;
 }
 
+/** how many relations (those of a Context aside) never had both ends within @p together steps of the walk */
+static int
+Apart(const Snapshot& snapshot, const std::vector<int>& walk, size_t together)
+{
+	int apart = 0;
+	for (int each = 0; each < snapshot.Count(); each++) {
+		for (int neighbor : snapshot.Neighbors(each)) {
+			if (neighbor < each || snapshot.At(each).layer == Layer::Context || snapshot.At(neighbor).layer == Layer::Context)
+				continue;
+			bool met = false;
+			for (size_t i = 0; i < walk.size() && !met; i++) {
+				for (size_t back = 1; back <= together && back <= i && !met; back++)
+					met = (walk[i] == each && walk[i - back] == neighbor) || (walk[i] == neighbor && walk[i - back] == each);
+			}
+			apart += !met;
+		}
+	}
+	return apart;
+}
+
+
 int
 main()
 {
@@ -119,16 +140,23 @@ main()
 	Walker empty(new Snapshot(), 1);
 	CHECK(empty.Next() == -1);
 
-	// a tour visits every Context once, shows each of their nodes once, and is done
+	// a tour shows every node, then comes back only for the relations that were not on the screen yet, and is done
 	for (uint32_t seed = 1; seed <= 20; seed++) {
 		Walker tour(&snapshot, seed, true);
 		CHECK(tour.TourSize() == snapshot.Count());
+		std::vector<int> shown;
+		for (int each = tour.Next(); each >= 0 && shown.size() < 5000; each = tour.Next())
+			shown.push_back(each);
+		CHECK(tour.Done() && tour.Next() == -1 && tour.Shown() == tour.TourSize() && tour.UnseenRelations() == 0);
+		CHECK(tour.LeftByFirstPass() > 0);		// (else the second pass would not be tested)
 		std::vector<int> times(snapshot.Count(), 0);
-		int steps = 0;
-		for (int each = tour.Next(); each >= 0 && steps < 1000; each = tour.Next(), steps++)
+		for (int each : shown)
 			times[each]++;
-		CHECK(tour.Done() && tour.Next() == -1 && steps == snapshot.Count() && tour.Shown() == tour.TourSize());
-		CHECK(std::count(times.begin(), times.end(), 1) == snapshot.Count());
+		CHECK(std::count(times.begin(), times.end(), 0) == 0);
+		// (the second pass is no longer than it has to be: at the most a new start and one node for each relation that was left)
+		CHECK(static_cast<int>(shown.size()) <= snapshot.Count() + 2 * std::max(0, tour.LeftByFirstPass()));
+		// (checked from the walk itself: the two ends of every relation came within ten nodes of each other)
+		CHECK(Apart(snapshot, shown, 10) == 0);
 	}
 	{
 		// what is near no Context is not part of the tour; without Contexts the tour is all nodes
@@ -141,7 +169,7 @@ main()
 		int steps = 0;
 		for (int each = tour.Next(); each >= 0 && steps < 1000; each = tour.Next(), steps++)
 			CHECK(with.At(each).id.compare(0, 3, "far") != 0);
-		CHECK(steps == tour.TourSize() && tour.TourSize() == with.Count() - 2);
+		CHECK(steps >= tour.TourSize() && tour.TourSize() == with.Count() - 2 && tour.Done());
 
 		const Snapshot plain(sparse);
 		Walker all(&plain, 7, true);
@@ -161,26 +189,45 @@ main()
 		}
 		CHECK(flight.Finished() && flight.Shown() == flight.TourSize() && frames > 100 && frames < 100000);
 
-		// a tour that lasts longer than it takes to show everything once: the walk goes on, the picture stays full to the last frame
-		CHECK(TourSeconds(0) == 60.0f && TourSeconds(40) == 60.0f && TourSeconds(80) == 120.0f);
+		// after the tour the walk goes on, so that the picture stays full until the last new node has passed
 		{
 			Walker walker(&plain, 7, true);
 			while (walker.Next() >= 0) {
 			}
 			walker.GoOn();
 			CHECK(walker.Next() >= 0 && walker.Done() && walker.Shown() == walker.TourSize());
-			SceneParams longer = params;
-			longer.tourSeconds = 120;
-			Scene going(&plain, 5, longer);
+		}
+		// every relation of a tour is on the screen at some time: a line between two nodes that are clear and in the picture
+		for (uint32_t seed = 1; seed <= 5; seed++) {
+			Scene seen(&snapshot, seed, params);
+			std::set<std::pair<int, int>> drawn;
+			std::vector<Projected> nodes;
+			std::vector<EdgeLine> lines;
 			size_t fewest = 1000;
 			int steps = 0;
-			while (!going.Finished() && steps < 100000) {
-				going.Step(0.05f);
-				fewest = std::min(fewest, going.Slots().size());
+			while (!seen.Finished() && steps < 100000) {
+				seen.Step(0.05f);
+				seen.Project(1280, 720, &nodes, &lines);
+				for (const EdgeLine& line : lines) {
+					const Projected &a = nodes[line.a], &b = nodes[line.b];
+					const auto inPicture = [](const Projected& node) { return node.alpha > 0.5f && node.x > 0 && node.x < 1280 && node.y > 0 && node.y < 720; };
+					if (inPicture(a) && inPicture(b))
+						drawn.insert(std::make_pair(std::min(a.item, b.item), std::max(a.item, b.item)));
+				}
+				fewest = std::min(fewest, seen.Slots().size());
 				steps++;
 			}
-			CHECK(going.Finished() && going.Time() >= 120 && going.Time() < 140 && going.Shown() == going.TourSize());
-			CHECK(fewest >= 15);
+			int relations = 0, missed = 0;
+			for (int each = 0; each < snapshot.Count(); each++) {
+				for (int neighbor : snapshot.Neighbors(each)) {
+					if (neighbor < each || snapshot.At(each).layer == Layer::Context || snapshot.At(neighbor).layer == Layer::Context)
+						continue;
+					relations++;
+					missed += drawn.count(std::make_pair(each, neighbor)) == 0;
+				}
+			}
+			printf("tour %u: %d relations, %d never on the screen\n", seed, relations, missed);
+			CHECK(seen.Finished() && relations > 0 && missed * 20 <= relations && fewest >= 15);
 		}
 		// a copy flies as the original does: that is how the length of a movie of a tour is counted ahead
 		Scene original(&snapshot, 9, params);
