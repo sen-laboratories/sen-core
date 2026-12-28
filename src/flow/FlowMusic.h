@@ -138,10 +138,10 @@ struct SoundTheme {
 	Improvisation	improv;				///< a voice that plays along between the notes of the nodes (active = false: none)
 	float			swell = 0;			///< 0, or how far the loudness of the voices rises and falls in a slow wave of about a minute (0.3: a third louder at the crest, a third softer in the trough): intensity
 	int				beatSnap = 0;		///< 0, or into how many parts a stroke of the beat (bed2, kBeat) is divided: the voices start on these parts, so that everything is in the same rhythm
-	const Arrangement*	arrangement = nullptr;	///< a theme that is written out (the Epic)
+	const Arrangement*	arrangement = nullptr;	///< a theme that is written out (Afterglow)
 };
 
-const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Epic
+const SoundTheme& SoundThemeAt(int index);	///< like ThemeAt(): 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Afterglow
 
 /** how a channel (1 .. kChannelCount) of a theme is set up */
 ChannelSetup SetupOf(const SoundTheme& theme, int channel);
@@ -161,7 +161,7 @@ struct NoteEvent {
 	bool	expressive = false;
 	float	bend = 0;			///< semitones below the note that it starts at, 0 = dead on (the range of the pitch bend is the two semitones of General MIDI)
 	float	vibrato = 0;		///< 0 .. 1, how deep the vibrato (modulation wheel) becomes after about a third of a second
-	// a sung lead (the guitar of the Epic): a picked onset that settles, a bend up into the note (`bend`), a vibrato that blooms (`vibrato`) and a tail that eases out
+	// a sung lead (the guitar of Afterglow): a picked onset that settles, a bend up into the note (`bend`), a vibrato that blooms (`vibrato`) and a tail that eases out
 	bool	lead = false;
 	float	bendTime = 0;		///< seconds that the bend takes to reach the note
 };

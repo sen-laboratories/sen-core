@@ -49,7 +49,6 @@
 #include <cmath>
 #include <vector>
 
-extern char** environ;
 
 namespace sen {
 namespace flow {
@@ -518,14 +517,10 @@ FilmWindow::_Update()
 }
 
 
-/** Flow is started again with the arguments that make a movie: its own file, as a program of its own (not through the roster, which would only bring this Flow to the front) */
+/** Flow is started again with the arguments that make a movie, by its signature as every program: it allows several instances, the movie is made by a second one */
 bool
 FilmWindow::_Launch(const std::string& path)
 {
-	app_info info;
-	if (be_app->GetAppInfo(&info) != B_OK)
-		return false;
-	BPath executable(&info.ref);
 	const int marked = MarkedIndex(fThemeField);
 	const bool cycle = marked < kFirstThemeItem;
 	const int theme = cycle ? fFlightTheme : marked - kFirstThemeItem;
@@ -541,7 +536,7 @@ FilmWindow::_Launch(const std::string& path)
 	snprintf(frames, sizeof(frames), "%d", rate);
 	snprintf(themeText, sizeof(themeText), "%d", theme);
 	snprintf(seedText, sizeof(seedText), "%u", static_cast<unsigned>(fSeed));
-	std::vector<const char*> arguments = {executable.Path(), "--render", path.c_str(), seconds, dimensions, frames, "--theme", themeText, "--background"};
+	std::vector<const char*> arguments = {"--render", path.c_str(), seconds, dimensions, frames, "--theme", themeText, "--background"};
 	if (cycle)
 		arguments.push_back("--cycle");
 	char turnsText[16];
@@ -582,17 +577,10 @@ FilmWindow::_Launch(const std::string& path)
 		if (fCreditsRolling->Value() != B_CONTROL_ON)
 			arguments.push_back("--still-credits");
 	}
-	arguments.push_back(NULL);
-	const thread_id thread = load_image(static_cast<int32>(arguments.size() - 1), arguments.data(), const_cast<const char**>(environ));
-	if (thread < 0)
+	team_id team = -1;
+	if (be_roster->Launch(kFlowSignature, static_cast<int>(arguments.size()), arguments.data(), &team) != B_OK)
 		return false;
-	thread_info threadInfo;
-	if (get_thread_info(thread, &threadInfo) != B_OK) {
-		kill_thread(thread);
-		return false;
-	}
-	fTeam = threadInfo.team;
-	resume_thread(thread);
+	fTeam = team;
 	return true;
 }
 

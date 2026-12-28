@@ -113,11 +113,11 @@ main()
 	CHECK(std::string(SoundThemeAt(5).name) == "Warm Groove" && SoundThemeAt(5).bpm == 108.0f && SoundThemeAt(5).scaleSize == 7 && SoundThemeAt(5).voices[0].program == 33);
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK((t == 5) == (SoundThemeAt(t).bpm > 0.0f));
-	// Epic (prog rock), after the addendum of the specification: E Aeolian in the cavern, fretless bass, Rhodes, strings, overdriven and harmonic guitar, steel guitar;
+	// Afterglow (ambient prog), after the addendum of the specification, where it is still called Epic: E Aeolian in the cavern, fretless bass, Rhodes, strings, overdriven and harmonic guitar, steel guitar;
 	// written out (a key, a chord progression and a tempo of its own), no pad, no improvising voice, no brass
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
-		CHECK(std::string(epic.name) == "Epic" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[5] == 8 && epic.scale[6] == 10 && epic.reverb == kReverbCavern);
+		CHECK(std::string(epic.name) == "Afterglow" && epic.scaleSize == 7 && epic.scale[2] == 3 && epic.scale[5] == 8 && epic.scale[6] == 10 && epic.reverb == kReverbCavern);
 		CHECK(epic.arrangement != nullptr && epic.arrangement->root == 4 && epic.arrangement->tempo == 68.0f && epic.bed2.mode == Accompaniment::kNone && !epic.improv.active);
 		const int programs[] = {35, 4, 48, 29, 31, 25, 29, 29, 29};
 		const int volumes[] = {96, 104, 82, 84, 72, 90, 52, 34, 64};
@@ -355,7 +355,7 @@ main()
 				perLayer[1], perLayer[2], perLayer[3], perLayer[4], perLayer[5], worst);
 	}
 
-	// a flight of four minutes in the Epic: chords of the progression on the bar lines, one lead with its two echoes, rolling arpeggios, everything on the sixteenths
+	// a flight of four minutes in Afterglow: chords of the progression on the bar lines, one lead with its two echoes, rolling arpeggios, everything on the sixteenths
 	{
 		const SoundTheme& epic = SoundThemeAt(6);
 		const double beat = 60.0 / epic.arrangement->tempo, sixteenth = beat / 4, bar = beat * 4;
@@ -449,7 +449,7 @@ main()
 			}
 		}
 		if (getenv("FLOW_MUSIC_VERBOSE")) {
-			printf("Epic, notes in four minutes:");
+			printf("Afterglow, notes in four minutes:");
 			for (const auto& count : perChannel)
 				printf(" channel %d: %d", count.first, count.second);
 			printf("\n");

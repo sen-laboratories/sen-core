@@ -85,6 +85,8 @@ public:
 	void			Steer() { fSteer = true; }
 	/** a tour is done: nothing more will come */
 	bool			Done() const;
+	/** after a tour: the walk goes on as that of an endless flight (Done() stays), so that the flight has something in front of it until it ends */
+	void			GoOn();
 	/** a tour: how many nodes had their turn, and how many there are to show */
 	int				Shown() const { return fShownCount; }
 	int				TourSize() const { return fTourSize; }
@@ -111,10 +113,11 @@ private:
 	int				fLeft;			///< nodes left in this chapter
 	bool			fAnnounce;		///< the next node is the Context of the new chapter
 	bool			fSteer = false;	///< the next chapter is chosen by its density, and the chapter that is on ends now
-	bool			fTour = false;	///< every node once, Context by Context, and then no more
+	bool			fTour = false;	///< every node once, Context by Context
 	std::vector<char>	fShown;		///< a tour: the nodes that had their turn
 	int				fShownCount = 0;
 	int				fTourSize = 0;
+	bool			fAllShown = false;	///< the tour is over, the walk goes on
 };
 
 /** The colours and the pace of a theme (the music of the themes is in FlowMusic). */
@@ -130,11 +133,11 @@ struct Theme {
 	Rgb			accentSoft;
 	float		speed;			///< the drift, 1 = balanced
 	float		sway;			///< how much roll and sway
-	float		pace;			///< how fast the roll, the sway and the turn go, in step with the tempo of the music (1 = a stroke every two seconds; a bar of the Epic every three and a half: 0.57)
+	float		pace;			///< how fast the roll, the sway and the turn go, in step with the tempo of the music (1 = a stroke every two seconds; a bar of Afterglow every three and a half: 0.57)
 };
 
 inline constexpr int kThemeCount = 7;
-const Theme& ThemeAt(int index);	///< 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Epic
+const Theme& ThemeAt(int index);	///< 0 Classical, 1 Cathedral, 2 Modern, 3 Asian (Zen), 4 Deep Space, 5 Warm Groove, 6 Afterglow
 
 /** the look between two themes (@p t 0 is @p from, 1 is @p to; the name is that of @p to) */
 Theme BlendThemes(const Theme& from, const Theme& to, float t);
@@ -147,6 +150,7 @@ struct Slot {
 	int		item = -1;
 	float	x = 0, y = 0;		///< world, from the axis of flight
 	float	z = 0;				///< world depth
+	uint32_t	serial = 0;	///< a number of its own: the same item may be in the world twice
 	bool	triggered = false;	///< it was in the focal band
 };
 
@@ -158,6 +162,7 @@ struct Projected {
 	float	depth = 0;			///< distance from the camera
 	float	alpha = 0;			///< 0 haze .. 1 clear
 	float	focus = 0;			///< 0 .. 1, how much it is in the focal band
+	uint32_t	serial = 0;	///< that of its slot
 };
 
 /** A line between two nodes that are both in the world: indices into the list of Projected. */
@@ -186,9 +191,19 @@ struct SceneParams {
 	float	spread = 3.4f;			///< the half width of the world to the sides (and 0.6 of it up and down)
 	float	speed = 0.7f;			///< units of depth per second at the speed 1
 	float	trigger = 0.45f;			///< the focus from which a node is reported
-	bool	tour = false;			///< a flight with an end (see Walker): every node once, then nothing new comes
+	bool	tour = false;			///< a flight with an end (see Walker): it is over when every node was shown once and tourSeconds have passed
+	float	tourSeconds = 0;			///< a tour lasts at least so long: a small graph comes round again
 	float	turnEvery = 0;			///< seconds between the turns that the flight makes by itself (a movie: no one is there to press R); 0 = none
 };
+
+/** how long a tour of a movie lasts at least: a minute, and one and a half times what the credits would take at their own pace (they get at most a quarter of
+ * the flight, see CappedCreditsSeconds(), so a long list rolls about three times as fast and no faster) */
+inline float
+TourSeconds(float creditsSeconds)
+{
+	return creditsSeconds > 40 ? 1.5f * creditsSeconds : 60.0f;
+}
+
 
 /** The flight. Step() moves it on, Project() says what is to be seen. */
 class Scene {
@@ -213,7 +228,9 @@ public:
 	int				ThemeIndex() const { return fTheme; }
 
 	float			Time() const { return fTime; }
-	/** a tour is over: all nodes had their turn, and the last of them has flown through the focal band */
+	/** the least time of a tour (see SceneParams), for one that was made before it was known */
+	void			SetTourSeconds(float seconds) { fParams.tourSeconds = seconds; }
+	/** a tour is over: all nodes had their turn, the last of them has flown through the focal band, and tourSeconds have passed */
 	bool			Finished() const;
 	/** a tour: how many nodes had their turn so far */
 	int				Shown() const { return fWalker.Shown(); }
@@ -245,6 +262,8 @@ private:
 	float			fBendX = 0;		///< the path of the nodes is drawn to this side (in the picture as it is after the turn), and eases back
 	float			fSwayX, fSwayY;
 	float			fLastZ;			///< where the last node was put
+	uint32_t		fSerial = 0;	///< of the last slot
+	float			fTourZ = -1;		///< a tour: where the last node was put that had its first turn, -1 while there are more to come
 	float			fCursorX, fCursorY;	///< the path of the nodes (a slow wandering line, so that they form a corridor)
 	float			fSway;			///< eased
 	bool			fPaused;

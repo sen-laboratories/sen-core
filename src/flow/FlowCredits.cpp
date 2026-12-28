@@ -6,6 +6,7 @@
 #include "FlowCredits.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace sen {
 namespace flow {
@@ -347,6 +348,44 @@ CreditsSeconds(float textHeight, float pictureHeight)
 		return 0;
 	// (the roll goes from below the picture until the last line has left it at the top)
 	return std::max(8.0f, 12.0f * (textHeight + pictureHeight) / pictureHeight);
+}
+
+
+float
+CappedCreditsSeconds(float seconds, float flightSeconds, float hold)
+{
+	if (flightSeconds <= 0)
+		return seconds;
+	return std::min(seconds, std::max(3.0f, flightSeconds / 4 - hold));
+}
+
+
+float
+WholeRollSpeed(float speed, bool faster)
+{
+	return std::max(1.0f, faster ? std::ceil(speed - 0.05f) : std::floor(speed + 0.5f));
+}
+
+
+void
+BlendShifted(uint8_t* frame, std::size_t frameRow, const uint8_t* layer, std::size_t layerRow, int width, int height, int part)
+{
+	for (int y = 0; y < height; y++) {
+		uint8_t* to = frame + y * frameRow;
+		const uint8_t* upper = layer + y * layerRow;
+		const uint8_t* lower = upper + layerRow;
+		for (int x = 0; x < width; x++, to += 4, upper += 4, lower += 4) {
+			int colour[3], cover = 0;
+			for (int i = 0; i < 3; i++) {
+				colour[i] = (upper[i] * (256 - part) + lower[i] * part) >> 8;
+				cover = std::max(cover, colour[i]);
+			}
+			if (cover == 0)
+				continue;
+			for (int i = 0; i < 3; i++)
+				to[i] = static_cast<uint8_t>(std::min(255, colour[i] + to[i] * (255 - cover) / 255));
+		}
+	}
 }
 
 

@@ -11,6 +11,7 @@
  */
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,28 @@ std::vector<CreditLine> ParseCredits(const std::string& markdown);
  * @p textHeight is the height of all lines as they are drawn, in pixels.
  */
 float CreditsSeconds(float textHeight, float pictureHeight);
+
+/**
+ * How long the moving part of the credits gets, so that all of the credits are at most a fifth of the movie (a quarter of the flight): @p seconds is what the
+ * text would take at its own pace, @p hold what the end stays after it (that time is not shortened). Never under 3 seconds. A flight of unknown length (0) has
+ * no limit.
+ */
+float CappedCreditsSeconds(float seconds, float flightSeconds, float hold);
+
+/** how long the movie takes to go to black at its end */
+inline constexpr float kFadeSeconds = 1.5f;
+
+/**
+ * The speed of a roll in whole pixels a frame, at least one: with a fraction, every line is rounded to the pixels on its own and the lines ripple against each
+ * other. @p faster rounds up (the time is a limit), else to the nearest.
+ */
+float WholeRollSpeed(float speed, bool faster);
+
+/**
+ * @p layer (black, with the text on it, one row higher than the picture) over @p frame, moved up by @p part / 256 of a pixel: between two pixels the two rows
+ * are blended. Both are 4 bytes a pixel; where the layer is black the frame stays as it is.
+ */
+void BlendShifted(uint8_t* frame, std::size_t frameRow, const uint8_t* layer, std::size_t layerRow, int width, int height, int part);
 
 /** Where a roll is, at one frame. */
 struct RollPosition {

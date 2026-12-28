@@ -410,6 +410,8 @@ FlowView::_Frame()
 				fprintf(stderr, "flow: sound: %s\n", fSound.Status().c_str());
 			if (!fSound.Working())
 				_Hint("No sound: " + fSound.Status() + "   (H: help)", 9);
+			else if (fSound.Muted())
+				_Hint("Sound muted   (M: sound on, H: help)", 4);		// (switched off the last time: it would be silent without a word)
 			else
 				_Hint(fSound.Status() + "   (H: help)", 4);
 		}
@@ -616,6 +618,15 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 	const float width = Bounds().Width() + 1, height = Bounds().Height() + 1;
 	const float sx = width / (fBitmap->Bounds().Width() + 1);
 	const float sy = height / (fBitmap->Bounds().Height() + 1);
+	// the names go with the size of the picture, so that a movie looks the same at every size; in the window they are never larger than the text of the system
+	float nameSize = std::max(10.0f, std::floor(height / 50.0f + 0.5f));
+	if (fOptions.render.empty())
+		nameSize = std::min(nameSize, be_plain_font->Size());
+	if (fFonts[TextOp::kName].Size() != nameSize) {
+		fFonts[TextOp::kName].SetSize(nameSize);
+		fFonts[TextOp::kKind].SetSize(std::max(9.0f, nameSize * 0.83f));
+		fFonts[TextOp::kName].GetHeight(&fNameHeight);
+	}
 	const BFont& name = fFonts[TextOp::kName];
 	const BFont& kind = fFonts[TextOp::kKind];
 	const float lineHeight = fNameHeight.ascent + fNameHeight.descent;
@@ -626,14 +637,15 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 		float				current;
 		BRect				area;
 		bool				context = false;
+		bool				crowded = false;
 		float				x, y;
 		std::string			text, type;
 	};
 	std::vector<Candidate> candidates;
-	std::set<int> present;
+	std::set<uint32_t> present;
 	for (const Projected& node : nodes) {
-		present.insert(node.item);
-		const auto known = fLabelAlpha.find(node.item);
+		present.insert(node.serial);
+		const auto known = fLabelAlpha.find(node.serial);
 		const float current = known == fLabelAlpha.end() ? 0.0f : known->second;
 		const Item& item = fSnapshot.At(node.item);
 		// a Context is named whenever it is in the picture and clear enough (it is the key of the music, and the place that the flight is in), not only in the focus
@@ -659,24 +671,31 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 		c.target = inFocus * node.alpha * (edge * edge * (3 - 2 * edge));
 		candidates.push_back(c);
 	}
-	// the ones that are visible already keep their place, then the best in focus; a name never lies over another (at most three that are asked for)
+	// the ones that are visible already keep their place, then the best in focus; a name never lies over another, nor is one there twice (at most three that are
+	// asked for). One that has to make room is gone quickly, and it starts to before the two touch
 	std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
 		const float ka = (a.current > 0.1f ? 2.0f + a.current : a.target) + (a.context ? 4.0f : 0.0f);
 		const float kb = (b.current > 0.1f ? 2.0f + b.current : b.target) + (b.context ? 4.0f : 0.0f);
 		return ka > kb;
 	});
 	std::vector<BRect> placed;
+	std::set<int> named;
+	const float clearance = 0.012f * height;
 	int asked = 0;
 	for (Candidate& c : candidates) {
-		bool free = true;
+		bool free = named.count(c.node->item) == 0;
+		const BRect around = c.area.InsetByCopy(-clearance, -clearance);
 		for (const BRect& other : placed)
-			free = free && !c.area.Intersects(other);
+			free = free && !around.Intersects(other);
+		c.crowded = !free;
 		if (!free || asked >= 3)
 			c.target = 0;
 		else if (c.target > 0.02f && !c.context)
 			asked++;
-		if (free && (c.current > 0.02f || c.target > 0.02f))
+		if (free && (c.current > 0.02f || c.target > 0.02f)) {
 			placed.push_back(c.area);
+			named.insert(c.node->item);
+		}
 	}
 	// the new values: quick enough to be there when the node is, slow to go (about a second)
 	const float dt = std::max(0.0f, std::min(seconds, 0.2f));
@@ -687,13 +706,13 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 			++it;
 	}
 	for (Candidate& c : candidates) {
-		const float tau = c.target > c.current ? 0.35f : 0.9f;
+		const float tau = c.crowded ? 0.12f : c.target > c.current ? 0.35f : 0.9f;
 		const float alpha = c.current + (c.target - c.current) * (1.0f - std::exp(-dt / tau));
 		if (alpha < 0.01f && c.target <= 0.0f) {
-			fLabelAlpha.erase(c.node->item);
+			fLabelAlpha.erase(c.node->serial);
 			continue;
 		}
-		fLabelAlpha[c.node->item] = alpha;
+		fLabelAlpha[c.node->serial] = alpha;
 		if (alpha < 0.02f)
 			continue;
 		TextOp op;
@@ -722,13 +741,14 @@ FlowView::_PlanText(const std::vector<Projected>& nodes, float seconds)
 	const bigtime_t barLeft = fBarUntil - now;
 	if (barLeft > 0) {
 		const float alpha = std::min(1.0f, static_cast<float>(barLeft) / 1000000.0f) * std::min(1.0f, static_cast<float>(now - fBarFrom) / 500000.0f);
-		const float gap = fFonts[TextOp::kBar].StringWidth("MMMM");
-		float widths[kThemeCount], total = 0;
+		float widths[kThemeCount], names = 0;
 		for (int i = 0; i < kThemeCount; i++) {
 			widths[i] = fFonts[i == fScene->ThemeIndex() ? TextOp::kBarSelected : TextOp::kBar].StringWidth(("1 " + std::string(ThemeAt(i).name)).c_str());
-			total += widths[i] + (i > 0 ? gap : 0);
+			names += widths[i];
 		}
-		float x = (width - total) / 2;
+		// (four letters between them, less where the window is narrow: none of the themes is cut off)
+		const float gap = std::max(6.0f, std::min(fFonts[TextOp::kBar].StringWidth("MMMM"), (width - 32 - names) / (kThemeCount - 1)));
+		float x = (width - names - gap * (kThemeCount - 1)) / 2;
 		for (int i = 0; i < kThemeCount; i++) {
 			const bool selected = i == fScene->ThemeIndex();
 			TextOp op;
@@ -792,6 +812,15 @@ FlowView::_DrawText(BView* target)
 	target->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	for (const TextOp& op : fText) {
 		target->SetFont(&fFonts[op.font]);
+		if (op.font == TextOp::kName || op.font == TextOp::kKind) {
+			// (a soft shadow close around the letters of a name, nothing else is painted over: it stays readable on a light picture. Four strings more, a pixel
+			// to each side: each one costs as much as the name itself)
+			const float step = std::max(1.0f, std::floor(fFonts[op.font].Size() / 12.0f + 0.5f));
+			const float sides[][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+			target->SetHighColor(2, 8, 18, static_cast<uint8>(op.alpha * 100 / 255));
+			for (const auto& side : sides)
+				target->DrawString(op.text.c_str(), BPoint(op.x + side[0] * step, op.y + side[1] * step));
+		}
 		target->SetHighColor(op.color.r, op.color.g, op.color.b, op.alpha);
 		target->DrawString(op.text.c_str(), BPoint(op.x, op.y));
 	}
@@ -1510,8 +1539,14 @@ FlowView::_RenderTick()
 			return;
 		}
 		// (how long a tour takes would be known only at its end: it is flown once ahead, so that the progress and the length are right from the start)
-		if (fOptions.renderTour)
+		if (fOptions.renderTour) {
+			fScene->SetTourSeconds(TourSeconds(static_cast<float>(fCreditsFrames) / std::max(1, fOptions.renderFps)));
 			fTourEstimate = _CountTourFrames();
+			// (now the length of the flight is known: the credits that follow it are fitted to it)
+			std::string problem;
+			if (!fOptions.credits.empty() && !_PlanCredits(fBitmap->Bounds().IntegerWidth() + 1, fBitmap->Bounds().IntegerHeight() + 1, &problem))
+				fprintf(stderr, "flow: credits: %s\n", problem.c_str());
+		}
 		// (from here on the frames come as fast as they are made, not by the timer)
 		delete fRunner;
 		fRunner = NULL;
@@ -1535,6 +1570,18 @@ FlowView::_RenderTick()
 		const int credits = fRenderFrame - _FlightFrames();
 		if (fCreditsFrames > 0 && credits >= 0)
 			_DrawCredits(credits);
+		// (the movie ends in black)
+		const int fadeFrames = static_cast<int>(kFadeSeconds * fOptions.renderFps + 0.5f);
+		const int after = _TotalFrames() - 1 - fRenderFrame;
+		if (after < fadeFrames) {
+			const int keep = 256 * std::max(0, after) / std::max(1, fadeFrames);
+			uint8* bits = static_cast<uint8*>(fRenderBitmap->Bits());
+			for (int32 i = 0; i + 3 < fRenderBitmap->BitsLength(); i += 4) {
+				bits[i] = static_cast<uint8>(bits[i] * keep >> 8);
+				bits[i + 1] = static_cast<uint8>(bits[i + 1] * keep >> 8);
+				bits[i + 2] = static_cast<uint8>(bits[i + 2] * keep >> 8);
+			}
+		}
 		fRenderBitmap->Unlock();
 	}
 	if (fTrack->WriteFrames(fRenderBitmap->Bits(), 1) != B_OK) {
@@ -1580,7 +1627,7 @@ FlowView::_RenderTick()
 		// (the percentage is in the title of the window, which is not part of the picture of the movie)
 		if (Window() != NULL) {
 			char title[64];
-			snprintf(title, sizeof(title), "SEN Flow %s movie %d %%", "\xe2\x80\x93", static_cast<int>(100 * _Progress()));
+			snprintf(title, sizeof(title), "SEN Flow %s rendering movie (%d %%)", "\xe2\x80\x93", static_cast<int>(100 * _Progress()));
 			Window()->SetTitle(title);
 		}
 	}
@@ -1803,20 +1850,29 @@ FlowView::_PlanCredits(int width, int height, std::string* problem)
 	fCreditsHeight = y + base;
 	_PreparePlug(base);
 	const float fps = static_cast<float>(std::max(1, fOptions.renderFps));
+	// (left to the text, they are at most a fifth of the movie: 0 = a tour that was not counted yet, its credits are planned again when it was)
+	const int flightFrames = _FlightFrames() != kNoEnd ? _FlightFrames() : fTourEstimate;
+	const float flightSeconds = flightFrames / fps;
+
 	if (fOptions.creditsRolling) {
-		// (the roll begins below the picture and ends with "Made with SEN" in the middle of it, where it slows down to and stays for a moment; a fifth of the picture
-		// lies between the last credit and that)
-		fRollTop = fCreditsHeight - base + height * 0.2f;
+		// (the roll begins below the picture and ends with "Made with SEN" in the middle of it, where it stays for a moment; a whole picture lies between the last
+		// credit and that, so that it comes in as the last line leaves, and from there on, alone, it slows down until it stands)
+		fRollTop = fCreditsHeight - base + height;
 		fRollTravel = height / 2.0f + fRollTop + fPlugHeight / 2;
-		// (the logo glides into its place while the roll slows down: about two seconds, at the speed of the text or of a chosen duration)
-		fRollEase = height * (fOptions.creditsSeconds > 0 ? 0.06f : 0.09f);
+		fRollEase = (height + fPlugHeight) / 2.0f;
 		float hold = 2.5f, rolling = CreditsSeconds(fRollTravel + fRollEase - height, static_cast<float>(height));
 		if (fOptions.creditsSeconds > 0) {
 			hold = std::min(hold, fOptions.creditsSeconds / 4.0f);
 			rolling = fOptions.creditsSeconds - hold;
 		}
-		fRollFrames = std::max(1, static_cast<int>(rolling * fps + 0.5f));
-		fCreditsFrames = fRollFrames + static_cast<int>(hold * fps + 0.5f);
+		float speed = (fRollTravel + fRollEase) / std::max(1.0f, rolling * fps);
+		if (fOptions.creditsSeconds <= 0) {
+			const float capped = CappedCreditsSeconds(rolling, flightSeconds, hold + kFadeSeconds);
+			const bool limited = capped < rolling;
+			speed = WholeRollSpeed((fRollTravel + fRollEase) / std::max(1.0f, capped * fps), limited);
+		}
+		fRollFrames = std::max(1.0f, (fRollTravel + fRollEase) / speed);
+		fCreditsFrames = static_cast<int>(std::ceil(fRollFrames - 0.001f)) + static_cast<int>(hold * fps + 0.5f) + static_cast<int>(kFadeSeconds * fps + 0.5f);
 		fprintf(stderr, "flow: credits: %zu lines from %s, rolling, %.0f seconds\n", fCreditRows.size(), fOptions.credits == "-" ? "the movie" : fOptions.credits.c_str(), fCreditsFrames / fps);
 		return true;
 	}
@@ -1845,12 +1901,22 @@ FlowView::_PlanCredits(int width, int height, std::string* problem)
 	needed.push_back(CreditsPageSeconds(fPlugHeight, static_cast<float>(height)));
 	total += needed.back();
 	// (a time that was asked for is shared among the pages as they need it)
-	const float share = fOptions.creditsSeconds > 0 ? fOptions.creditsSeconds / total : 1.0f;
+	float share = fOptions.creditsSeconds > 0 ? fOptions.creditsSeconds / total : 1.0f, cardShare = share;
+	// (left to the text, the pages before the end card go faster where all would be more than a fifth of the movie)
+	const float card = needed.back();
+	if (fOptions.creditsSeconds <= 0 && total > card) {
+		share = CappedCreditsSeconds(total - card, flightSeconds, card + kFadeSeconds) / (total - card);
+		cardShare = 1.0f;
+	}
 	fCreditsFrames = 0;
 	for (size_t page = 0; page < fCreditPages.size(); page++) {
-		fCreditPages[page].frames = std::max(1, static_cast<int>(needed[page] * share * fps + 0.5f));
+		const float each = page + 1 < fCreditPages.size() ? share : cardShare;
+		fCreditPages[page].frames = std::max(1, static_cast<int>(needed[page] * each * fps + 0.5f));
 		fCreditsFrames += fCreditPages[page].frames;
 	}
+	// (the end card stays while the movie goes to black)
+	fCreditPages.back().frames += static_cast<int>(kFadeSeconds * fps + 0.5f);
+	fCreditsFrames += static_cast<int>(kFadeSeconds * fps + 0.5f);
 	fprintf(stderr, "flow: credits: %zu lines from %s, %zu pages, %.0f seconds\n", fCreditRows.size(), fOptions.credits == "-" ? "the movie" : fOptions.credits.c_str(), fCreditPages.size(), fCreditsFrames / fps);
 	return true;
 }
@@ -1896,29 +1962,45 @@ FlowView::_DrawCredits(int frame)
 		for (size_t i = shown.first; i < shown.last; i++)
 			draw(fCreditRows[i], fCreditRows[i].x, shown.offset + fCreditRows[i].y);
 		if (shown.plugTop > 0)
-			_DrawPlug(shown.plugTop, alpha);
+			_DrawPlug(fRenderPaint, shown.plugTop, alpha);
 		fRenderPaint->SetDrawingMode(B_OP_COPY);
 		fRenderPaint->Sync();
 		return;
 	}
-	const RollPosition roll = CreditsRoll(static_cast<float>(frame + 1), static_cast<float>(fRollFrames), fRollTravel, fRollEase);
-	const float top = height - roll.offset;
-	// (what is left of the credits goes while the roll comes to a stop: the end has "Made with SEN" alone)
-	const uint8 credits = static_cast<uint8>(255 * (1.0f - roll.slowing));
-	fRenderPaint->SetDrawingMode(B_OP_ALPHA);
-	fRenderPaint->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	const RollPosition roll = CreditsRoll(static_cast<float>(frame + 1), fRollFrames, fRollTravel, fRollEase);
+	// (the roll in whole pixels and the rest of one in 256ths: the text is drawn at whole pixels on black, where every line moves as the others do, and then
+	// laid over the picture that rest higher)
+	const int32 fine = static_cast<int32>(roll.offset * 256.0f + 0.5f);
+	const float top = height - (fine >> 8);
+	const int width = fRenderBitmap->Bounds().IntegerWidth() + 1;
+	if (!fRollLayer || fRollLayer->Bounds().IntegerWidth() + 1 != width || fRollLayer->Bounds().IntegerHeight() != static_cast<int>(height)) {
+		fRollLayer.reset(new BBitmap(BRect(0, 0, width - 1, height), B_RGB32, true));
+		fRollPaint = new BView(fRollLayer->Bounds(), "roll", B_FOLLOW_NONE, B_WILL_DRAW);
+		fRollLayer->AddChild(fRollPaint);
+	}
+	if (!fRollLayer->IsValid() || !fRollLayer->Lock())
+		return;
+	fRollPaint->SetDrawingMode(B_OP_COPY);
+	fRollPaint->SetHighColor(0, 0, 0);
+	fRollPaint->SetLowColor(0, 0, 0);
+	fRollPaint->FillRect(fRollPaint->Bounds());
+	fRollPaint->SetDrawingMode(B_OP_ALPHA);
+	fRollPaint->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	for (const CreditRow& row : fCreditRows) {
 		const float y = top + row.y;
-		if (y < 0 || y > height + fCreditFonts[row.font].Size())
+		const float size = fCreditFonts[row.font].Size();
+		if (y < -size || y > height + 1 + size)
 			continue;
-		fRenderPaint->SetFont(&fCreditFonts[row.font]);
-		fRenderPaint->SetHighColor(row.color.r, row.color.g, row.color.b, credits);
-		fRenderPaint->DrawString(row.text.c_str(), BPoint(row.x, y));
+		fRollPaint->SetFont(&fCreditFonts[row.font]);
+		fRollPaint->SetHighColor(row.color.r, row.color.g, row.color.b, 255);
+		fRollPaint->DrawString(row.text.c_str(), BPoint(row.x, y));
 	}
-	if (top + fRollTop < height)
-		_DrawPlug(top + fRollTop, 255);
-	fRenderPaint->SetDrawingMode(B_OP_COPY);
-	fRenderPaint->Sync();
+	if (top + fRollTop < height + 1)
+		_DrawPlug(fRollPaint, top + fRollTop, 255);
+	fRollPaint->Sync();
+	BlendShifted(static_cast<uint8*>(fRenderBitmap->Bits()), fRenderBitmap->BytesPerRow(), static_cast<const uint8*>(fRollLayer->Bits()),
+		fRollLayer->BytesPerRow(), width, static_cast<int>(height), fine & 255);
+	fRollLayer->Unlock();
 }
 
 
@@ -1948,7 +2030,7 @@ FlowView::_PreparePlug(float base)
 
 /** (the render bitmap is locked, and the drawing mode is the one for text with alpha) */
 void
-FlowView::_DrawPlug(float top, uint8 alpha)
+FlowView::_DrawPlug(BView* paint, float top, uint8 alpha)
 {
 	const float width = fRenderBitmap->Bounds().Width() + 1;
 	float y = top;
@@ -1963,16 +2045,16 @@ FlowView::_DrawPlug(float top, uint8 alpha)
 			to[i + 3] = static_cast<uint8>(from[i + 3] * alpha / 255);
 		}
 		const float size = fKnot->Bounds().Width() + 1;
-		fRenderPaint->DrawBitmap(fKnotFaded.get(), BPoint((width - size) / 2, y));
-		fRenderPaint->Sync();
+		paint->DrawBitmap(fKnotFaded.get(), BPoint((width - size) / 2, y));
+		paint->Sync();
 		y += size + fPlugGap;
 	}
 	// the name, the claim and the address in the colours of SEN: Wild Sand, Blue and Scooter
 	const auto line = [&](const BFont& font, const char* text, Rgb color, float leading) {
 		y += font.Size() * leading;
-		fRenderPaint->SetFont(&font);
-		fRenderPaint->SetHighColor(color.r, color.g, color.b, alpha);
-		fRenderPaint->DrawString(text, BPoint((width - font.StringWidth(text)) / 2, y));
+		paint->SetFont(&font);
+		paint->SetHighColor(color.r, color.g, color.b, alpha);
+		paint->DrawString(text, BPoint((width - font.StringWidth(text)) / 2, y));
 	};
 	line(fPlugFont, "Made with SEN", {0xf4, 0xf4, 0xf4}, 1.1f);
 	line(fPlugSmallFont, "a /home for your thoughts", {0x78, 0xb4, 0xff}, 1.6f);

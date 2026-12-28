@@ -175,7 +175,7 @@ private:
 	std::unique_ptr<WaveWriter>	fWave;		///< the music of the movie, a file beside it
 	long long		fAudioFrames;		///< sample frames written so far
 	bool			fStatusShown;
-	std::map<int, float>	fLabelAlpha;	///< how visible the label of a node is: it fades in and out, it never jumps
+	std::map<uint32_t, float>	fLabelAlpha;	///< how visible the label of a node (by Projected::serial) is: it fades in and out, it never jumps
 	double			fClock;			///< seconds since the start, goes on while the flight is paused
 	std::string		fHint;			///< a line at the bottom for a moment (what a key did)
 	bigtime_t		fHintUntil;
@@ -224,14 +224,16 @@ private:
 	std::set<std::string>	fShownPictures;		///< the objects whose picture was in the flight so far
 	/** the end of the credits: the knot of SEN, "Made with SEN", the claim and the address */
 	void			_PreparePlug(float base);
-	void			_DrawPlug(float top, uint8 alpha);
+	void			_DrawPlug(BView* paint, float top, uint8 alpha);
 	std::unique_ptr<BBitmap>	fKnot, fKnotFaded;
 	BFont			fPlugFont, fPlugSmallFont;
 	float			fPlugHeight = 0, fPlugGap = 0;
 	float			fRollTop = 0;			///< where "Made with SEN" is in the roll, from its top
 	float			fRollTravel = 0;		///< how far the roll goes until that stands in the middle
 	float			fRollEase = 0;			///< over how much of the end of that it slows down
-	int				fRollFrames = 0;
+	float			fRollFrames = 0;	///< how long the roll moves
+	std::unique_ptr<BBitmap>	fRollLayer;	///< the text of one frame of the roll on black, a row higher than the picture
+	BView*			fRollPaint = NULL;
 	std::vector<CreditRow>	fCreditRows;
 	BFont			fCreditFonts[4];
 	float			fCreditsHeight = 0;

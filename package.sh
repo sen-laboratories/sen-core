@@ -39,10 +39,14 @@ ARCH=$(getarch)
 
 STAGE=package-build
 rm -rf $STAGE
-mkdir -p $STAGE/bin $STAGE/add-ons/Tracker $STAGE/data/user_launch $STAGE/data/sen-core/icons $STAGE/data/licenses $STAGE/documentation/packages/sen_core
+mkdir -p $STAGE/apps $STAGE/bin $STAGE/add-ons/Tracker $STAGE/data/user_launch $STAGE/data/sen-core/icons $STAGE/data/licenses $STAGE/documentation/packages/sen_core
 
 # the server, and the command "sen" for its options (it starts the server by its path in the package)
-cp -a $APP bin/sen_settings bin/sen_flow bin/sen_access $STAGE/bin/
+cp -a $APP bin/sen_settings bin/sen_access $STAGE/bin/
+
+# SEN Flow is a program with a window, its file has the name that people know it by (the Deskbar shows it); "sen_flow" stays as a command for the Terminal
+cp -a bin/sen_flow "$STAGE/apps/SEN Flow"
+ln -s "../apps/SEN Flow" $STAGE/bin/sen_flow
 
 # the Tracker add-on "Set Access to…" (Akita loads the add-ons of Tracker, too): it starts sen_access with the selection
 cp -a bin/sen_access_addon "$STAGE/add-ons/Tracker/Set Access to…"

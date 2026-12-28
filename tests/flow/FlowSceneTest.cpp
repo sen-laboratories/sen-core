@@ -160,6 +160,28 @@ main()
 			frames++;
 		}
 		CHECK(flight.Finished() && flight.Shown() == flight.TourSize() && frames > 100 && frames < 100000);
+
+		// a tour that lasts longer than it takes to show everything once: the walk goes on, the picture stays full to the last frame
+		CHECK(TourSeconds(0) == 60.0f && TourSeconds(40) == 60.0f && TourSeconds(80) == 120.0f);
+		{
+			Walker walker(&plain, 7, true);
+			while (walker.Next() >= 0) {
+			}
+			walker.GoOn();
+			CHECK(walker.Next() >= 0 && walker.Done() && walker.Shown() == walker.TourSize());
+			SceneParams longer = params;
+			longer.tourSeconds = 120;
+			Scene going(&plain, 5, longer);
+			size_t fewest = 1000;
+			int steps = 0;
+			while (!going.Finished() && steps < 100000) {
+				going.Step(0.05f);
+				fewest = std::min(fewest, going.Slots().size());
+				steps++;
+			}
+			CHECK(going.Finished() && going.Time() >= 120 && going.Time() < 140 && going.Shown() == going.TourSize());
+			CHECK(fewest >= 15);
+		}
 		// a copy flies as the original does: that is how the length of a movie of a tour is counted ahead
 		Scene original(&snapshot, 9, params);
 		for (int i = 0; i < 20; i++)
@@ -175,6 +197,8 @@ main()
 			flown++;
 		}
 		CHECK(counted == flown && flown < 100000 && ahead.Shown() == original.Shown());
+		// (and there is still something to fly through when it ends)
+		CHECK(original.Slots().size() >= 15);
 
 		// a movie turns by itself: the tour still shows everything, and a copy flies the same way
 		SceneParams turning = params;
@@ -333,10 +357,10 @@ main()
 	CHECK(std::string(ThemeAt(0).name) == "Classical" && std::string(ThemeAt(2).name) == "Modern" && std::string(ThemeAt(1 + kThemeCount).name) == "Cathedral");
 	CHECK(std::string(ThemeAt(3).name) == "Asian (Zen)" && std::string(ThemeAt(4).name) == "Deep Space" && kThemeCount == 7);
 	CHECK(std::string(ThemeAt(5).name) == "Warm Groove" && ThemeAt(5).speed > ThemeAt(2).speed);		// (the upbeat one drives forward fastest)
-	// Epic: a majestic glide a little slower than the classical one, with a slow, cinematic roll; the indigo horizon is a little brighter than the Cathedral's
-	CHECK(std::string(ThemeAt(6).name) == "Epic" && ThemeAt(6).speed < ThemeAt(0).speed && ThemeAt(6).speed > ThemeAt(3).speed && ThemeAt(6).sway < ThemeAt(0).sway);
+	// Afterglow: a majestic glide a little slower than the classical one, with a slow, cinematic roll; the indigo horizon is a little brighter than the Cathedral's
+	CHECK(std::string(ThemeAt(6).name) == "Afterglow" && ThemeAt(6).speed < ThemeAt(0).speed && ThemeAt(6).speed > ThemeAt(3).speed && ThemeAt(6).sway < ThemeAt(0).sway);
 	// the new themes keep to the pace of the specification (0.85 and 0.8) and have the widest sway in Deep Space
-	// the roll, the sway and the turn go at the pace of the music: a stroke every two seconds is 1, the pad of the Epic every four is the slowest, the groove the fastest
+	// the roll, the sway and the turn go at the pace of the music: a stroke every two seconds is 1, the pad of Afterglow every four is the slowest, the groove the fastest
 	CHECK(ThemeAt(0).pace == 1.0f && ThemeAt(6).pace < ThemeAt(1).pace && ThemeAt(6).pace < ThemeAt(3).pace && ThemeAt(5).pace > ThemeAt(2).pace);
 	for (int t = 0; t < kThemeCount; t++)
 		CHECK(ThemeAt(t).pace >= 0.5f && ThemeAt(t).pace <= 1.3f);

@@ -17,10 +17,10 @@ const int kLydian[] = {0, 2, 4, 6, 7, 9, 11};
 const int kDorian[] = {0, 2, 3, 5, 7, 9, 10};
 const int kMixolydian[] = {0, 2, 4, 5, 7, 9, 10};		// the sunny scale of the groove
 const int kRyukyu[] = {0, 4, 5, 7, 11};		// the bright pentatonic scale of the Okinawan islands: a major third and a leading note, light and curious
-const int kAeolian[] = {0, 2, 3, 5, 7, 8, 10};	// natural minor: the Epic, in E
+const int kAeolian[] = {0, 2, 3, 5, 7, 8, 10};	// natural minor: Afterglow, in E
 
-// The Epic: Em9 - Cmaj7 - Gmaj7(add9) - D/F# - Am9, two bars each at 68 beats a minute. The bass is a pedal between E2 and A2 (the E stays under the Cmaj7).
-const Chord kEpicChords[] = {
+// Afterglow: Em9 - Cmaj7 - Gmaj7(add9) - D/F# - Am9, two bars each at 68 beats a minute. The bass is a pedal between E2 and A2 (the E stays under the Cmaj7).
+const Chord kAfterglowChords[] = {
 	/* Em9      */ {40, {55, 59, 62, 66}, {59, 64, 67}, {52, 59, 64, 66, 67, 71}},
 	/* Cmaj7/E  */ {40, {48, 55, 59, 64}, {60, 64, 71}, {55, 60, 64, 67, 71, 72}},
 	/* Gmaj7add9*/ {43, {59, 62, 66, 69}, {59, 62, 67}, {55, 59, 62, 66, 69, 71}},
@@ -29,7 +29,7 @@ const Chord kEpicChords[] = {
 };
 
 // (program, volume, reverb, pan, chorus, modulation, attack, filter)
-const Arrangement kEpic = {4, 68.0f, 2, kEpicChords, 5, {
+const Arrangement kAfterglow = {4, 68.0f, 2, kAfterglowChords, 5, {
 	/* Context  Fretless Bass        */ {35, 96, 68, 64, 0, 20},
 	/* Topic    Electric Piano 1     */ {4, 104, 94, 64, 52, 54},
 	/* Concept  String Ensemble 1    */ {48, 82, 104, 70, 0, 30},
@@ -107,18 +107,18 @@ const SoundTheme kThemes[kThemeCount] = {
 		/* Node     Electric Piano 1       */ {4, 55, 84, 58, 1.8f, 0.9f, 90, 45}},
 		/* Muted Guitar: the chops on the offbeats */ {28, Accompaniment::kWithBed, 55, 67, 54, 0.3f, 82, 35, 0.0f}, 108.0f,
 		/* the Piano, soft, that frames the groove: a chord on the first beat of a round, an answer on the third, a pickup before a fill */ {true, 0, 52, 84, 50, 0.0f, 0.0f, 0.0f, 92, 55, false}},
-	// Epic (prog rock), after the addendum of the specification: a singing fretless bass as a pedal, a Rhodes with the Suitcase tremolo, chamber strings, rolling steel guitar
-	// arpeggios, glassy harmonics and a sung lead on the overdriven guitar with a ping-pong echo, in a cavern. It is written out (kEpic): its own key, chords and tempo.
+	// Afterglow (ambient prog), after the addendum of the specification, where it is still called Epic: a singing fretless bass as a pedal, a Rhodes with the Suitcase tremolo, chamber strings, rolling steel guitar
+	// arpeggios, glassy harmonics and a sung lead on the overdriven guitar with a ping-pong echo, in a cavern. It is written out (kAfterglow): its own key, chords and tempo.
 	// (the strength of a voice is the top of its range, see _ArrangedVoice; the Context rests one bar, which is how often the pedal is struck)
 	// The levels are those of the addendum.
-	{"Epic", kAeolian, 7, kReverbCavern, 1.0f, 1.0f, {
+	{"Afterglow", kAeolian, 7, kReverbCavern, 1.0f, 1.0f, {
 		/* Context  Fretless Bass      */ {35, 40, 45, 72, 3.7f, 3.53f, 96, 68},
 		/* Topic    Electric Piano 1   */ {4, 48, 71, 68, 6.0f, 6.6f, 104, 94},
 		/* Concept  String Ensemble 1  */ {48, 55, 76, 60, 5.0f, 6.5f, 82, 104},
 		/* Label    Overdriven Guitar  */ {29, 76, 88, 98, 4.0f, 4.4f, 84, 116},
 		/* Tag      Guitar Harmonics   */ {31, 76, 91, 52, 3.0f, 1.5f, 72, 108},
 		/* Node     Steel Guitar       */ {25, 52, 79, 56, 3.0f, 2.0f, 90, 84}},
-		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}, 0.0f, 0, &kEpic},
+		{0, Accompaniment::kNone, 0, 0, 0, 0.0f, 0, 0, 0.0f}, 0.0f, {false, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0, 0}, 0.0f, 0, &kAfterglow},
 };
 
 float

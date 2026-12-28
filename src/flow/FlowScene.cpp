@@ -41,7 +41,7 @@ const Theme kThemes[kThemeCount] = {
 	// a warmer petrol-teal with an amber dusk, bright terracotta and a warm cyan; an upbeat, fluid drive that goes with the pulse of the bass
 	{"Warm Groove", {0x17, 0x36, 0x38}, {0x0e, 0x1d, 0x1d}, {0xee, 0x80, 0x4c}, {0x62, 0xd2, 0xd0}, 1.25f, 1.0f, 1.25f},
 	// a deep storm-petrol over an indigo horizon, radiant terracotta and a luminous cyan; a sweeping, majestic glide with a slow, cinematic roll
-	{"Epic", {0x12, 0x2b, 0x47}, {0x07, 0x0f, 0x24}, {0xf2, 0x8a, 0x56}, {0x5c, 0xe4, 0xf2}, 0.9f, 0.7f, 0.57f},
+	{"Afterglow", {0x12, 0x2b, 0x47}, {0x07, 0x0f, 0x24}, {0xf2, 0x8a, 0x56}, {0x5c, 0xe4, 0xf2}, 0.9f, 0.7f, 0.57f},
 };
 
 Rgb
@@ -226,9 +226,20 @@ Walker::_Around(int context) const
 }
 
 
+void
+Walker::GoOn()
+{
+	fAllShown = true;
+	fTour = false;
+	fLeft = 0;
+}
+
+
 bool
 Walker::Done() const
 {
+	if (fAllShown)
+		return true;
 	if (!fTour)
 		return false;
 	if (fSnapshot->Contexts().empty())
@@ -346,7 +357,7 @@ Walker::Next()
 		return -1;
 	if (fSteer && fChapterCount > 0)
 		fLeft = 0;		// (turned: this chapter ends here)
-	if (Done())
+	if (fTour && Done())
 		return -1;
 	// (a chapter of a tour ends when all of it was shown, not after a number of nodes)
 	if (fChapterCount == 0 || (fTour ? !fAnnounce && !_MoreInChapter() : fLeft <= 0))
@@ -451,11 +462,17 @@ void
 Scene::_Fill()
 {
 	while (static_cast<int>(fSlots.size()) < fParams.slots && fLastZ < fCamera + fParams.farClip) {
+		// (what was new is all in the world: the walk goes on, so that the flight does not run out of things to fly through)
+		if (fTourZ < 0 && fWalker.Done()) {
+			fTourZ = fLastZ;
+			fWalker.GoOn();
+		}
 		const int item = fWalker.Next();
 		if (item < 0)
 			return;
 		Slot slot;
 		slot.item = item;
+		slot.serial = ++fSerial;
 		// the nodes wander along a slow line (a corridor to fly through); the Context that begins a chapter is near the axis, in the middle of the picture
 		const bool context = fSnapshot->At(item).layer == Layer::Context;
 		fCursorX += (Unit(fRandom) - 0.5f) * 1.7f - (fCursorX - fBendX) * 0.12f;
@@ -499,13 +516,10 @@ Scene::_Focus(float depth, float x, float y) const
 bool
 Scene::Finished() const
 {
-	if (!fWalker.Done())
+	if (!fWalker.Done() || fTime < fParams.tourSeconds)
 		return false;
-	for (const Slot& slot : fSlots) {
-		if (slot.z - fCamera >= fParams.bandCentre - fParams.bandHalf)
-			return false;
-	}
-	return true;
+	const float last = fTourZ >= 0 ? fTourZ : fLastZ;
+	return last - fCamera < fParams.bandCentre - fParams.bandHalf;
 }
 
 
@@ -602,6 +616,7 @@ Scene::Project(float width, float height, std::vector<Projected>* nodes, std::ve
 		const Item& item = fSnapshot->At(slot.item);
 		Projected node;
 		node.item = slot.item;
+		node.serial = slot.serial;
 		node.x = centreX + across * cosine - down * sine;
 		node.y = centreY + across * sine + down * cosine;
 		const float size = (0.12f + 0.02f * std::min(std::sqrt(static_cast<float>(item.degree)), 6.0f)) * (item.layer == Layer::Context ? 1.5f : 1.0f);

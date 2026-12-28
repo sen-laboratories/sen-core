@@ -111,6 +111,24 @@ main()
 	CHECK(CreditsSeconds(0, 720) >= 8.0f);
 	CHECK(CreditsSeconds(1440, 720) == 36.0f);
 	CHECK(CreditsSeconds(100, 0) == 0.0f);
+	// (at most a fifth of the movie, the time at the end is not shortened)
+	CHECK(CappedCreditsSeconds(50, 100, 2.5f) == 22.5f);
+	CHECK(CappedCreditsSeconds(10, 100, 2.5f) == 10.0f);
+	CHECK(CappedCreditsSeconds(50, 0, 2.5f) == 50.0f);
+	CHECK(CappedCreditsSeconds(50, 10, 2.5f) == 3.0f);
+	// (the roll goes in whole pixels, else the lines ripple)
+	CHECK(WholeRollSpeed(2.75f, true) == 3.0f && WholeRollSpeed(2.75f, false) == 3.0f && WholeRollSpeed(1.2f, false) == 1.0f);
+	CHECK(WholeRollSpeed(1.2f, true) == 2.0f && WholeRollSpeed(1.001f, true) == 1.0f && WholeRollSpeed(0.3f, false) == 1.0f);
+	{
+		// (between two rows of the layer the two are blended; black leaves the picture as it is)
+		uint8_t layer[12] = {200, 200, 200, 255, 0, 0, 0, 255, 0, 0, 0, 255};
+		uint8_t frame[8] = {10, 10, 10, 255, 10, 10, 10, 255};
+		BlendShifted(frame, 4, layer, 4, 1, 2, 0);
+		CHECK(frame[0] == 202 && frame[4] == 10);
+		uint8_t half[8] = {0, 0, 0, 255, 0, 0, 0, 255};
+		BlendShifted(half, 4, layer, 4, 1, 2, 128);
+		CHECK(half[0] == 100 && half[4] == 0);
+	}
 
 	// (the roll: one speed, then slower until it stands where it ends; it starts and ends without a jump)
 	CHECK(CreditsRoll(0, 100, 1000, 100).offset == 0.0f);
