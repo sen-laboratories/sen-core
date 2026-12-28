@@ -38,14 +38,14 @@ namespace ui {
 
 class GraphView;
 
-/** to the window: centre the graph on a file (refs) */
+/** to the window: centre the graph on a file (refs), or show only what a folder or several files are related to */
 static const uint32 kGraphFocus = 'GWfo';
 
 /**
  * The window of the Graph item of the Deskbar menu (also the Knot with the SEN key): the objects of SEN as the nodes of a graph and their relations as its
  * edges, laid out by SenGraph.h. The objects are read by a worker (Worker.h, see graph::Collect()). A click selects an object (its relations are
  * emphasised), a double click opens it as Tracker does; the mouse wheel zooms, dragging moves, F fits the graph into the window. The graph can be
- * saved as SVG.
+ * saved as SVG. The layout is by forces (Neural) or on a circle (Circular).
  */
 class GraphWindow : public BWindow {
 public:
@@ -69,6 +69,11 @@ private:
 	void			_Done(BMessage* message);
 	void			_Open(const BMessage* message);
 	void			_ApplyFocus();
+	/** the SEN:IDs of some files, and of the files in folders among them; @p files is how many files were looked at */
+	std::vector<std::string>	_SeedsOf(const std::vector<entry_ref>& refs, int32* files) const;
+	/** show only what some files or folders are related to (none: the whole graph again) */
+	void			_SetScope(const std::vector<entry_ref>& refs);
+	BString			_ScopeName() const;
 	void			_OpenRelations(const BMessage* message);
 	void			_Save(const BMessage* message);
 	/** the cards of what is under the mouse in the graph: on or off */
@@ -86,6 +91,11 @@ private:
 	BMenuItem*		fMeta;
 	BMenuItem*		fUnconnected;
 	BMenuItem*		fShowPrivate;
+	BMenuItem*		fScopeItem;		///< "Selection only": enabled when there is a scope, marked while it is applied
+	BMenuItem*		fNeighborsItem;	///< "Direct neighbors" of the scope
+	// the menu "Layout"
+	BMenuItem*		fNeural;
+	BMenuItem*		fCircular;
 	sen::graph::TimeFrameSlider*	fFrame;
 	BCheckBox*		fSync;
 	BCheckBox*		fPreview;
@@ -110,7 +120,12 @@ private:
 	BMessageRunner*					fLiveRunner;
 	std::vector<BQuery*>			fQueries;	///< live queries for the objects of SEN, one for each volume that has them
 	bool							fHasFocus;	///< a file to centre the graph on, as soon as the graph is there
-	entry_ref						fFocusRef;
+	std::vector<entry_ref>			fFocusRefs;	///< what the window was asked to centre on (the first of these is the file for that)
+	std::vector<entry_ref>			fScopeRefs;	///< the folders and files that "Selection only" is of
+	int32							fScopeFiles;	///< how many files these are ...
+	std::vector<std::string>		fSeeds;		///< ... and the ids of the objects among them
+	bool							fAgain;		///< the choices changed while the work was running: lay out again
+	bool							fKeepView;	///< the next graph is the same in another layout: what is selected stays, and it is fitted anew
 	BMessage						fNotice;		///< what Akita said last, until it is followed
 	BMessageRunner*					fShowRunner;	///< a clicked node is shown in Akita after the time of a double click
 	std::string						fShowing;		///< the id of the file that Akita was asked to show ...

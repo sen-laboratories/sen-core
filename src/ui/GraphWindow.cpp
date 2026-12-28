@@ -46,6 +46,7 @@
 
 #include <sen/Sen.h>
 #include <sen/SenEntityCard.h>
+#include <sen/SenLookup.h>
 #include <sen/SenOntoCore.h>
 
 #include <Bitmap.h>
@@ -64,6 +65,9 @@ static const uint32 kTimeFrame = 'GWtf';			///< the time frame slider was moved
 static const uint32 kShowMeta = 'GWsm';			///< an item of the menu "Show": the marks are the state
 static const uint32 kShowUnconnected = 'GWsu';
 static const uint32 kShowPrivate = 'GWsp';
+static const uint32 kShowSelection = 'GWso';		///< "Selection only"
+static const uint32 kShowNeighbors = 'GWsn';		///< "Direct neighbors" (of the selection)
+static const uint32 kLayout = 'GWly';				///< "layout": "neural" or "circular"
 static const uint32 kSave = 'GWsv';
 static const uint32 kSaveSelection = 'GWss';
 static const uint32 kSelectionChanged = 'GWse';
@@ -138,6 +142,10 @@ DistanceToSegment(BPoint point, BPoint a, BPoint b)
 }
 
 
+/** the circle of the circular layout and what is on it */
+static const float kPi = 3.14159265358979f;
+
+
 /** the name of a relation type for people, as far as it is in the name: "relation/x-vnd.sen-labs.relation.person.friend" is "person.friend" */
 static BString
 ShortTypeName(const std::string& type)
@@ -184,6 +192,7 @@ public:
 	void SetGraph(const sen::graph::Graph& graph)
 	{
 		fGraph = graph;
+		_NameGroups();
 		_ClearCard();
 		_ForgetPictures(false);	// (read again: they may have changed)
 		fHover = fSelected = fHoverEdge = fSelectedEdge = -1;
@@ -209,6 +218,7 @@ public:
 			to = fGraph.Nodes()[edge.to].id;
 		}
 		fGraph = graph;
+		_NameGroups();
 		_ClearCard();
 		_ForgetPictures(true);	// (an object may have got a thumbnail meanwhile)
 		fHover = fHoverEdge = fSelected = fSelectedEdge = -1;
@@ -230,6 +240,14 @@ public:
 		_SelectionChanged();
 		if (fAutoFit)
 			fNeedFit = true;
+		Invalidate();
+	}
+
+	/** fit the whole graph into the view again */
+	void Refit()
+	{
+		fNeedFit = true;
+		fAutoFit = true;
 		Invalidate();
 	}
 
@@ -306,6 +324,7 @@ public:
 		sen::graph::SvgOptions options;
 		options.dark = fDark;
 		options.fontSize = be_plain_font->Size();
+		options.groupNames = &fGroupNames;
 		if (selectionOnly) {
 			options.emphasiseLines = false;	// (all its lines are those of the node: they are plain, the node stands out)
 			options.fontSize = 10;	// (a part is a picture of its own, fitted at the size that its nodes have: not the font of the system, which is for the view)
@@ -331,6 +350,9 @@ public:
 		options.offsetY = fOffset.y;
 		options.selectedNode = fSelected;
 		options.selectedEdge = fSelectedEdge;
+		options.nodeExtent = _Extent();
+		if (fGraph.Circular().active && fNodeTexts.size() == fGraph.Nodes().size())
+			options.nodeTexts = &fNodeTexts;
 		if (fNodeLabelShown.size() == fGraph.Nodes().size() && fEdgeLabelShown.size() == fGraph.Edges().size()) {
 			options.nodeLabelShown = &fNodeLabelShown;
 			options.edgeLabelShown = &fEdgeLabelShown;
@@ -345,10 +367,13 @@ public:
 		if (node < 0)
 			return;
 		_Select(node);
+		const BRect bounds(Bounds());
+		// (the circle stays as it is, unless the node is out of sight)
+		if (fGraph.Circular().active && (fAutoFit || bounds.Contains(_ToView(fGraph.Nodes()[node]))))
+			return;
 		fScale = std::max(fScale, 1.4f);
 		fAutoFit = false;
 		fNeedFit = false;
-		const BRect bounds(Bounds());
 		fOffset.x = bounds.Width() / 2 - fGraph.Nodes()[node].x * fScale;
 		fOffset.y = bounds.Height() / 2 - fGraph.Nodes()[node].y * fScale;
 		Invalidate();
@@ -374,7 +399,7 @@ public:
 		fSelected = fSelectedEdge = -1;
 		fMarking = _ApplyMarks();
 		_SelectionChanged();
-		if (fMarking)
+		if (fMarking && !fGraph.Circular().active)
 			_FitMarked();
 		Invalidate();
 	}
@@ -574,7 +599,8 @@ private:
 	/** the size of a node on the screen: the zoom does not make the nodes as big as the distances; one that shows its thumbnail is larger */
 	float _Radius(const Node& node) const
 	{
-		const float plain = sen::graph::NodeRadiusAt(node.degree, fScale);
+		const float plain = fGraph.Circular().active ? sen::graph::CircularNodeRadius(node.degree, fScale)
+			: sen::graph::NodeRadiusAt(node.degree, fScale);
 		return _Picture(node) != NULL ? std::max(plain, sen::graph::PictureRadius(node.degree, fScale)) : plain;
 	}
 
@@ -723,7 +749,13 @@ private:
 		const float length2 = dx * dx + dy * dy;
 		float t = length2 > 0.0001f ? ((where.x - a.x) * dx + (where.y - a.y) * dy) / length2 : 0;
 		t = std::min(std::max(t, 0.0f), 1.0f);
-		const BPoint anchor(a.x + t * dx, a.y + t * dy);
+		BPoint anchor(a.x + t * dx, a.y + t * dy);
+		if (fGraph.Circular().active) {
+			const sen::graph::Curve curve = _Curve(index);
+			sen::graph::DistanceToBezier(where.x, where.y, curve, &t);
+			const sen::graph::Point point = sen::graph::BezierPoint(curve, t);
+			anchor.Set(point.x, point.y);
+		}
 
 		if (fCardKind == kEdgeCard && fCardIndex == index && fCardNearFrom == nearFrom) {
 			fCardAnchor = anchor;	// (the same card follows the mouse along the line)
@@ -808,16 +840,139 @@ private:
 		const std::vector<Edge>& edges = fGraph.Edges();
 		int32 found = -1;
 		float best = 6.0f;	// the pixels around a line that are the line
+		const bool circular = fGraph.Circular().active;
 		for (size_t i = 0; i < edges.size(); i++) {
 			const BPoint a = _ToView(nodes[edges[i].from]), b = _ToView(nodes[edges[i].to]);
-			const float distance = DistanceToSegment(where, a, b);
+			float along = 0;
+			const float distance = circular ? sen::graph::DistanceToBezier(where.x, where.y, _Curve(static_cast<int32>(i)), &along)
+				: DistanceToSegment(where, a, b);
 			if (distance < best) {
 				best = distance;
 				found = static_cast<int32>(i);
-				*nearFrom = hypotf(where.x - a.x, where.y - a.y) <= hypotf(where.x - b.x, where.y - b.y);
+				*nearFrom = circular ? along <= 0.5f : hypotf(where.x - a.x, where.y - a.y) <= hypotf(where.x - b.x, where.y - b.y);
 			}
 		}
 		return found;
+	}
+
+	// ---- the circular layout
+
+	/** the curve of a line, on the screen: from rim to rim, and an arrow is not under its node */
+	sen::graph::Curve _Curve(int32 index) const
+	{
+		const Edge& edge = fGraph.Edges()[index];
+		return fGraph.EdgeCurve(index, fScale, fOffset.x, fOffset.y, _Radius(fGraph.Nodes()[edge.from]),
+			_Radius(fGraph.Nodes()[edge.to]) + (edge.reciprocal && !edge.directed ? 0 : 1));
+	}
+
+	/** the radius of the largest node on the screen: the arcs and the names are outside of it */
+	float _Extent() const
+	{
+		float extent = 0;
+		for (const Node& node : fGraph.Nodes())
+			extent = std::max(extent, _Radius(node));
+		return extent;
+	}
+
+	/** the names of the types on the arcs, for the legend */
+	void _NameGroups()
+	{
+		fGroupNames.clear();
+		for (const sen::graph::CircularArc& arc : fGraph.Circular().arcs)
+			fGroupNames[arc.group] = sen::lookup::NameOfType(arc.group.c_str());
+	}
+
+	/** the arcs of the types around the circle */
+	void _DrawArcs(float extent)
+	{
+		const sen::graph::CircularGeometry& circle = fGraph.Circular();
+		if (circle.arcs.size() < 2)
+			return;
+		const BPoint center(circle.centerX * fScale + fOffset.x, circle.centerY * fScale + fOffset.y);
+		const float radius = circle.radius * fScale + extent + 6;
+		SetPenSize(3.0f);
+		for (const sen::graph::CircularArc& arc : circle.arcs) {
+			SetHighColor(Color(sen::graph::GroupColor(arc.group, fDark), 110));
+			// (the view counts degrees counterclockwise, the layout radians clockwise)
+			StrokeArc(center, radius, radius, -arc.endAngle * 180 / kPi, (arc.endAngle - arc.startAngle) * 180 / kPi);
+		}
+	}
+
+	/** which colour is which type, in the corner */
+	void _DrawLegend(const BFont& font, const font_height& height, const sen::graph::Palette& palette)
+	{
+		size_t more = 0;
+		const float line = height.ascent + height.descent + 4;
+		const std::vector<std::string> groups = fGraph.LegendGroups(std::max(1, static_cast<int>((Bounds().Height() - 4) / line)), &more);
+		float top = 14;
+		for (const std::string& group : groups) {
+			const BString name(fGroupNames[group].c_str());
+			rgb_color halo = Color(palette.background, 200);
+			SetHighColor(halo);
+			FillRect(BRect(6, top - height.ascent, 28 + font.StringWidth(name.String()), top + height.descent + 2));
+			SetHighColor(Color(sen::graph::GroupColor(group, fDark)));
+			FillEllipse(BPoint(14, top - height.ascent / 2 + 2), 4, 4);
+			SetHighColor(Color(palette.text));
+			DrawString(name.String(), BPoint(24, top + 2));
+			top += line;
+		}
+		if (more > 0) {
+			BString rest;
+			rest.SetToFormat("+ %zu more", more);
+			SetHighColor(Color(palette.edgeText));
+			DrawString(rest.String(), BPoint(24, top + 2));
+		}
+	}
+
+	/**
+	 * The names around a circle that is fitted into the view end at its edge (the ones at the sides have more room than those at the top and the bottom).
+	 * A view that was zoomed or moved shows them as they are.
+	 */
+	void _ShortenRadialLabels(const std::vector<bool>& shown, std::vector<BString>& texts, float extent, const BFont& font) const
+	{
+		const BRect bounds(Bounds());
+		for (size_t i = 0; fAutoFit && i < fGraph.Nodes().size(); i++) {
+			if (!shown[i])
+				continue;
+			const sen::graph::RadialLabel label = fGraph.RadialLabelAt(static_cast<int>(i), fScale, fOffset.x, fOffset.y, extent);
+			const float angle = fGraph.Nodes()[i].angle;
+			const float x = cosf(angle), y = sinf(angle);
+			float room = 1e6f;
+			if (fabsf(x) > 0.001f)
+				room = std::min(room, (x > 0 ? bounds.right - label.x : label.x - bounds.left) / fabsf(x));
+			if (fabsf(y) > 0.001f)
+				room = std::min(room, (y > 0 ? bounds.bottom - label.y : label.y - bounds.top) / fabsf(y));
+			// (half a line for the height of the text, and never so short that nothing is left of it)
+			font.TruncateString(&texts[i], B_TRUNCATE_END, std::max(room - 8, 40.0f));
+		}
+	}
+
+	/** the names around the circle, each along the line from the middle through its node */
+	void _DrawRadialLabels(const std::vector<bool>& shown, const std::vector<BString>& texts, float extent, const BFont& font,
+		const font_height& height)
+	{
+		for (size_t i = 0; i < fGraph.Nodes().size(); i++) {
+			if (!shown[i])
+				continue;
+			const sen::graph::RadialLabel label = fGraph.RadialLabelAt(static_cast<int>(i), fScale, fOffset.x, fOffset.y, extent);
+			const float turn = label.degrees * kPi / 180;
+			const float alongX = cosf(turn), alongY = sinf(turn);
+			BPoint start(label.x, label.y);
+			if (label.endsThere) {
+				const float width = font.StringWidth(texts[i].String());
+				start.x -= alongX * width;
+				start.y -= alongY * width;
+			}
+			// (the middle of the small letters is on the line)
+			const float down = height.ascent * 0.35f;
+			start.x -= alongY * down;
+			start.y += alongX * down;
+			BFont turned(font);
+			turned.SetRotation(-label.degrees);
+			SetFont(&turned);
+			DrawString(texts[i].String(), start);
+		}
+		SetFont(&font);
 	}
 
 	/** the marked nodes are those that are not dimmed; false if none of them is in the graph */
@@ -856,6 +1011,18 @@ private:
 		fOffset.y = bounds.Height() / 2 - (top + bottom) / 2 * fScale;
 		fAutoFit = false;
 		fNeedFit = false;
+	}
+
+	/** where the label of a line is */
+	BPoint _Middle(int32 index) const
+	{
+		if (fGraph.Circular().active) {
+			const sen::graph::Point point = sen::graph::BezierPoint(_Curve(index), 0.5f);
+			return BPoint(point.x, point.y);
+		}
+		const Edge& edge = fGraph.Edges()[index];
+		const BPoint a = _ToView(fGraph.Nodes()[edge.from]), b = _ToView(fGraph.Nodes()[edge.to]);
+		return BPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
 	}
 
 	void _SelectEdge(int32 edge)
@@ -908,8 +1075,32 @@ private:
 		Invalidate();
 	}
 
+	/** the circle with its names around it */
+	void _FitCircle()
+	{
+		const sen::graph::CircularGeometry& circle = fGraph.Circular();
+		const BRect bounds(Bounds());
+		BFont font(be_plain_font);
+		float longest = 0;
+		for (const Node& node : fGraph.Nodes())
+			longest = std::max(longest, font.StringWidth(sen::graph::ShownName(node.label).c_str()));
+		const float half = std::min(bounds.Width(), bounds.Height()) / 2;
+		// (the names do not grow with the zoom: what they need is taken off first, but not more than a part of the view: they are shortened then)
+		// (a few nodes do not need a large circle: their names get more of the view)
+		const float margin = std::min(longest + 30, half * (fGraph.Nodes().size() <= 24 ? 0.56f : 0.42f));
+		fScale = std::min(std::max((half - margin) / circle.radius, 0.05f), 2.5f);
+		fOffset.x = bounds.Width() / 2 - circle.centerX * fScale;
+		fOffset.y = bounds.Height() / 2 - circle.centerY * fScale;
+		fNeedFit = false;
+		fAutoFit = true;
+	}
+
 	void _Fit()
 	{
+		if (fGraph.Circular().active) {
+			_FitCircle();
+			return;
+		}
 		float left, top, right, bottom;
 		fGraph.Bounds(&left, &top, &right, &bottom);
 		const float margin = 50;
@@ -957,7 +1148,9 @@ private:
 	BPoint				fLast;
 	bool				fDragging;
 	bool				fDark;
+	std::map<std::string, std::string>	fGroupNames;	///< the names of the types on the arcs
 	std::vector<bool>	fNodeLabelShown;	///< what the last drawing showed (the SVG has the same)
+	std::vector<std::string>	fNodeTexts;	///< ... and the names around a circle, as they were shortened
 	std::vector<bool>	fEdgeLabelShown;
 };
 
@@ -1003,8 +1196,52 @@ GraphView::Draw(BRect)
 			|| static_cast<int32>(index) == fHoverEdge;
 	};
 
+	const bool circular = fGraph.Circular().active;
+	const float extent = circular ? _Extent() : 0;
+	if (circular)
+		_DrawArcs(extent);
+
+	// circular: a curve for each edge, the emphasised ones last, so that they are on top. They are see-through and hundreds lie on top of each other:
+	// with a solid pattern the app_server darkens the pixels each time and leaves black patches (sento/docs/haiku-issues.md), so they are drawn with a
+	// pattern of two colours that are the same.
+	if (circular)
+		PushState();
+	for (int pass = 0; circular && pass < 2; pass++) {
+		for (size_t index = 0; index < edges.size(); index++) {
+			const Edge& edge = edges[index];
+			const bool strong = emphasised(index);
+			if (strong != (pass == 1))
+				continue;
+			const bool active = !selecting || strong || (fMarking && fNeighbors[edge.from] && fNeighbors[edge.to]);
+			const sen::graph::Curve curve = _Curve(static_cast<int32>(index));
+			BPoint points[4];
+			for (int i = 0; i < 4; i++)
+				points[i].Set(curve.p[i].x, curve.p[i].y);
+			rgb_color color = Color(strong ? palette.emphasis : (edge.meta ? palette.metaEdge : palette.edge));
+			color.alpha = sen::graph::CircularEdgeAlpha(strong, !active, nodes.size());
+			SetHighColor(color);
+			SetLowColor(color);
+			SetPenSize(strong ? sen::graph::kStrongLineWidth : sen::graph::kLineWidth);
+			StrokeBezier(points, B_MIXED_COLORS);
+
+			const BPoint a = _ToView(nodes[edge.from]), b = _ToView(nodes[edge.to]);
+			if ((!edge.reciprocal || edge.directed)
+					&& hypotf(b.x - a.x, b.y - a.y) > _Radius(nodes[edge.from]) + _Radius(nodes[edge.to]) + 9) {
+				const BPoint end = points[3];
+				const float length = std::max(hypotf(end.x - points[2].x, end.y - points[2].y), 0.01f);
+				const float dx = (end.x - points[2].x) / length, dy = (end.y - points[2].y) / length;
+				const float size = 7;
+				BPoint left(end.x - dx * size - dy * size / 2.5f, end.y - dy * size + dx * size / 2.5f);
+				BPoint right(end.x - dx * size + dy * size / 2.5f, end.y - dy * size - dx * size / 2.5f);
+				FillTriangle(end, left, right);
+			}
+		}
+	}
+	if (circular)
+		PopState();
+
 	// the edges: a line to the rim of the node, an arrow if the relation is in one direction only
-	for (size_t index = 0; index < edges.size(); index++) {
+	for (size_t index = 0; !circular && index < edges.size(); index++) {
 		const Edge& edge = edges[index];
 		const bool strong = emphasised(index);
 		const bool active = !selecting || strong || (fMarking && fNeighbors[edge.from] && fNeighbors[edge.to]);
@@ -1055,13 +1292,15 @@ GraphView::Draw(BRect)
 			const bool related = selecting && fNeighbors[i];
 			bool wanted = chosen || related;
 			if (!wanted && !selecting)
-				wanted = !manyNodes || fScale >= 1.0f || (node.degree >= 3 && fScale >= 0.4f);
+				wanted = circular || !manyNodes || fScale >= 1.0f || (node.degree >= 3 && fScale >= 0.4f);
 			if (!wanted)
 				continue;
 			BString label(node.label.c_str());
 			if (label.CountChars() > 28)
 				label.TruncateChars(27).Append(B_UTF8_ELLIPSIS);
 			nodeTexts[i] = label;
+			if (circular)
+				continue;	// (around the circle: placed below)
 			const BPoint at = _ToView(node);
 			const float width = font.StringWidth(label.String());
 			const BPoint where(at.x - width / 2, at.y + _Radius(node) + height.ascent + 2);
@@ -1076,16 +1315,16 @@ GraphView::Draw(BRect)
 			const bool ofSelected = selectingNode && (edge.from == fSelected || edge.to == fSelected) && selectedDegree <= 8;
 			bool wanted = direct || ofSelected;
 			if (!wanted && !selecting)
-				wanted = !((manyNodes && fScale < 1.2f) || fScale < 0.7f);
+				wanted = circular ? edges.size() <= 12 : !((manyNodes && fScale < 1.2f) || fScale < 0.7f);	// (in the circle the lines meet: few labels)
 			if (!wanted)
 				continue;
 			BString label = EdgeLabel(edge);
 			if (label.IsEmpty())
 				continue;
 			edgeTexts[index] = label;
-			const BPoint a = _ToView(nodes[edge.from]), b = _ToView(nodes[edge.to]);
+			const BPoint middle = _Middle(static_cast<int32>(index));
 			const float width = font.StringWidth(label.String());
-			const BPoint at((a.x + b.x) / 2 - width / 2, (a.y + b.y) / 2 + height.ascent / 2 - 1);
+			const BPoint at(middle.x - width / 2, middle.y + height.ascent / 2 - 1);
 			Candidate candidate = {false, index, direct ? 0 : (ofSelected ? 2 : 5),
 				BRect(at.x - 2, at.y - height.ascent, at.x + width + 2, at.y + height.descent)};
 			candidates.push_back(candidate);
@@ -1115,6 +1354,23 @@ GraphView::Draw(BRect)
 		}
 	}
 
+	// around the circle the names are kept apart by their angle: the chosen one first, then the related ones, the hubs, the others
+	if (circular) {
+		std::vector<int> priority(nodes.size(), -1);
+		for (size_t i = 0; i < nodes.size(); i++) {
+			if (nodeTexts[i].IsEmpty())
+				continue;
+			const bool chosen = static_cast<int32>(i) == fSelected || static_cast<int32>(i) == fHover;
+			priority[i] = chosen ? 0 : (selecting && fNeighbors[i] ? 1 : (nodes[i].degree >= 3 ? 4 : 6));
+		}
+		nodeLabelShown = fGraph.RadialLabels(priority, fGraph.Circular().radius * fScale + fGraph.RadialLabelDistance(extent),
+			height.ascent + height.descent);
+		_ShortenRadialLabels(nodeLabelShown, nodeTexts, extent, font);
+	}
+	fNodeTexts.clear();
+	for (size_t i = 0; circular && i < nodes.size(); i++)
+		fNodeTexts.push_back(nodeTexts[i].String());
+
 	fNodeLabelShown = nodeLabelShown;
 	fEdgeLabelShown = edgeLabelShown;
 
@@ -1124,9 +1380,9 @@ GraphView::Draw(BRect)
 			continue;
 		const Edge& edge = edges[index];
 		const bool strong = selecting ? emphasised(index) : static_cast<int32>(index) == fHoverEdge;
-		BPoint a = _ToView(nodes[edge.from]), b = _ToView(nodes[edge.to]);
+		const BPoint middle = _Middle(static_cast<int32>(index));
 		float width = font.StringWidth(edgeTexts[index].String());
-		BPoint at((a.x + b.x) / 2 - width / 2, (a.y + b.y) / 2 + height.ascent / 2 - 1);
+		BPoint at(middle.x - width / 2, middle.y + height.ascent / 2 - 1);
 		rgb_color halo = background;
 		halo.alpha = 200;
 		SetHighColor(halo);
@@ -1186,7 +1442,12 @@ GraphView::Draw(BRect)
 	}
 
 	// the names
-	for (size_t i = 0; i < nodes.size(); i++) {
+	if (circular) {
+		SetHighColor(textColor);
+		_DrawRadialLabels(nodeLabelShown, nodeTexts, extent, font, height);
+		_DrawLegend(font, height, palette);
+	}
+	for (size_t i = 0; !circular && i < nodes.size(); i++) {
 		if (!nodeLabelShown[i])
 			continue;
 		const Node& node = nodes[i];
@@ -1216,6 +1477,10 @@ struct WorkRequest {
 	bool								withOntologies;
 	bool								showPrivate;		///< off: what is marked private (access rights) is left out
 	time_t								since;				///< 0, or the time from which on the objects that were changed (and what they are related to) are shown
+	sen::graph::LayoutKind				layout;
+	bool								scoped;				///< only the objects of @c seeds (and, with @c neighbors, what they are related to directly)
+	bool								neighbors;
+	std::vector<std::string>			seeds;
 	sen::graph::Graph					all;
 	std::map<std::string, entry_ref>	refs;
 	std::map<std::string, time_t>		modified;
@@ -1250,6 +1515,9 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	fLiveAgain(false),
 	fLiveRunner(NULL),
 	fHasFocus(false),
+	fScopeFiles(0),
+	fAgain(false),
+	fKeepView(false),
 	fShowRunner(NULL),
 	fShowingSince(0)
 {
@@ -1259,12 +1527,29 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	fMeta = new BMenuItem("Classifications and contexts", new BMessage(kShowMeta));
 	fUnconnected = new BMenuItem("Objects without relations", new BMessage(kShowUnconnected));
 	fShowPrivate = new BMenuItem("Private objects", new BMessage(kShowPrivate));
+	fScopeItem = new BMenuItem("Selection only", new BMessage(kShowSelection));
+	fScopeItem->SetEnabled(false);
+	fNeighborsItem = new BMenuItem("Direct neighbors", new BMessage(kShowNeighbors));
+	fNeighborsItem->SetMarked(true);
+	fNeighborsItem->SetEnabled(false);
 	BPopUpMenu* show = new BPopUpMenu("Show", false, false);
 	show->AddItem(fMeta);
 	show->AddItem(fUnconnected);
 	show->AddSeparatorItem();
 	show->AddItem(fShowPrivate);
+	show->AddSeparatorItem();
+	show->AddItem(fScopeItem);
+	show->AddItem(fNeighborsItem);
 	BMenuField* showField = new BMenuField("show", NULL, show);
+
+	BPopUpMenu* layout = new BPopUpMenu("Layout");	// (one of them is marked and is the label)
+	BMessage* neural = new BMessage(kLayout);
+	neural->AddString("layout", "neural");
+	BMessage* circular = new BMessage(kLayout);
+	circular->AddString("layout", "circular");
+	layout->AddItem(fNeural = new BMenuItem("Neural", neural));
+	layout->AddItem(fCircular = new BMenuItem("Circular", circular));
+	BMenuField* layoutField = new BMenuField("layout", "Layout:", layout);
 	fFrame = new sen::graph::TimeFrameSlider("frame", "Time frame", new BMessage(kTimeFrame));
 	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
 	fFrame->SetExplicitMinSize(BSize(240, B_SIZE_UNSET));
@@ -1278,6 +1563,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	if (fConfig != NULL && fConfig->GetConfig(&settings) == B_OK && settings.FindBool(sen::key::kDarkMode, &dark) == B_OK)
 		fView->SetDark(dark);
 	fDark->SetValue(fView->Dark() ? B_CONTROL_ON : B_CONTROL_OFF);
+	(strcmp(settings.GetString(sen::key::kGraphLayout, "neural"), "circular") == 0 ? fCircular : fNeural)->SetMarked(true);
 	bool sync = false;
 	if (settings.FindBool(sen::key::kGraphSync, &sync) == B_OK && sync) {
 		fSync->SetValue(B_CONTROL_ON);
@@ -1293,6 +1579,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 		.SetInsets(B_USE_WINDOW_INSETS)
 		.AddGroup(B_HORIZONTAL)
 			.Add(showField)
+			.Add(layoutField)
 			.Add(fPreview)
 			.Add(fDark)
 			.Add(fSync)
@@ -1507,6 +1794,28 @@ GraphWindow::MessageReceived(BMessage* message)
 			_Start(false);
 			break;
 		}
+		case kShowSelection:
+			fScopeItem->SetMarked(!fScopeItem->IsMarked());
+			fNeighborsItem->SetEnabled(fScopeItem->IsMarked());
+			_Start(false);
+			break;
+		case kShowNeighbors:
+			fNeighborsItem->SetMarked(!fNeighborsItem->IsMarked());
+			_Start(false);
+			break;
+		case kLayout:
+		{
+			const bool circular = strcmp(message->GetString("layout", "neural"), "circular") == 0;
+			(circular ? fCircular : fNeural)->SetMarked(true);
+			if (fConfig != NULL) {
+				BMessage change;
+				change.AddString(sen::key::kGraphLayout, circular ? "circular" : "neural");
+				fConfig->UpdateSettings(&change);
+			}
+			fKeepView = true;
+			_Start(false);
+			break;
+		}
 		case kSyncToggled:
 		{
 			const bool on = _Syncing();
@@ -1599,11 +1908,17 @@ GraphWindow::MessageReceived(BMessage* message)
 			fView->SelectId(message->GetString("id", ""));
 			break;
 		case kGraphFocus:
-			if (message->FindRef("refs", &fFocusRef) == B_OK) {
+		{
+			entry_ref ref;
+			fFocusRefs.clear();
+			for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+				fFocusRefs.push_back(ref);
+			if (!fFocusRefs.empty()) {
 				fHasFocus = true;
 				_ApplyFocus();	// (at once if the graph is there, else when it is)
 			}
 			break;
+		}
 		case kSave:
 		case kSaveSelection:
 		case B_SAVE_REQUESTED:
@@ -1682,6 +1997,17 @@ GraphWindow::_Align()
 			ids.push_back(id);
 	}
 
+	// what is selected in Akita is what the graph is limited to (the SEN key and a double click): there is nothing to mark
+	if (selection && fScopeItem->IsMarked() && files == static_cast<int32>(fScopeRefs.size())) {
+		bool same = true;
+		for (int32 i = 0; same && notice.FindRef("refs", i, &ref) == B_OK; i++)
+			same = std::find(fScopeRefs.begin(), fScopeRefs.end(), ref) != fScopeRefs.end();
+		if (same) {
+			fNotice.MakeEmpty();
+			return;
+		}
+	}
+
 	// While Akita shows a file that was clicked here, what it says on the way (the folder, another selection) is not followed; then the window takes the keys back
 	if (!fShowing.empty() && system_time() - fShowingSince < 6000000) {
 		if (selection && files == 1 && IdOf(only) == fShowing) {
@@ -1710,7 +2036,9 @@ GraphWindow::_Align()
 		else if (hasFolder)
 			status << folder.name << ": " << static_cast<int32>(ids.size()) << " of " << files << " files are in the graph.";
 	}
-	fStatus->SetText(status.String());
+	// (a folder that Akita shows and that has nothing of a limited graph says nothing: the line that says what the graph is limited to stays)
+	if (selection || !ids.empty() || !fScopeItem->IsMarked())
+		fStatus->SetText(status.String());
 }
 
 
@@ -1757,7 +2085,10 @@ RunWork(WorkRequest* request)
 	// (a review: what was changed in the time frame, with what it is related to)
 	if (request->since > 0)
 		result->shown = sen::graph::InTimeFrame(result->shown, result->modified, request->since);
-	result->shown.Layout();
+	// (a selection: its objects, what they are related to, and the relations among all of these)
+	if (request->scoped)
+		result->shown = result->shown.InducedNeighborhood(request->seeds, request->neighbors);
+	result->shown.Layout(request->layout);
 
 	BMessage* done = new BMessage(kWorkDone);
 	done->AddPointer("result", result);
@@ -1769,8 +2100,10 @@ RunWork(WorkRequest* request)
 void
 GraphWindow::_Start(bool collect, bool live)
 {
-	if (fWorking)
+	if (fWorking) {
+		fAgain = fAgain || !live;	// (the choices changed: when the work is done)
 		return;
+	}
 	fWorking = true;
 	fLiveRun = live;
 	fCollecting = collect;
@@ -1784,6 +2117,14 @@ GraphWindow::_Start(bool collect, bool live)
 	request->withUnconnected = fUnconnected->IsMarked();
 	request->showPrivate = fShowPrivate->IsMarked();
 	request->since = fFrame->Since();
+	request->layout = fCircular->IsMarked() ? sen::graph::LayoutKind::kCircular : sen::graph::LayoutKind::kNeural;
+	request->scoped = fScopeItem->IsMarked();
+	request->neighbors = fNeighborsItem->IsMarked();
+	if (request->scoped) {
+		// (looked for again each time: a file of a folder may have become an object meanwhile)
+		fSeeds = _SeedsOf(fScopeRefs, &fScopeFiles);
+		request->seeds = fSeeds;
+	}
 	request->withOntologies = false;	// (what defines the types is the meta level of SEN: not part of the graph of the objects)
 	request->truncated = fTruncated;
 	request->objects = fObjects;
@@ -1836,20 +2177,48 @@ GraphWindow::_Done(BMessage* message)
 	if (fCollecting)
 		_Watch();
 
-	if (result->shown.Nodes().empty()) {
-		fView->SetMessage(result->all.Nodes().empty() ? "There are no objects yet" : "No object has a relation yet (see the choices above)");
+	// the choices changed while this was worked on: what was read is kept, and it is laid out with the choices of now
+	if (fAgain) {
+		fAgain = false;
+		delete result;
+		_Start(false);
+		return;
 	}
-	if (live)
+
+	const bool scoped = fScopeItem->IsMarked();
+	if (result->shown.Nodes().empty()) {
+		fView->SetMessage(result->all.Nodes().empty() ? "There are no objects yet"
+			: scoped ? "None of these has a relation yet (see Show: Objects without relations)"
+			: "No object has a relation yet (see the choices above)");
+	}
+	if (live || fKeepView)
 		fView->ReplaceGraph(result->shown);
 	else
 		fView->SetGraph(result->shown);
+	if (fKeepView)
+		fView->Refit();
+	fKeepView = false;
 
 	BString status;
 	status << static_cast<int32>(result->shown.Nodes().size()) << " of " << static_cast<int32>(fAll.Nodes().size()) << " objects, "
 		<< static_cast<int32>(result->shown.Edges().size()) << " relations";
 	if (fTruncated)
 		status << " (the first " << static_cast<int32>(kMaxObjects) << " of " << fObjects << " objects were read)";
-	status << ".  Click: select, double click: open (a line: its relations), wheel: zoom, F: fit.";
+	if (scoped) {
+		int32 found = 0;
+		for (const std::string& id : fSeeds)
+			found += fAll.IndexOf(id) >= 0 ? 1 : 0;
+		status = _ScopeName();
+		status << ": " << static_cast<int32>(result->shown.Nodes().size()) << " objects, " << static_cast<int32>(result->shown.Edges().size())
+			<< " relations";
+		if (found < fScopeFiles)
+			status << " (" << found << " of " << fScopeFiles << " files are in the graph)";
+		status << ".  Show \xE2\x80\xBA Selection only: the whole graph.";
+	} else {
+		status << ".  Click: select, double click: open (a line: its relations), wheel: zoom, F: fit.";
+		if (fCircular->IsMarked() && result->shown.Nodes().size() > 300)
+			status << "  Large: the SEN key and a double click on a folder in Akita shows less.";
+	}
 	fStatus->SetText(status.String());
 	delete result;
 	_ApplyFocus();
@@ -1862,18 +2231,118 @@ GraphWindow::_Done(BMessage* message)
 }
 
 
+std::vector<std::string>
+GraphWindow::_SeedsOf(const std::vector<entry_ref>& refs, int32* files) const
+{
+	std::vector<std::string> seeds;
+	std::set<std::string> seen;
+	int32 count = 0;
+	auto add = [&](const std::string& id) {
+		if (!id.empty() && seen.insert(id).second)
+			seeds.push_back(id);
+	};
+	for (const entry_ref& ref : refs) {
+		BEntry entry(&ref, true);
+		if (!entry.IsDirectory()) {
+			count++;
+			add(IdOf(ref));
+			continue;
+		}
+		// a folder: its files (not what is in folders below); one with no object in it stands for itself if it is one (a context)
+		BDirectory folder(&entry);
+		entry_ref child;
+		int32 inFolder = 0;
+		bool any = false;
+		for (size_t n = 0; n < kMaxObjects && folder.GetNextRef(&child) == B_OK; n++) {
+			const std::string id = IdOf(child);
+			if (id.empty() && BEntry(&child, true).IsDirectory())
+				continue;
+			inFolder++;
+			any = any || !id.empty();
+			add(id);
+		}
+		const std::string own = any ? std::string() : IdOf(ref);
+		if (!own.empty()) {
+			add(own);
+			inFolder = 1;
+		}
+		count += inFolder;
+	}
+	if (files != NULL)
+		*files = count;
+	return seeds;
+}
+
+
+BString
+GraphWindow::_ScopeName() const
+{
+	BString name;
+	if (fScopeRefs.size() == 1)
+		name = fScopeRefs[0].name;
+	else
+		name << static_cast<int32>(fScopeRefs.size()) << " files";
+	return name;
+}
+
+
+void
+GraphWindow::_SetScope(const std::vector<entry_ref>& refs)
+{
+	fScopeRefs = refs;
+	fScopeItem->SetEnabled(!refs.empty());
+	fScopeItem->SetMarked(!refs.empty());
+	fNeighborsItem->SetEnabled(!refs.empty());
+	_Start(false);
+}
+
+
 void
 GraphWindow::_ApplyFocus()
 {
-	if (!fHasFocus || fWorking)
+	if (!fHasFocus || fFocusRefs.empty())
+		return;
+
+	// A folder, or several files of which two or more are objects: only what they are related to is shown. Else one file is centred on.
+	bool folder = false;
+	for (const entry_ref& ref : fFocusRefs)
+		folder = folder || BEntry(&ref, true).IsDirectory();
+	entry_ref file = fFocusRefs[0];
+	if (folder || fFocusRefs.size() > 1) {
+		int32 files = 0;
+		const std::vector<std::string> seeds = _SeedsOf(fFocusRefs, &files);
+		if (folder || seeds.size() >= 2) {
+			fHasFocus = false;
+			if (seeds.empty()) {
+				BString status("None of the files in ");
+				status << fFocusRefs[0].name << " is in the graph.";
+				fStatus->SetText(status.String());
+				return;
+			}
+			_SetScope(fFocusRefs);
+			return;
+		}
+		for (const entry_ref& ref : fFocusRefs) {
+			if (!IdOf(ref).empty()) {
+				file = ref;
+				break;
+			}
+		}
+	}
+	// (one file: in the whole graph)
+	if (fScopeItem->IsMarked()) {
+		_SetScope(std::vector<entry_ref>());
+		return;	// (centred on when the graph is there)
+	}
+	if (fWorking)
 		return;
 
 	// The file is known by its id. It may be given as a link (the folders of the relations in Akita, "Open related", hold links to the files) or as another entry of the same
 	// file than the one that was read: the id is read from the file itself, and the entry only decides when the file has none.
-	std::string id = IdOf(fFocusRef);
+	std::string id = IdOf(file);
 	if (id.empty()) {
 		for (const auto& object : fRefs) {
-			if (object.second == fFocusRef) {
+			if (object.second == file) {
 				id = object.first;
 				break;
 			}
@@ -1881,7 +2350,7 @@ GraphWindow::_ApplyFocus()
 	}
 	if (id.empty()) {
 		// not an object of SEN (it has no SEN:ID), or not read; the file is looked for again when the graph changes (a file gets its id and relations when it is enriched)
-		BString status(fFocusRef.name);
+		BString status(file.name);
 		status << " has no relations.";
 		fStatus->SetText(status.String());
 		return;
@@ -1897,14 +2366,14 @@ GraphWindow::_ApplyFocus()
 		if (fAll.IndexOf(id) >= 0) {
 			// (what is left out then is an ontology)
 			fHasFocus = false;
-			BString status(fFocusRef.name);
+			BString status(file.name);
 			status << " is an ontology: not part of the graph.";
 			fStatus->SetText(status.String());
 			return;
 		}
 		if (fAll.IndexOf(id) < 0 && !fTruncated) {
 			// (everything is shown and the file is not in it: nothing is related to it)
-			BString status(fFocusRef.name);
+			BString status(file.name);
 			status << " has no relations.";
 			fStatus->SetText(status.String());
 		}
@@ -1914,7 +2383,7 @@ GraphWindow::_ApplyFocus()
 	fView->Focus(id.c_str());
 	const int32 node = fView->Graph().IndexOf(id);
 	if (node >= 0 && fView->Graph().Nodes()[node].degree == 0) {
-		BString status(fFocusRef.name);
+		BString status(file.name);
 		status << " has no relations.";
 		fStatus->SetText(status.String());
 	}

@@ -282,26 +282,28 @@ SenUi::_OpenObjects()
 
 /**
  * The graph of the objects and relations, centred on a file: the one that comes with the message (the SEN key and a double click in Akita), else the one
- * that is selected in the window of Tracker that is active, if there is one (the answer of Akita; a Tracker without SEN does not know the message).
+ * that is selected in the window of Tracker that is active, if there is one (the answer of Akita; a Tracker without SEN does not know the message). A
+ * folder, or several files, limit the graph to what they are related to.
  */
 void
 SenUi::_OpenGraph(const BMessage* message)
 {
-	entry_ref focus;
-	bool hasFocus = message->FindRef("refs", &focus) == B_OK;
-	if (!hasFocus) {
+	BMessage centre(kGraphFocus);
+	entry_ref ref;
+	for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+		centre.AddRef("refs", &ref);
+	if (!centre.HasRef("refs")) {
 		BMessenger tracker("application/x-vnd.Be-TRAK");
 		BMessage ask(sen::cmd::kGetSelection), reply;
-		if (tracker.IsValid() && tracker.SendMessage(&ask, &reply, 500000, 500000) == B_OK && reply.what == B_REPLY)
-			hasFocus = reply.FindRef("refs", &focus) == B_OK;
+		if (tracker.IsValid() && tracker.SendMessage(&ask, &reply, 500000, 500000) == B_OK && reply.what == B_REPLY) {
+			for (int32 i = 0; reply.FindRef("refs", i, &ref) == B_OK; i++)
+				centre.AddRef("refs", &ref);
+		}
 	}
 
 	_Show(&fGraph, &SenUi::_MakeGraph, 'GWac');
-	if (hasFocus) {
-		BMessage centre(kGraphFocus);
-		centre.AddRef("refs", &focus);
+	if (centre.HasRef("refs"))
 		fGraph.SendMessage(&centre);
-	}
 }
 
 

@@ -19,6 +19,7 @@
 
 #include <string.h>
 
+#include <algorithm>
 #include <map>
 #include <utility>
 #include <vector>
@@ -257,8 +258,19 @@ Collect(Collected* collected, size_t maxObjects)
 		}
 	}
 
-	for (const Pending& edge : pending)
+	// An edge goes the way of the first of its two entries: where the two say something else ("cites", "cited by"), the forward one is taken first, so
+	// that the edge goes that way and can have an arrow (circular layout)
+	auto says = [&](const Pending& edge, bool forward) {
+		const TypeLabels& labels = LabelsOfType(edge.type, &typeLabels);
+		return !labels.forward.empty() && !labels.inverse.empty() && labels.forward != labels.inverse
+			&& edge.label == (forward ? labels.forward : labels.inverse);
+	};
+	std::stable_partition(pending.begin(), pending.end(), [&](const Pending& edge) { return says(edge, true); });
+	for (const Pending& edge : pending) {
 		collected->graph.AddEdge(edge.from, edge.to, edge.label, edge.type, edge.meta, edge.access);
+		if (says(edge, true))
+			collected->graph.MarkDirected(edge.from, edge.to);
+	}
 
 	spdlog::debug("graph: {} objects, {} nodes, {} relations", collected->objects, collected->graph.Nodes().size(), collected->graph.Edges().size());
 	return B_OK;
