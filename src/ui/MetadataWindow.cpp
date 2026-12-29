@@ -657,14 +657,14 @@ void
 MetadataWindow::_UpdateTally()
 {
 	BString text;
-	text << fEnriched << " enriched, " << static_cast<int32>(fSkippedNames.size()) << " skipped, " << fFailed << " could not be enriched.";
+	text << fEnriched << " enriched, " << static_cast<int32>(fSkippedNames.size()) << " skipped, " << fFailed << " couldn't be enriched.";
 	BFont small(be_plain_font);
 	small.SetSize(small.Size() * 0.9f);
 	Say(fTally, text, small);
 
 	BString names;
-	ListNames(names, "Skipped, no plugin for them:", fSkippedNames);
-	ListNames(names, "Nothing found for:", fFailedNames);
+	ListNames(names, "Skipped (no matching plugin):", fSkippedNames);
+	ListNames(names, "No match found for:", fFailedNames);
 	fTally->SetToolTip(names.IsEmpty() ? NULL : names.String());
 }
 
@@ -702,29 +702,29 @@ MetadataWindow::_Update()
 		where << " in context \xe2\x80\x9c" << fCurrent.c_str() << "\xe2\x80\x9d";
 	switch (fState) {
 		case kChecking:
-			status = "Looking for files without metadata" B_UTF8_ELLIPSIS;
+			status = "Checking for files without metadata" B_UTF8_ELLIPSIS;
 			break;
 		case kFound:
 			if (fFiles.empty()) {
 				status = "Every file";
-				status << where << " has metadata from a plugin.";
+				status << where << " already has plugin metadata.";
 				break;
 			}
 			status = Counted(fFiles.size());
-			status << where << (fFiles.size() == 1 ? " doesn't" : " don't") << " contain metadata to show in the graph.";
+			status << where << (fFiles.size() == 1 ? " doesn't" : " don't") << " have metadata to show in the graph yet.";
 			if (fFiles.size() > kManyFiles)
-				note = "That is a lot of files: enriching them could take some time.";
-			hint = "Enriching looks them up with the plugins, which may ask online services.";
+				note = "That's quite a few files — enriching them may take a moment.";
+			hint = "Enriching uses your plugins and may query online services.";
 			break;
 		case kEnriching:
 			status = "Enriching" B_UTF8_ELLIPSIS;
 			break;
 		case kDone:
 		{
-			status = fStopped ? "Enriching was stopped." : "Enriching has finished.";
+			status = fStopped ? "Enrichment stopped." : "Enrichment complete.";
 			const int32 left = static_cast<int32>(fFiles.size()) - fEnriched - fFailed - static_cast<int32>(fSkippedNames.size());
 			if (fStopped && left > 0)
-				note << Counted(left) << " not finished.";
+				note << Counted(left) << " remaining.";
 			break;
 		}
 	}

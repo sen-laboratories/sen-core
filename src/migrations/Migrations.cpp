@@ -281,7 +281,7 @@ OptionalSteps()
 {
 	static const std::vector<OptionalStep> steps = {
 		{"people-attributes", sen::onto::people::mime::kPeoplePerson, "person",
-			"the contacts of People get the standard attributes (name, e-mail, phone, homepage, groups), People's own stay as they are", PeopleAttributes},
+			"add standard attributes (name, email, phone, homepage, groups) to People contacts without altering People's own attributes", PeopleAttributes},
 	};
 	return steps;
 }
@@ -512,10 +512,10 @@ const std::vector<Step>&
 Steps()
 {
 	static const std::vector<Step> steps = {
-		{1, "personal-relation", "the relation type person.knows is person (PersonalRelation) now", PersonalRelation},
-		{2, "ontology-provenance", "the relations of the ontologies that have no provenance are signed by the server", OntologyProvenance},
-		{3, "ontology-descriptions", "the relations of the ontologies show the description of their type", OntologyDescriptions},
-		{4, "provenance", "relations and files keep their provenance in pav:importedBy and pav:importedFrom", ProvenanceNames},
+		{1, "personal-relation", "rename relation type person.knows to person (PersonalRelation)", PersonalRelation},
+		{2, "ontology-provenance", "sign ontology relations missing provenance with the server signature", OntologyProvenance},
+		{3, "ontology-descriptions", "set ontology relation descriptions from their type definitions", OntologyDescriptions},
+		{4, "provenance", "migrate relation and file provenance to pav:importedBy and pav:importedFrom", ProvenanceNames},
 	};
 	return steps;
 }

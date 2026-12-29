@@ -379,7 +379,7 @@ status_t RelationHandler::AddRelation(const BMessage* message, BMessage* reply)
     // a relation that is worked out when it is asked for (the spatial ones) is stored nowhere: it cannot be made, only found
     if (relationConfig.GetBool(sen::conf::kDynamic, false) && !relationConfig.GetBool(sen::conf::kSelf, false)) {
         sen::reply::SetStatus(reply, sen::status::kErrForbidden);
-        sen::reply::SetDetail(reply, (BString("the relation '") << relationType << "' is worked out when it is asked for and cannot be created").String());
+        sen::reply::SetDetail(reply, (BString("relation '") << relationType << "' is computed on demand and can't be created manually").String());
         return B_NOT_ALLOWED;
     }
 
@@ -428,7 +428,7 @@ status_t RelationHandler::AddRelation(const BMessage* message, BMessage* reply)
 
     if (status != B_OK) {
         tx.Restore();
-        BString detail("failed to create relation '");
+        BString detail("couldn't create relation '");
         detail << relationType << "' from " << source.name << " to " << target.name << ": " << strerror(status);
         sen::reply::SetDetail(reply, detail.String());
         return status;
@@ -438,7 +438,7 @@ status_t RelationHandler::AddRelation(const BMessage* message, BMessage* reply)
         reply->AddString(sen::key::kRelationId, relationId);
 
     BString detail(created ? "created relation '" : "relation '");
-    detail << relationType << "' from " << source.name << " to " << target.name << (created ? "" : " exists already");
+    detail << relationType << "' from " << source.name << " to " << target.name << (created ? "" : " already exists");
     sen::reply::SetDetail(reply, detail.String());
     sen::reply::SetStatus(reply, created ? sen::status::kCreated : sen::status::kOk);
     reply->what = sen::cmd::kReplyRelations;
@@ -747,7 +747,7 @@ status_t RelationHandler::RemoveMadeBy(const BMessage* message, BMessage* reply)
     status = RemoveRelationsMadeBy(source, provenance.String(), &tx, &removed, types.empty() ? NULL : &types);
     if (status != B_OK) {
         tx.Restore();
-        sen::reply::SetDetail(reply, (BString("failed to remove the relations of ") << source.name << " made by " << provenance << ": " << strerror(status)).String());
+        sen::reply::SetDetail(reply, (BString("couldn't remove relations of ") << source.name << " created by " << provenance << ": " << strerror(status)).String());
         return status;
     }
     reply->what = sen::cmd::kReplyRelations;
@@ -789,7 +789,7 @@ status_t RelationHandler::RemoveRelation(const BMessage* message, BMessage* repl
             sen::reply::SetStatus(reply, sen::status::kErrRelationNotFound);
         else if (status == B_NOT_ALLOWED)
             sen::reply::SetStatus(reply, sen::status::kErrForbidden);
-        BString detail("failed to remove relation '");
+        BString detail("couldn't remove relation '");
         detail << relationType << "' from " << source.name << " to " << targetId << ": " << strerror(status);
         sen::reply::SetDetail(reply, detail.String());
         return status;
@@ -880,7 +880,7 @@ status_t RelationHandler::RemoveReferences(const BMessage* message, BMessage* re
         for (const entry_ref& holder : holders) {
             if (!hasGone || !(holder == gone)) {
                 spdlog::debug("references to {} are kept: {} has the ID as well", id.String(), holder.name);
-                sen::reply::SetDetail(reply, "another file has the ID: nothing removed");
+                sen::reply::SetDetail(reply, "another file shares this ID — nothing removed");
                 return B_OK;
             }
         }
@@ -891,7 +891,7 @@ status_t RelationHandler::RemoveReferences(const BMessage* message, BMessage* re
     status_t status = RemoveIncomingRelationsOfId(id.String(), hasGone ? &gone : NULL, NULL, true, &tx, &removed, true);
     if (status != B_OK) {
         tx.Restore();
-        sen::reply::SetDetail(reply, (BString("failed to remove the references to ") << id << ": " << strerror(status)).String());
+        sen::reply::SetDetail(reply, (BString("couldn't remove references to ") << id << ": " << strerror(status)).String());
         return status;
     }
 
@@ -970,7 +970,7 @@ status_t RelationHandler::RemoveAllRelations(const BMessage* message, BMessage* 
 
     if (status != B_OK) {
         tx.Restore();
-        sen::reply::SetDetail(reply, (BString("failed to remove the relations of ") << source.name << ": " << strerror(status)).String());
+        sen::reply::SetDetail(reply, (BString("couldn't remove relations of ") << source.name << ": " << strerror(status)).String());
         return status;
     }
 
@@ -1123,7 +1123,7 @@ status_t RelationHandler::UpdateRelation(const BMessage* message, BMessage* repl
             sen::reply::SetStatus(reply, sen::status::kErrRelationNotFound);
         else if (status == B_NOT_ALLOWED)
             sen::reply::SetStatus(reply, sen::status::kErrForbidden);
-        sen::reply::SetDetail(reply, (BString("failed to update relation '") << relationType << "' of " << source.name
+        sen::reply::SetDetail(reply, (BString("couldn't update relation '") << relationType << "' of " << source.name
             << ": " << strerror(status)).String());
         return status;
     }

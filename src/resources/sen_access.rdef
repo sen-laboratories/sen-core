@@ -13,7 +13,7 @@ resource app_version {
 	 variety = B_APPV_GAMMA,
 	 internal = 1,
 	 short_info = "Set Access",
-	 long_info = "Sets the access level (public, restricted, private) of files and folders."
+	 long_info = "Sets the access level (public, restricted, or private) for files and folders."
 };
 
 /* The icon of the program: the keeper with the ankh among the nodes. python3 sento/tools/svg-prepare.py images/set-access-rights-icon.svg flat.svg, then python3 sento/tools/svg2hvif.py flat.svg --rdef (the drawing is the owner's). */

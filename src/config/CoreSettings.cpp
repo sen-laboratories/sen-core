@@ -108,7 +108,7 @@ StandardKeyName()
 			case 0x5c:
 			case 0x60:	name = "Control key"; break;
 			case 0x66:
-			case 0x67:	name = "Windows key, Command on a Mac keyboard"; break;
+			case 0x67:	name = "Windows key (Command on Mac keyboards)"; break;
 			case 0x68:	name = "Menu key"; break;
 			case 0x4b:
 			case 0x56:	name = "Shift key"; break;
@@ -123,12 +123,12 @@ StandardKeyName()
 static BString
 KeyHelp()
 {
-	BString help("Hold this key to relate files by dragging, and to open the graph from the knot and from Akita.\n\n");
+	BString help("Hold this key to relate files by dragging, or to open the graph from the Deskbar knot and from Akita.\n\n");
 	const BString standard = StandardKeyName();
-	help << "Standard shortcut key of Haiku: the key that has the shortcuts of the menus";
+	help << "Haiku's standard shortcut key: the key used for menu shortcuts";
 	if (!standard.IsEmpty())
-		help << " (" << standard << " with your key map)";
-	help << ".\nOption: the Windows key on a PC keyboard.";
+		help << " (" << standard << " in your keymap)";
+	help << ".\nOption: the Windows key on PC keyboards.";
 	return help;
 }
 
@@ -204,7 +204,7 @@ DescribeSettings(SenConfigHandler* config, BMessage* settings, BMessage* schema,
 	keyField.AddString(form::kAttrKind, form::kKindChoice);
 	keyField.AddInt32(form::kAttrOrder, 0);
 	keyField.AddString(form::kAttrChoices, std::to_string((int)B_COMMAND_KEY).c_str());
-	keyField.AddString(form::kAttrChoiceLabels, "Standard shortcut key of Haiku");
+	keyField.AddString(form::kAttrChoiceLabels, "Haiku's standard shortcut key");
 	for (const KeyChoice& choice : kOtherKeys) {
 		keyField.AddString(form::kAttrChoices, std::to_string((int)choice.key).c_str());
 		keyField.AddString(form::kAttrChoiceLabels, choice.label);
@@ -213,25 +213,25 @@ DescribeSettings(SenConfigHandler* config, BMessage* settings, BMessage* schema,
 
 	BMessage akitaField;
 	akitaField.AddString(form::kAttrLabel, "Use Akita instead of Tracker");
-	akitaField.AddString(form::kAttrHelp, "Takes effect at the next login (the command akita switches at once).");
+	akitaField.AddString(form::kAttrHelp, "Takes effect at next login (run the \"akita\" command to switch immediately).");
 	akitaField.AddInt32(form::kAttrOrder, 1);
 	schema->AddMessage(kAkitaField, &akitaField);
 
 	BMessage fileTypes;
-	fileTypes.AddString(form::kAttrLabel, "Use the FileTypes of SEN instead of the one of Haiku");
-	fileTypes.AddString(form::kAttrHelp, "Where SEN shows a type and its attributes (the Ontologies menu), and in the Preferences menu of the Deskbar.");
+	fileTypes.AddString(form::kAttrLabel, "Use SEN FileTypes instead of Haiku's");
+	fileTypes.AddString(form::kAttrHelp, "Used when opening types and attributes from SEN's Ontologies menu and Deskbar Preferences.");
 	fileTypes.AddInt32(form::kAttrOrder, 2);
 	schema->AddMessage(kFileTypesField, &fileTypes);
 
 	BMessage libraryName;
 	libraryName.AddString(form::kAttrLabel, "Library name");
-	libraryName.AddString(form::kAttrHelp, "The folder in your home folder for the entities that SEN makes. A folder that exists is not moved.");
+	libraryName.AddString(form::kAttrHelp, "The folder in your home directory where SEN stores created entities. Existing folders won't be moved.");
 	libraryName.AddInt32(form::kAttrOrder, 3);
 	schema->AddMessage(kLibraryNameField, &libraryName);
 
 	BMessage associate;
-	associate.AddString(form::kAttrLabel, "New objects belong to the current context");
-	associate.AddString(form::kAttrHelp, "New things get an association to the checked context, as for a locked one (Shift). Off: only locked contexts apply.");
+	associate.AddString(form::kAttrLabel, "Add new objects to the current context");
+	associate.AddString(form::kAttrHelp, "Automatically associate new items with the active context (just like a Shift-locked context). When off, only locked contexts apply.");
 	associate.AddInt32(form::kAttrOrder, 4);
 	schema->AddMessage(kAssociateContextField, &associate);
 }
@@ -401,8 +401,8 @@ DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* s
 	schema->AddInt32(form::kSchemaVersion, 1);
 
 	BMessage extract;
-	extract.AddString(form::kAttrLabel, "Extract entities into");
-	extract.AddString(form::kAttrHelp, "What plugins find in a file (authors, cast): a file of its own for each, or only names in the attributes.");
+	extract.AddString(form::kAttrLabel, "Store extracted entities as");
+	extract.AddString(form::kAttrHelp, "Choose whether entities found by plugins (like authors or cast) become their own files, or stay as names in attributes.");
 	extract.AddString(form::kAttrKind, form::kKindRadio);
 	extract.AddInt32(form::kAttrOrder, 0);
 	extract.AddString(form::kAttrChoices, sen::key::kExtractIntoFiles);
@@ -412,14 +412,14 @@ DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* s
 	schema->AddMessage(kExtractIntoField, &extract);
 
 	BMessage ask;
-	ask.AddString(form::kAttrLabel, "Ask which one if several are found");
-	ask.AddString(form::kAttrHelp, "A lookup with several answers. On: you choose in a window. Off: the best one is taken.");
+	ask.AddString(form::kAttrLabel, "Ask when multiple matches are found");
+	ask.AddString(form::kAttrHelp, "When a lookup returns multiple matches, show a picker to choose from. When off, the best match is picked automatically.");
 	ask.AddInt32(form::kAttrOrder, 1);
 	schema->AddMessage(kAskIfSeveralField, &ask);
 
 	BMessage maximum;
-	maximum.AddString(form::kAttrLabel, "Max. number of entities to extract");
-	maximum.AddString(form::kAttrHelp, "The most entities of one type per file. None: no entities. All: no limit.");
+	maximum.AddString(form::kAttrLabel, "Max. entities to extract");
+	maximum.AddString(form::kAttrHelp, "Maximum number of entities of one type extracted per file. Choose None to disable or All for no limit.");
 	maximum.AddInt32(form::kAttrOrder, 2);
 	maximum.AddDouble(form::kAttrMin, 0);
 	maximum.AddString(form::kAttrKind, form::kKindSlider);
@@ -431,7 +431,7 @@ DescribePluginSettings(SenConfigHandler* config, BMessage* settings, BMessage* s
 	// who the user is: the people that SEN knows are listed, and what is typed filters the list; a name and an address that is none of them is fine (Name <address>)
 	BMessage who;
 	who.AddString(form::kAttrLabel, "Myself");
-	who.AddString(form::kAttrHelp, "Who you are: choose a person or type Name <address>. For the attendee that is you, and the address that a service asks for.");
+	who.AddString(form::kAttrHelp, "Who you are: choose a person or enter Name <email>. Used to recognize you as an event attendee and for services that request a contact email.");
 	who.AddString(form::kAttrKind, form::kKindPopup);
 	if (withChoices) {
 		for (const std::string& person : PeopleValues())
@@ -513,7 +513,7 @@ DescribeEnrichSettings(SenConfigHandler* config, BMessage* settings, BMessage* s
 
 	BMessage onDemand;
 	onDemand.AddString(form::kAttrLabel, "Enrich automatically on demand");
-	onDemand.AddString(form::kAttrHelp, "Opening a relation of a place without a position enriches the place first. Off: you are told to do it yourself.");
+	onDemand.AddString(form::kAttrHelp, "Automatically enrich a place when opening its relations if it has no coordinates yet. When off, SEN will ask you to enrich it first.");
 	onDemand.AddInt32(form::kAttrOrder, 0);
 	schema->AddMessage(kEnrichOnDemandField, &onDemand);
 }

@@ -117,7 +117,7 @@ FlowView::FlowView(const FlowOptions& options)
 	SetExplicitPreferredSize(BSize(960, 560));
 	fLook = fLookFrom = ThemeAt(options.theme);
 	fInfoParts[0] = fInfoParts[1] = fInfoParts[2] = 0;
-	fMessage = "Reading the objects" B_UTF8_ELLIPSIS;
+	fMessage = "Loading objects" B_UTF8_ELLIPSIS;
 	// the fonts of the text over the picture
 	for (int i = 0; i < TextOp::kFontCount; i++)
 		fFonts[i] = *be_plain_font;
@@ -198,7 +198,7 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	fScene->SetTheme(fOptions.theme);
 	fComposer.SetTheme(fOptions.theme);
 	fLabelAlpha.clear();
-	fMessage = fSnapshot.Count() == 0 ? "There are no objects with relations to fly through." : "";
+	fMessage = fSnapshot.Count() == 0 ? "There are no related objects to fly through yet." : "";
 	fLook = fLookFrom = ThemeAt(fOptions.theme);
 	fBlend = 1.0f;
 	_ShowThemes(7.0f);		// (the themes that there are, the one that plays in white: they can be changed with T)
@@ -206,8 +206,8 @@ FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_
 	Invalidate();
 	// (without this the movie would wait for objects that never come)
 	if (fSnapshot.Count() == 0 && !fOptions.render.empty())
-		FilmFailed(fOptions.contexts.empty() ? "There is nothing to render a movie of: no object with relations has one of the ticked access levels."
-			: "There is nothing to render a movie of: nothing is associated with the chosen contexts that has one of the ticked access levels.");
+		FilmFailed(fOptions.contexts.empty() ? "Nothing to render: no related objects match the selected access levels."
+			: "Nothing to render: no objects in the selected contexts match the selected access levels.");
 }
 
 
@@ -846,7 +846,7 @@ FlowView::_ChooseTheme(int theme)
 	_SwitchTheme(theme);
 	if (fOptions.render.empty() && !fOptions.background) {
 		SetFlowInt("theme", theme);
-		_Hint(std::string(ThemeAt(theme).name) + ": this theme is kept for the next start", 3.0f);
+		_Hint(std::string(ThemeAt(theme).name) + ": theme saved for next launch", 3.0f);
 	}
 }
 
@@ -875,19 +875,19 @@ void
 FlowView::_DrawHelp(BView* target)
 {
 	static const char* const kLines[][2] = {
-		{"Space", "pause and go on flying"},
-		{"T", "the next theme: colours, speed and music"},
-		{"1 - 7", "a theme of your own choice, kept for the next start"},
-		{"A", "a new theme with every new Context, on or off"},
-		{"M", "sound on or off"},
-		{"I", "technical information: frames, times, size"},
-		{"F", "full screen on or off"},
-		{"Esc", "leave the full screen"},
-		{"S", "save a picture of the frame on the Desktop"},
-		{"R", "turn softly, and fly on towards another dense part of the graph"},
-		{"V", "render a movie of a flight, with its music"},
-		{"Click", "open the node that glows under the pointer"},
-		{"Enter", "open the node that was clicked last, or the one in focus"},
+		{"Space", "pause or resume flight"},
+		{"T", "next theme (colors, speed, and music)"},
+		{"1 - 7", "choose your own theme (saved for next launch)"},
+		{"A", "toggle a new theme for each Context"},
+		{"M", "toggle sound"},
+		{"I", "technical stats (frames, timings, size)"},
+		{"F", "toggle full screen"},
+		{"Esc", "exit full screen"},
+		{"S", "save a screenshot to the Desktop"},
+		{"R", "turn gently toward another dense area of the graph"},
+		{"V", "render a movie of a flight with its music"},
+		{"Click", "open the glowing node under the pointer"},
+		{"Enter", "open the last clicked or focused node"},
 		{"H", "this help"},
 	};
 	const int count = sizeof(kLines) / sizeof(kLines[0]);
@@ -1063,7 +1063,7 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 			fCycleContext = -1;
 			if (fOptions.render.empty() && !fOptions.background)
 				SetFlowBool("cycle", fCycle);
-			_Hint(fCycle ? "A new theme with every new Context" : "The theme stays", 2.5f);
+			_Hint(fCycle ? "Switch theme with each new Context" : "Keep current theme", 2.5f);
 			break;
 		case 'h':
 		case 'H':
@@ -1093,7 +1093,7 @@ FlowView::KeyDown(const char* bytes, int32 numBytes)
 				SetFlowBool("sound", !fSound.Muted());
 			if (!fSound.Muted())
 				fComposer.Restart();
-			_Hint(fSound.Muted() ? "Sound off" : (fSound.Working() || !fSound.Ready() ? "Sound on" : "Sound on, but there is no synthesiser"), 2.5f);
+			_Hint(fSound.Muted() ? "Sound off" : (fSound.Working() || !fSound.Ready() ? "Sound on" : "Sound on (no synthesizer available)"), 2.5f);
 			break;
 		case 'f':
 		case 'F':
@@ -1134,11 +1134,11 @@ FlowView::_UpdateInfo(bigtime_t now, int nodes, int lines, int width, int height
 		return;
 	const double seconds = (now - fInfoSince) / 1e6, frames = fInfoFrames;
 	char text[160];
-	snprintf(text, sizeof(text), "%.0f fps   %.1f ms a frame, %.1f ms of it drawn by the server", frames / seconds, fInfoWork / 1000.0 / frames, fInfoDraw / 1000.0 / frames);
+	snprintf(text, sizeof(text), "%.0f fps   %.1f ms/frame (%.1f ms server draw)", frames / seconds, fInfoWork / 1000.0 / frames, fInfoDraw / 1000.0 / frames);
 	fInfoLines[0] = text;
 	snprintf(text, sizeof(text), "backdrop %.1f, nodes %.1f, text %.1f ms", fInfoParts[0] / 1000.0 / frames, fInfoParts[1] / 1000.0 / frames, fInfoParts[2] / 1000.0 / frames);
 	fInfoLines[1] = text;
-	snprintf(text, sizeof(text), "picture %d" "\xc3\x97" "%d, %d nodes, %d lines", width, height, nodes, lines);
+	snprintf(text, sizeof(text), "frame %d×%d, %d nodes, %d edges", width, height, nodes, lines);
 	fInfoLines[2] = text;
 	fInfoSince = now;
 	fInfoFrames = 0;
@@ -1163,12 +1163,12 @@ FlowView::_OpenItem(int item)
 		return;
 	if (fFullScreen) {
 		// (the file manager and Shoji open behind the full screen window, out of sight)
-		_Hint("Opening a node is not possible in full screen mode (F or Esc leaves it)", 3.5f);
+		_Hint("Can't open a node in full-screen mode (press F or Esc to exit).", 3.5f);
 		return;
 	}
 	const auto found = fFiles.find(fSnapshot.At(item).id);
 	if (found == fFiles.end()) {
-		_Hint("There is no file to open for this one", 2.5f);
+		_Hint("There's no file associated with this node.", 2.5f);
 		return;
 	}
 	BMessage open(B_REFS_RECEIVED);
@@ -1355,7 +1355,7 @@ FlowView::_StartMovie()
 		}
 	}
 	if (!found) {
-		_FilmFailed("There is no file format for ." + extension + " that takes video (try .mkv, .avi or .ogv).");
+		_FilmFailed("No video format supports ." + extension + " (try .mkv, .avi, or .ogv).");
 		return false;
 	}
 	const char* wanted = extension == "ogv" ? "theora" : "mpeg4";
@@ -1375,7 +1375,7 @@ FlowView::_StartMovie()
 			break;
 	}
 	if (!haveCodec) {
-		_FilmFailed(std::string("There is no video encoder for ") + format.pretty_name + ".");
+		_FilmFailed(std::string("No video encoder available for ") + format.pretty_name + ".");
 		return false;
 	}
 	BEntry entry(path.c_str());
@@ -1389,13 +1389,13 @@ FlowView::_StartMovie()
 	}
 	fMovie = new BMediaFile(&ref, &format);
 	if (fMovie->InitCheck() != B_OK) {
-		_FilmFailed("The file " + path + " cannot be written: " + strerror(fMovie->InitCheck()));
+		_FilmFailed("Can't write file " + path + ": " + strerror(fMovie->InitCheck()));
 		return false;
 	}
 	media_format input = raw;
 	fTrack = fMovie->CreateTrack(&input, &codec);
 	if (fTrack == NULL) {
-		_FilmFailed(std::string("A video track cannot be made with ") + codec.pretty_name + ".");
+		_FilmFailed(std::string("Couldn't create a video track with ") + codec.pretty_name + ".");
 		return false;
 	}
 	fTrack->SetQuality(0.9f);
@@ -1419,7 +1419,7 @@ FlowView::_StartMovie()
 		}
 	}
 	if (fMovie->CommitHeader() != B_OK) {
-		_FilmFailed("The header of the file cannot be written.");
+		_FilmFailed("Couldn't write the file header.");
 		return false;
 	}
 	fprintf(stderr, "flow: video %s, %s in %s, %d" "\xc3\x97" "%d, %d a second, %s\n", path.c_str(), codec.pretty_name, format.pretty_name,
@@ -1469,7 +1469,7 @@ FlowView::_FilmReport(const char* state, const char* text)
 	if (fOptions.background && !flight.IsValid() && (done || strcmp(state, "failed") == 0)) {
 		BNotification notification(done ? B_INFORMATION_NOTIFICATION : B_ERROR_NOTIFICATION);
 		notification.SetGroup("SEN Flow");
-		notification.SetTitle(done ? "Movie rendered" : "The movie could not be rendered");
+		notification.SetTitle(done ? "Movie rendered" : "Couldn't render movie");
 		const BPath movie(fOptions.render.c_str());
 		notification.SetContent(done && movie.InitCheck() == B_OK ? movie.Leaf() : (text != NULL ? text : ""));
 		entry_ref ref;
@@ -1525,7 +1525,7 @@ FlowView::_RenderTick()
 			if (++fRenderTries < 100)
 				return;		// (the window is not of the size yet)
 			char text[160];
-			snprintf(text, sizeof(text), "The window for the movie is %d" "\xc3\x97" "%d, not %d" "\xc3\x97" "%d (does the size fit on the screen?).", width, height, fOptions.renderWidth, fOptions.renderHeight);
+			snprintf(text, sizeof(text), "The movie window is %d×%d instead of %d×%d (does this resolution fit on your screen?).", width, height, fOptions.renderWidth, fOptions.renderHeight);
 			_FilmFailed(text);
 			_FilmReport("failed", fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
@@ -1534,7 +1534,7 @@ FlowView::_RenderTick()
 		fRenderStarted = true;
 		if (!_StartMovie()) {
 			_FinishMovie();
-			_FilmReport("failed", fFilmError.empty() ? "The movie could not be started." : fFilmError.c_str());
+			_FilmReport("failed", fFilmError.empty() ? "Couldn't start rendering the movie." : fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
 			return;
 		}
@@ -1584,7 +1584,7 @@ FlowView::_RenderTick()
 		fRenderBitmap->Unlock();
 	}
 	if (fTrack->WriteFrames(fRenderBitmap->Bits(), 1) != B_OK) {
-		_FilmFailed("A frame could not be written (is the disk full?).");
+		_FilmFailed("Couldn't write a frame (is the disk full?).");
 		_FinishMovie();
 		_FilmReport("failed", fFilmError.c_str());
 		be_app->PostMessage(B_QUIT_REQUESTED);
@@ -1605,7 +1605,7 @@ FlowView::_RenderTick()
 				samples[i] = static_cast<int16_t>(samples[i] * std::max(0.0f, left - step * static_cast<float>(i / 2)));
 		}
 		if (!fWave->Write(samples.data(), frames)) {
-			_FilmFailed("The music could not be written (is the disk full?).");
+			_FilmFailed("Couldn't write the audio file (is the disk full?).");
 			_FinishMovie();
 			_FilmReport("failed", fFilmError.c_str());
 			be_app->PostMessage(B_QUIT_REQUESTED);
@@ -1713,12 +1713,12 @@ FlowView::_CreditsMarkdown(std::string* markdown, std::string* problem)
 		BFile file(source.c_str(), B_READ_ONLY);
 		off_t size = 0;
 		if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK || size > 256 * 1024) {
-			*problem = "The credits file cannot be read (or is larger than 256 KB): " + source;
+			*problem = "Couldn't read the credits file (or it exceeds 256 KB): " + source;
 			return false;
 		}
 		markdown->assign(static_cast<size_t>(size), '\0');
 		if (size > 0 && file.Read(&(*markdown)[0], markdown->size()) != static_cast<ssize_t>(size)) {
-			*problem = "The credits file cannot be read: " + source;
+			*problem = "Couldn't read the credits file: " + source;
 			return false;
 		}
 		return true;
@@ -1749,7 +1749,7 @@ FlowView::_CreditsMarkdown(std::string* markdown, std::string* problem)
 	} else {
 		entry_ref ref;
 		if (get_ref_for_path(source.c_str(), &ref) != B_OK) {
-			*problem = "The export cannot be read: " + source;
+			*problem = "Couldn't read the export: " + source;
 			return false;
 		}
 		request.AddRef("file", &ref);
@@ -1764,8 +1764,8 @@ FlowView::_CreditsMarkdown(std::string* markdown, std::string* problem)
 	const char* text = NULL;
 	status_t status = server.SendMessage(&request, &reply, 10000000, 120000000);
 	if (status != B_OK || reply.FindString("result", &text) != B_OK) {
-		const char* message = reply.GetString("message", status != B_OK ? strerror(status) : "is the installed SEN up to date?");
-		*problem = std::string("The SEN server could not list the credits: ") + message;
+		const char* message = reply.GetString("message", status != B_OK ? strerror(status) : "is your SEN installation up to date?");
+		*problem = std::string("The SEN server couldn't collect the credits: ") + message;
 		return false;
 	}
 	*markdown = text;
@@ -1782,7 +1782,7 @@ FlowView::_PlanCredits(int width, int height, std::string* problem)
 	const std::vector<CreditLine> lines = ParseCredits(markdown);
 	// (with nothing to say of the movie itself there is still "Made with SEN")
 	if (lines.empty() && fOptions.credits != "-") {
-		*problem = "The credits file has nothing to show: " + fOptions.credits;
+		*problem = "The credits file has nothing to display: " + fOptions.credits;
 		return false;
 	}
 
@@ -2096,7 +2096,7 @@ FlowView::_Screenshot()
 {
 	BPath desktop;
 	if (find_directory(B_DESKTOP_DIRECTORY, &desktop) != B_OK) {
-		_Hint("No picture: there is no Desktop folder", 3.0f);
+		_Hint("Couldn't save screenshot: no Desktop folder found", 3.0f);
 		return;
 	}
 	const time_t now = time(NULL);
@@ -2106,9 +2106,9 @@ FlowView::_Screenshot()
 	strftime(name, sizeof(name), "SEN Flow %Y-%m-%d %H.%M.%S.png", &local);
 	BPath path(desktop.Path(), name);
 	if (_SavePicture(path.Path()))
-		_Hint(std::string("Picture saved on the Desktop: ") + name, 3.0f);
+		_Hint(std::string("Screenshot saved to Desktop: ") + name, 3.0f);
 	else
-		_Hint("The picture could not be saved", 3.0f);
+		_Hint("Couldn't save the screenshot", 3.0f);
 }
 
 }	// namespace flow

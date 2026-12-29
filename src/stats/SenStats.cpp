@@ -462,15 +462,15 @@ RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>&
 		Finding finding;
 		const std::vector<IndexState> states = CheckIndices(volume);
 		if (states.empty())
-			say(1, "No indices of SEN", Mark::kWarning);
+			say(1, "No SEN indices", Mark::kWarning);
 		for (const IndexState& state : states) {
 			BString line("Index ");
 			line << state.attribute << ": ";
 			if (!state.Damaged()) {
 				if (state.compared)
-					line << Plural(state.expected, "file", "files") << ", in order";
+					line << Plural(state.expected, "file", "files") << ", healthy";
 				else
-					line << "not compared with the files";
+					line << "not compared against files";
 				say(1, line, state.compared ? Mark::kOk : Mark::kNone);
 				continue;
 			}
@@ -483,8 +483,8 @@ RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>&
 			finding.details.push_back(state.Describe());
 		}
 		if (!finding.details.empty()) {
-			finding.summary << Plural((int32)finding.details.size(), "index", "indices") << " of SEN on volume " << volume.name
-				<< " damaged: relations can be missing (Check & Repair makes them again)";
+			finding.summary << Plural((int32)finding.details.size(), "index", "indices") << " on volume " << volume.name
+				<< " damaged — some relations may be missing (use Check & Repair to rebuild)";
 			finding.mark = Mark::kError;
 			result.findings.push_back(finding);
 		}
@@ -496,10 +496,10 @@ RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>&
 			complete = false;
 			Finding finding;
 			finding.summary << "Volume " << volume.name << " has no index for " << sen::attr::kId
-				<< " (SEN cannot find files by their ID there; run create-sen-indices.sh)";
+				<< " (SEN can't look up files by ID here; run create-sen-indices.sh)";
 			finding.mark = Mark::kError;
 			result.findings.push_back(finding);
-			say(1, BString("No index for ") << sen::attr::kId << ": its SEN objects cannot be found", Mark::kError);
+			say(1, BString("No index for ") << sen::attr::kId << ": its SEN objects can't be found", Mark::kError);
 			checkIndices(volume);
 			continue;
 		}
@@ -539,16 +539,16 @@ RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>&
 		if (!ok) {
 			complete = false;
 			Finding finding;
-			finding.summary << "The query for " << sen::attr::kId << " failed on volume " << volume.name;
+			finding.summary << "Query for " << sen::attr::kId << " failed on volume " << volume.name;
 			finding.mark = Mark::kError;
 			result.findings.push_back(finding);
-			say(1, "The SEN objects could not all be read", Mark::kError);
+			say(1, "Couldn't read all SEN objects", Mark::kError);
 		} else
 			say(1, Plural(result.objects - objectsBefore, "SEN object", "SEN objects") << " read");
 		checkIndices(volume);
 	}
 
-	say(0, "Checking references, IDs and types" B_UTF8_ELLIPSIS);
+	say(0, "Checking references, IDs, and types" B_UTF8_ELLIPSIS);
 
 	// references to files that are gone (only when all SEN objects were found: a volume that was not looked at, or an index of SEN:ID that is damaged, hides files that are there)
 	if (complete) {
@@ -566,7 +566,7 @@ RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>&
 		}
 		if (!result.danglingIds.empty()) {
 			finding.summary << Plural(result.danglingReferences, "reference", "references") << " to " << Plural((int32)result.danglingIds.size(), "deleted file", "deleted files")
-				<< " (they were deleted with another program, or while SEN did not run): Check & Repair removes the references";
+				<< " (deleted with another app or while SEN wasn't running): Check & Repair can remove these references";
 			result.findings.push_back(finding);
 		}
 		int32 references = 0;
@@ -575,12 +575,12 @@ RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>&
 		BString line = Plural(references, "reference", "references");
 		line << " between files, ";
 		if (result.danglingReferences == 0)
-			line << "none to a deleted file";
+			line << "none pointing to deleted files";
 		else
-			line << result.danglingReferences << " to deleted files";
+			line << result.danglingReferences << " pointing to deleted files";
 		say(1, line, result.danglingReferences == 0 ? Mark::kOk : Mark::kWarning);
 	} else
-		say(1, "References to deleted files: not checked, as not all files could be found", Mark::kWarning);
+		say(1, "References to deleted files: skipped because not all files could be read", Mark::kWarning);
 
 	// duplicates: the ID must be unique (copies that were not detected)
 	int32 duplicates = 0;
@@ -589,20 +589,20 @@ RunCheck(const std::function<void(int32 level, const BString& line, Mark mark)>&
 			continue;
 		duplicates++;
 		Finding finding;
-		finding.summary << "SEN:ID " << entry.first.c_str() << " carried by " << (int)entry.second.size() << " files (copies made while SEN did not run: which one is the original is for you to say, "
-			"remove the SEN attributes of the copy)";
+		finding.summary << "SEN:ID " << entry.first.c_str() << " shared by " << (int)entry.second.size() << " files (copied while SEN wasn't running — decide which is the original and remove the SEN "
+			"attributes from the copy)";
 		finding.details = entry.second;
 		result.findings.push_back(finding);
 	}
 
-	say(1, duplicates == 0 ? BString("Every SEN:ID belongs to one file only")
-		: Plural(duplicates, "SEN:ID is", "SEN:IDs are") << " carried by more than one file", duplicates == 0 ? Mark::kOk : Mark::kWarning);
+	say(1, duplicates == 0 ? BString("Every SEN:ID belongs to a single file")
+		: Plural(duplicates, "SEN:ID is", "SEN:IDs are") << " shared by multiple files", duplicates == 0 ? Mark::kOk : Mark::kWarning);
 
 	// a type that is not installed any more: the ontology is not (completely) installed
 	for (const auto& entry : missingCounts) {
 		Finding finding;
 		finding.summary << Plural(entry.second, "file", "files") << " of type " << entry.first.c_str()
-			<< ", which is not installed (broken or missing ontology?)";
+			<< ", which isn't installed (missing or broken ontology?)";
 		for (const BString& path : missingTypes[entry.first]) {
 			BString example("e.g. ");
 			example << path;

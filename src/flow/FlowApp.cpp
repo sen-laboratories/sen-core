@@ -123,7 +123,7 @@ public:
 					// a review: only what changed in the time frame, with what it is related to
 					const sen::graph::Graph part = sen::graph::InTimeFrame(collected->graph, collected->modified, fSince);
 					if (fSince > 0 && part.Nodes().empty() && fRendering)
-						fView->FilmFailed("No object was changed in this time frame: there is nothing to render a movie of.");
+						fView->FilmFailed("No objects changed in this time frame, so there's nothing to render.");
 					else
 						fView->SetGraph(part, collected->refs);
 					delete collected;

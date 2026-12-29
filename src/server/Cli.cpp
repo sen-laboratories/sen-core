@@ -128,7 +128,7 @@ Info()
 		printf("  (%s)", perVolume.String());
 	printf("\n");
 	if (!notCounted.IsEmpty())
-		printf("           not counted, no index for SEN:ID (see create-sen-indices.sh): %s\n", notCounted.String());
+		printf("           not counted — no index for SEN:ID (run create-sen-indices.sh): %s\n", notCounted.String());
 
 	printf("Types      %s\n", TypesSummary(overview).String());
 	printf("Relations  %d\n", (int)overview.relations);
@@ -151,7 +151,7 @@ Types()
 	}
 
 	for (const BString& name : notes)
-		printf("\nVolume %s cannot query the type of files: only its files with a SEN:ID are counted.\n", name.String());
+		printf("\nVolume %s doesn't support querying file types — only files with a SEN:ID were counted.\n", name.String());
 	return 0;
 }
 
@@ -169,7 +169,7 @@ Check()
 	}
 
 	if (result.findings.empty())
-		printf("No problems found.\n");
+		printf("No issues found.\n");
 	else
 		printf("%s found.\n", Plural((int32)result.findings.size(), "problem", "problems").String());
 	return result.findings.empty() ? 0 : 1;
@@ -190,7 +190,7 @@ Migrate(bool dryRun, const char* type)
 		return MigrateOptional(type, dryRun);
 
 	if (!dryRun && be_roster->IsRunning(sen::kServerSignature)) {
-		fprintf(stderr, "The SEN server is running: it runs the steps itself when it starts (stop it with 'sen stop' to run them here), --dry-run only counts.\n");
+		fprintf(stderr, "The SEN server is running and runs migrations automatically on startup (stop it with 'sen stop' to run manually; --dry-run only previews counts).\n");
 		return 1;
 	}
 
@@ -203,11 +203,11 @@ Migrate(bool dryRun, const char* type)
 		if (report.wasDone)
 			state = "done";
 		else if (report.counts.failed > 0)
-			state << (int) report.counts.failed << " could not be changed, will be tried again";
+			state << (int) report.counts.failed << " couldn't be updated (will retry)";
 		else if (dryRun)
-			state << (report.counts.changed == 0 ? BString("nothing to change") : BString() << (int) report.counts.changed << " to change");
+			state << (report.counts.changed == 0 ? BString("nothing to update") : BString() << (int) report.counts.changed << " to update");
 		else
-			state << (report.counts.changed == 0 ? BString("nothing to change") : BString() << (int) report.counts.changed << " changed") << ", done";
+			state << (report.counts.changed == 0 ? BString("nothing to update") : BString() << (int) report.counts.changed << " changed") << ", done";
 		printf("  %d %-20s %s: %s\n", (int) report.step->version, report.step->name, report.step->what, state.String());
 		failed = failed || report.counts.failed > 0;
 	}
@@ -229,7 +229,7 @@ Migrate(bool dryRun, const char* type)
 			text = "done";
 		else {
 			sen::migration::Counts counts = step.run(true);
-			text << (int) counts.changed << " to change, " << (state == sen::migration::kOptionalDeclined ? "declined (the server does not ask)" : "the server asks");
+			text << (int) counts.changed << " to update, " << (state == sen::migration::kOptionalDeclined ? "declined (server won't prompt)" : "server will prompt");
 		}
 		printf("  - %-20s %s: %s\n", step.name, step.what, text.String());
 	}
@@ -247,11 +247,11 @@ MigrateOptional(const char* word, bool dryRun)
 		if (!sen::migration::NamesOptionalStep(step, word))
 			continue;
 		sen::migration::Counts counts = step.run(dryRun);
-		printf("%s (%s): %d %s%s\n", step.name, step.type, (int) counts.changed, dryRun ? "to change" : "changed", counts.failed > 0 ? ", some could not be changed" : "");
+		printf("%s (%s): %d %s%s\n", step.name, step.type, (int) counts.changed, dryRun ? "to update" : "changed", counts.failed > 0 ? ", some couldn't be updated" : "");
 		return counts.failed > 0 ? 1 : 0;
 	}
 
-	fprintf(stderr, "no migration for '%s'. There is one for:", word);
+	fprintf(stderr, "No migration found for '%s'. Available migrations:", word);
 	for (const sen::migration::OptionalStep& step : sen::migration::OptionalSteps())
 		fprintf(stderr, " %s (%s)", step.shortName, step.type);
 	fprintf(stderr, "\n");
@@ -278,11 +278,11 @@ Library(int argc, char* argv[])
 	BString path;
 	status_t result = sen::library::PathFor(type.IsEmpty() ? NULL : type.String(), &path, context, create);
 	if (result == B_NAME_NOT_FOUND) {
-		fprintf(stderr, "the SEN server is not running.\n");
+		fprintf(stderr, "The SEN server isn't running.\n");
 		return 1;
 	}
 	if (result != B_OK) {
-		fprintf(stderr, "no Library: %s\n", strerror(result));
+		fprintf(stderr, "No Library found: %s\n", strerror(result));
 		return 1;
 	}
 	printf("%s\n", path.String());
@@ -306,7 +306,7 @@ Repair(int argc, char* argv[])
 		else if (strcmp(argv[i], "--deep") == 0)
 			deep = true;
 		else {
-			fprintf(stderr, "unknown argument '%s'\n", argv[i]);
+			fprintf(stderr, "Unknown argument '%s'\n", argv[i]);
 			return 2;
 		}
 	}
@@ -319,7 +319,7 @@ Repair(int argc, char* argv[])
 		// (a deep repair of a large volume takes minutes)
 		status_t result = BMessenger(sen::kServerSignature).SendMessage(&request, &reply, 30 * 60 * 1000000LL, 30 * 60 * 1000000LL);
 		if (result != B_OK) {
-			fprintf(stderr, "the SEN server did not answer: %s\n", strerror(result));
+			fprintf(stderr, "The SEN server didn't respond: %s\n", strerror(result));
 			return 1;
 		}
 		printf("%s", reply.GetString(sen::key::kDetail, ""));
@@ -329,7 +329,7 @@ Repair(int argc, char* argv[])
 		return reply.GetInt32(sen::key::kResult, B_ERROR) == B_OK ? 0 : 1;
 	}
 
-	printf("(the SEN server is not running: repairing here)\n");
+	printf("(SEN server isn't running — repairing locally)\n");
 	RepairResult result;
 	status_t status = RepairIndices(&result, force, deep, [](const BString& line) { printf("%s\n", line.String()); fflush(stdout); });
 	return status == B_OK ? 0 : 1;
@@ -340,21 +340,30 @@ void
 Usage(FILE* out, const char* program)
 {
 	fprintf(out,
-		"usage: %s [option]\n"
-		"Without an option the SEN server is started. Options:\n"
-		"  --version  the name and version of the server\n"
-		"  --info     an overview: SEN objects, types and relations installed\n"
-		"  --types    the installed types and relations as a tree, with the number of files of each\n"
-		"  --check    look for inconsistencies: duplicate SEN:IDs, files of types that are not installed, missing or damaged indices, references to files that are gone\n"
-		"  --repair [--force] [--deep]  make the indices of SEN that are damaged again (a query that does not find files that have the attribute): remove, create,\n"
-		"             write the attributes of the SEN objects again; --force all indices, --deep every file of the volumes (slow); the server does it if it runs\n"
-		"  --migrate  make the data of the user what this version expects (renamed relation types...): the steps that are done and to do\n"
-		"             (--migrate --dry-run only counts; the server runs the steps itself when it starts)\n"
-		"  --migrate <type>  a change that adds to what other programs keep, for the files of a type (a short name like person, or application/x-person):\n"
-		"             the server asks the user first, this is asking for it (--migrate --dry-run <type> counts)\n"
-		"  --library [--create] [--context <name>] [<type>]  where new entities go: the Library of a context (the current one), or the folder of an\n"
-		"             entity type in it (a type like entity/x-vnd.sen-labs.entity.person, or person, book, movie); needs the server\n"
-		"  --help     this text\n",
+		"Usage: %s [option]\n"
+		"Starts the SEN server when run without options.\n"
+		"\n"
+		"Options:\n"
+		"  --version  Show server name and version\n"
+		"  --info     Show overview of SEN objects, installed types, and relations\n"
+		"  --types    List installed types and relations as a tree with file counts\n"
+		"  --check    Check for issues: duplicate SEN:IDs, missing ontologies, missing/damaged indices, "
+		"and dangling references\n"
+		"  --repair [--force] [--deep]\n"
+		"             Rebuild damaged SEN indices (remove, recreate, and rewrite attributes).\n"
+		"             --force rebuilds all indices; --deep scans every file on all volumes (slow).\n"
+		"             Delegated to the server when running.\n"
+		"  --migrate  Show completed and pending data migrations for this version\n"
+		"             (use --migrate --dry-run to preview; runs automatically on server startup)\n"
+		"  --migrate <type>\n"
+		"             Run an optional migration for files of <type> (e.g., person or "
+		"application/x-person);\n"
+		"             use --dry-run to preview counts\n"
+		"  --library [--create] [--context <name>] [<type>]\n"
+		"             Show the Library path for the active (or named) context, or for a specific entity "
+		"type\n"
+		"             (e.g., person, book, movie, or full MIME type). Requires a running server.\n"
+		"  --help     Show this help\n",
 		program);
 }
 
@@ -397,7 +406,7 @@ RunCommandLine(int argc, char* argv[])
 		return 0;
 	}
 
-	fprintf(stderr, "unknown option '%s'\n", option);
+	fprintf(stderr, "Unknown option '%s'\n", option);
 	Usage(stderr, argv[0]);
 	return 2;
 }

@@ -231,7 +231,7 @@ AccessWindow::AccessWindow(const std::vector<entry_ref>& refs)
 
 	if (hasFolder) {
 		fRecursive = new BCheckBox("recursive", "Apply recursively", new BMessage(kOptionChanged));
-		fRecursive->SetToolTip("Also set it for everything inside the folders: all their files and folders.");
+		fRecursive->SetToolTip("Also apply to all files and subfolders inside the selected folders.");
 		layout.AddStrut(B_USE_SMALL_SPACING).Add(fRecursive);
 	}
 
@@ -306,11 +306,11 @@ AccessWindow::_Set()
 	fThread = spawn_thread(_Work, "set access", B_NORMAL_PRIORITY, data);
 	if (fThread < 0) {
 		delete data;
-		fStatus->SetText("Could not start the work.");
+		fStatus->SetText("Couldn't start the operation.");
 		return;
 	}
 	fBusy = true;
-	fStatus->SetText("Setting" B_UTF8_ELLIPSIS);
+	fStatus->SetText("Applying" B_UTF8_ELLIPSIS);
 	_Update();
 	resume_thread(fThread);
 }
@@ -358,7 +358,7 @@ AccessWindow::MessageReceived(BMessage* message)
 			break;
 		case kProgress:
 		{
-			BString text("Set on ");
+			BString text("Updated ");
 			text << message->GetInt32("done", 0) << " items" B_UTF8_ELLIPSIS;
 			if (fBusy)
 				fStatus->SetText(text.String());
@@ -370,10 +370,10 @@ AccessWindow::MessageReceived(BMessage* message)
 			fThread = -1;
 			const int32 failed = message->GetInt32("failed", 0);
 			if (message->GetInt32("status", B_OK) == B_CANCELED) {
-				fStatus->SetText("Stopped. What was done stays.");
+				fStatus->SetText("Stopped. Changes already applied were kept.");
 			} else if (failed > 0) {
 				BString text;
-				text << failed << (failed == 1 ? " item" : " items") << " could not be changed (a volume that is read-only or has no attributes?).";
+				text << failed << (failed == 1 ? " item" : " items") << " couldn't be updated (is the volume read-only or without attribute support?).";
 				fStatus->SetText(text.String());
 			} else {
 				PostMessage(B_QUIT_REQUESTED);

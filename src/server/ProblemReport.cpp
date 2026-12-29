@@ -218,7 +218,7 @@ WriteMail(const BPath& archive)
 	const BString to = BString("mailto:") << kReportAddress;
 	const BString enclosure = BString("enclosure:") << archive.Path();
 	const char* arguments[] = {
-		to.String(), "-subject", "SEN server log", "-body", "What happened, and what you did just before:\n\n", enclosure.String()
+		to.String(), "-subject", "SEN server log", "-body", "What happened, and what were you doing right before?\n\n", enclosure.String()
 	};
 	const status_t result = be_roster->Launch(kMailSignature, 6, arguments);
 	// (a Mail that runs gets the arguments, too)

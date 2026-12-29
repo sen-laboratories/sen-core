@@ -91,15 +91,15 @@ IndexState::Describe() const
 	text << " on " << volume << ": ";
 	bool first = true;
 	if (missing > 0) {
-		text << "the query finds " << found - stale << " of the " << Plural(expected, "file", "files") << " that have the attribute";
+		text << "the query finds only " << found - stale << " of " << Plural(expected, "file", "files") << " with this attribute";
 		first = false;
 	}
 	if (stale > 0) {
-		text << (first ? "" : ", ") << Plural(stale, "entry", "entries") << " of files that do not have it (any more)";
+		text << (first ? "" : ", ") << Plural(stale, "entry", "entries") << " pointing to files that no longer have it";
 		first = false;
 	}
 	if (unreadable > 0)
-		text << (first ? "" : ", ") << Plural(unreadable, "entry", "entries") << " that the query cannot read (deleted files)";
+		text << (first ? "" : ", ") << Plural(unreadable, "entry", "entries") << " that can't be read (deleted files)";
 	return text;
 }
 
@@ -259,7 +259,7 @@ private:
 		result->attributesRewritten += RewriteAttributes(node, names, &result->attributesLost, path);
 		if (progress && result->filesScanned % 2000 == 0) {
 			BString line;
-			line << volume << ": " << result->filesScanned << " files looked at" << B_UTF8_ELLIPSIS;
+			line << volume << ": " << result->filesScanned << " files scanned" << B_UTF8_ELLIPSIS;
 			progress(line);
 		}
 	}
@@ -281,7 +281,7 @@ RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::func
 	RepairResult local;
 	RepairResult* result = resultOrNull != NULL ? resultOrNull : &local;
 	if (sRepairing.exchange(true)) {
-		result->notes.push_back(BString("A repair is running already."));
+		result->notes.push_back(BString("A repair is already running."));
 		return B_BUSY;
 	}
 
@@ -298,7 +298,7 @@ RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::func
 
 		if (SenIndicesOf(volume.device).empty()) {
 			BString line("Volume ");
-			line << volume.name << ": no indices of SEN (create-sen-indices.sh makes them)";
+			line << volume.name << ": no SEN indices found (run create-sen-indices.sh to create them)";
 			note(line);
 			continue;
 		}
@@ -320,7 +320,7 @@ RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::func
 
 		if (repair.empty()) {
 			BString line("Volume ");
-			line << volume.name << ": " << Plural((int32)states.size(), "index", "indices") << " of SEN, all in order";
+			line << volume.name << ": " << Plural((int32)states.size(), "index", "indices") << " of SEN, all healthy";
 			note(line);
 			continue;
 		}
@@ -338,14 +338,14 @@ RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::func
 		std::vector<IndexState> made;
 		for (const IndexState& state : repair) {
 			if (fs_remove_index(volume.device, state.attribute.String()) != 0 && errno != B_ENTRY_NOT_FOUND) {
-				BString line("Cannot remove the index ");
+				BString line("Couldn't remove index ");
 				line << state.attribute << " of " << volume.name << ": " << strerror(errno);
 				note(line);
 				result->failures++;
 				continue;
 			}
 			if (fs_create_index(volume.device, state.attribute.String(), state.type != 0 ? state.type : B_STRING_TYPE, 0) != 0) {
-				BString line("Cannot create the index ");
+				BString line("Couldn't create index ");
 				line << state.attribute << " of " << volume.name << " again: " << strerror(errno);
 				note(line);
 				result->failures++;
@@ -359,7 +359,7 @@ RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::func
 
 		// the files: all of the volume, or the SEN objects
 		BString line("Volume ");
-		line << volume.name << ": " << Plural((int32)made.size(), "index", "indices") << " made again, writing the attributes of the "
+		line << volume.name << ": " << Plural((int32)made.size(), "index", "indices") << " rebuilt; rewriting attributes for "
 			<< (needsAll ? "files" : "SEN objects") << " again" << B_UTF8_ELLIPSIS;
 		note(line);
 		if (needsAll) {
@@ -370,7 +370,7 @@ RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::func
 			if (everything.SetVolume(&bvolume) == B_OK && everything.SetPredicate("name=*") == B_OK && everything.Fetch() == B_OK)
 				ReadQuery(everything, [&](const entry_ref& ref) { rewriter.Entry(ref); });
 			else {
-				note(BString("Cannot list the files of ") << volume.name << " (the query for their names failed)");
+				note(BString("Couldn't list files on ") << volume.name << " (the name query failed)");
 				result->failures++;
 			}
 		} else {
@@ -396,17 +396,17 @@ RepairIndices(RepairResult* resultOrNull, bool force, bool deep, const std::func
 
 	if (result->attributesLost > 0) {
 		result->failures += result->attributesLost;
-		note(BString("Attributes that could not be written again: ") << result->attributesLost << " (their values are in the log of the server)");
+		note(BString("Attributes that couldn't be rewritten: ") << result->attributesLost << " (their values were saved in the server log)");
 	}
 
 	BString summary;
 	if (result->indicesDamaged == 0 && !force)
-		summary << "All indices of SEN are in order.";
+		summary << "All SEN indices are healthy.";
 	else {
-		summary << Plural(result->indicesRepaired, "index", "indices") << " made again";
+		summary << Plural(result->indicesRepaired, "index", "indices") << " rebuilt";
 		if (result->failures > 0)
 			summary << ", " << Plural(result->failures, "problem", "problems") << " remain";
-		summary << " (" << Plural(result->attributesRewritten, "attribute", "attributes") << " written again in "
+		summary << " (" << Plural(result->attributesRewritten, "attribute", "attributes") << " rewritten across "
 			<< Plural(result->filesScanned, "file", "files") << ").";
 	}
 	note(summary);

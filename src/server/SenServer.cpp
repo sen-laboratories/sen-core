@@ -580,10 +580,10 @@ void SenServer::MessageReceived(BMessage* message)
 		// (only the one step that there is for now: its question is told in words here)
 		BString question;
 		int32 count = message->GetInt32("count", 0);
-		question << "SEN found " << (int) count << (count == 1 ? " contact" : " contacts") << " of the People application.\n\n"
-			<< "The standard attributes (name, e-mail, phone, homepage and groups) can be added to them, so that SEN and Shoji can use them. "
-			<< "What People keeps stays as it is: People, Mail and the other programs find their data as before, nothing is changed or removed.\n\n"
-			<< "Add the attributes now?";
+		question << "SEN found " << (int) count << (count == 1 ? " contact" : " contacts") << " from the People app.\n\n"
+			<< "SEN can add standard attributes (name, email, phone, homepage, and groups) so SEN and Shoji can work with them. "
+			<< "Your existing People data stays untouched — People, Mail, and other apps will continue working as before.\n\n"
+			<< "Add these attributes now?";
 		BAlert* alert = new BAlert("SEN", question.String(), "Not now", "Never", "Add attributes", B_WIDTH_AS_USUAL, B_OFFSET_SPACING, B_INFO_ALERT);
 		alert->SetShortcut(0, B_ESCAPE);
 		BMessage* answer = new BMessage(kMigrationAnswer);
@@ -707,7 +707,7 @@ void SenServer::MessageReceived(BMessage* message)
                     break;
                 }
             }
-            reply->AddString(sen::key::kDetail, "Error retrieving appInfo from resource!");
+            reply->AddString(sen::key::kDetail, "Couldn't read app info from resource.");
 		 	break;
 		}
 		case sen::cmd::kCoreStatus:

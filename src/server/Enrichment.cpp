@@ -229,7 +229,7 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMe
 	status_t result = sen::FindPlugins(sensei::feature::kEnrich, &plugins);
 	if (result != B_OK) {
 		spdlog::error("enrich: could not look for the plugins: {}", strerror(result));
-		*detail = "could not look for the plugins";
+		*detail = "couldn't search for plugins";
 		return result;
 	}
 
@@ -295,18 +295,18 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMe
 	if (unhandled > 0 && !quiet) {
 		BString text;
 		if (unhandled == 1 && !unhandledType.IsEmpty())
-			text << "No plugin enriches a file of the type " << unhandledType << ": " << unhandledNames << ".";
+			text << "No plugin can enrich files of type " << unhandledType << ": " << unhandledNames << ".";
 		else
-			text << "No plugin enriches " << unhandledNames << ".";
+			text << "No plugin can enrich " << unhandledNames << ".";
 		BNotification notification(B_INFORMATION_NOTIFICATION);
 		notification.SetGroup("SEN");
-		notification.SetTitle("Nothing to enrich with");
+		notification.SetTitle("No matching plugin");
 		notification.SetContent(text.String());
 		notification.Send();
 	}
 
 	if (started == 0) {
-		*detail = "no plugin handles the type of the file";
+		*detail = "no plugin handles this file type";
 		return B_NOT_SUPPORTED;
 	}
 

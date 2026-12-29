@@ -111,7 +111,7 @@ OfflineSynth::Load(const std::string& soundFont, int sampleRate)
 	fRate = sampleRate;
 	fSoundFont = soundFont.empty() ? FindSoundFont() : soundFont;
 	if (fSoundFont.empty()) {
-		fError = "no SoundFont found (GeneralUser GS in a synth folder of the data directories)";
+		fError = "no SoundFont found (place GeneralUser GS in a synth data directory)";
 		return false;
 	}
 	fluid_settings_t* settings = new_fluid_settings();
@@ -119,13 +119,13 @@ OfflineSynth::Load(const std::string& soundFont, int sampleRate)
 	fluid_synth_t* synth = new_fluid_synth(settings);
 	if (synth == NULL) {
 		delete_fluid_settings(settings);
-		fError = "the synthesiser could not start";
+		fError = "couldn't start synthesizer";
 		return false;
 	}
 	if (fluid_synth_sfload(synth, fSoundFont.c_str(), 1) < 0) {
 		delete_fluid_synth(synth);
 		delete_fluid_settings(settings);
-		fError = "the SoundFont " + fSoundFont + " could not be loaded";
+		fError = "SoundFont " + fSoundFont + " couldn't be loaded";
 		return false;
 	}
 	fSettings = settings;

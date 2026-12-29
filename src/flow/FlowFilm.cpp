@@ -73,10 +73,10 @@ struct Choice {
 
 const Choice kLengths[] = {{"10 seconds", 10}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}, {"5 minutes", 300}, {"10 minutes", 600}, {"Complete tour", 0}};
 // (how long the credits are shown after the flight; 0: as long as it takes to read them)
-const Choice kCreditLengths[] = {{"As long as the text needs", 0}, {"10 seconds", 10}, {"20 seconds", 20}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}};
+const Choice kCreditLengths[] = {{"Fit to text length", 0}, {"10 seconds", 10}, {"20 seconds", 20}, {"30 seconds", 30}, {"1 minute", 60}, {"2 minutes", 120}};
 // (how often the flight turns, in seconds; a turn is what the key R does in the flight)
-const Choice kTurns[] = {{"Off", 0}, {"Now and then", 15}, {"Often", 8}};
-const Choice kRates[] = {{"24 frames a second", 24}, {"25 frames a second", 25}, {"30 frames a second", 30}};
+const Choice kTurns[] = {{"Off", 0}, {"Occasionally", 15}, {"Often", 8}};
+const Choice kRates[] = {{"24 fps", 24}, {"25 fps", 25}, {"30 fps", 30}};
 // (the size is the size of a window of the movie program: only what fits on the screen is offered)
 const struct {
 	const char*	label;
@@ -203,22 +203,22 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	fThemeField = MakeField("theme", NULL, themes);
 	_MarkTheme(theme, cycle);
 	fTurnsField = MakeField("turns", NULL, turns);
-	fTurnsField->SetToolTip("Soft turns of the view, with a change of direction towards another dense part of the graph (in the flight: the key R)");
+	fTurnsField->SetToolTip("Smooth camera turns that drift toward another dense part of the graph (press R during flight).");
 	fLengthField = MakeField("length", NULL, lengths);
 	fSizeField = MakeField("size", NULL, sizes);
 	fRateField = MakeField("rate", NULL, rates);
 	fFormatField = MakeField("format", NULL, formats);
 	fFrame = new sen::graph::TimeFrameSlider("frame", "Time frame", NULL);
-	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
+	fFrame->SetToolTip("Review objects changed during this time frame, along with the objects related to them.");
 	fMusic = new BCheckBox("music", "Export theme music", NULL);
-	fMusic->SetToolTip("The music is written into a separate WAV file beside the movie, with the same name; the movie itself has no sound.");
+	fMusic->SetToolTip("Saves the music as a separate WAV file alongside the movie with the same name; the movie itself has no audio track.");
 	fMusic->SetValue(B_CONTROL_ON);
 	// (as the window Export has it: a movie is made to be shown, so it has what is public unless more is ticked; and it is not saved, so that nothing private gets into the next one unnoticed)
 	static const char* const levelLabels[3] = {"Public", "Restricted", "Private"};
 	static const char* const levelTips[3] = {
-		"Objects, classifications and relations that are open (and those that have no access level).",
-		"Objects that you marked as restricted. Tick this to show them in the movie.",
-		"Objects that are marked private. Tick this only for a movie that stays with you."};
+		"Public objects, classifications, and relations (including those with no access level set).",
+		"Objects marked as restricted. Check this to include them in the movie.",
+		"Objects marked as private. Check this only for a movie you keep to yourself."};
 	for (int level = 0; level < 3; level++) {
 		fLevels[level] = new BCheckBox(levelLabels[level], levelLabels[level], new BMessage(kAccessToggled));
 		fLevels[level]->SetToolTip(levelTips[level]);
@@ -246,10 +246,10 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	fFile->SetModificationMessage(NULL);
 	fChoose = new BButton("choose", "Choose" B_UTF8_ELLIPSIS, new BMessage(kChoose));
 	fCredits = new BCheckBox("credits", "Add credits", new BMessage(kCreditsToggled));
-	fCredits->SetToolTip("The credits are shown at the end, after the flight");
+	fCredits->SetToolTip("Show end credits after the flight.");
 	fCreditsRolling = new BCheckBox("creditsRolling", "Rolling credits", NULL);
 	fCreditsRolling->SetValue(B_CONTROL_ON);
-	fCreditsRolling->SetToolTip("Off: still pages, one after the other");
+	fCreditsRolling->SetToolTip("When off, credits appear as still pages one after another.");
 	BPopUpMenu* creditLengths = new BPopUpMenu("creditsLength");
 	for (const Choice& choice : kCreditLengths) {
 		BMenuItem* item = new BMenuItem(choice.label, NULL);
@@ -274,7 +274,7 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	creditsBox->SetLabel("Attribution / End Credits");
 	fBar = new BStatusBar("progress", NULL);
 	fBar->SetMaxValue(100);
-	fStatus = new BStringView("status", "A second Flow renders the movie while this one flies on.");
+	fStatus = new BStringView("status", "A second Flow instance renders the movie in the background while you keep flying.");
 	fStatus->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
 	fClose = new BButton("close", "Cancel", new BMessage(B_QUIT_REQUESTED));
 	fStart = new BButton("start", "Render movie", new BMessage(kStart));
@@ -287,7 +287,7 @@ FilmWindow::FilmWindow(int theme, bool cycle, uint32_t seed, BMessenger flight)
 	if (running >= 0) {
 		fTeam = running;
 		fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
-		fStatus->SetText("A movie is being rendered" B_UTF8_ELLIPSIS);
+		fStatus->SetText("Rendering a movie" B_UTF8_ELLIPSIS);
 	}
 
 	// (groups with a border, in the order of what the user sets: the movie, what it shows, the files; the labels of all rows stand in one column)
@@ -634,7 +634,7 @@ FilmWindow::_CheckMetadata()
 		return false;
 	fChecking = true;
 	fTaken = false;
-	fStatus->SetText("Looking for files without metadata" B_UTF8_ELLIPSIS);
+	fStatus->SetText("Checking for files without metadata" B_UTF8_ELLIPSIS);
 	_Update();
 	return true;
 }
@@ -661,12 +661,12 @@ FilmWindow::_Start()
 		return;
 	const std::string path = _Path();
 	if (path.empty() || path[0] != '/') {
-		fStatus->SetText("Give the file with its whole path, or choose one.");
+		fStatus->SetText("Enter a full file path or choose a destination.");
 		return;
 	}
 	BEntry entry(path.c_str());
 	if (entry.Exists()) {
-		BAlert* alert = new BAlert("exists", "A file with this name is there already. Replace it?", "Cancel", "Replace", NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		BAlert* alert = new BAlert("exists", "A file with this name already exists. Replace it?", "Cancel", "Replace", NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetShortcut(0, B_ESCAPE);
 		if (alert->Go() != 1)
 			return;
@@ -682,7 +682,7 @@ FilmWindow::_Render()
 {
 	const std::string path = fPending;
 	if (!_Launch(path)) {
-		fStatus->SetText("The movie could not be started.");
+		fStatus->SetText("Couldn't start rendering the movie.");
 		return;
 	}
 	SaveSettings();
@@ -693,7 +693,7 @@ FilmWindow::_Render()
 	fBar->SetMaxValue(100);
 	if (fBar->IsHidden())
 		fBar->Show();
-	fStatus->SetText("Starting" B_UTF8_ELLIPSIS " (the objects are read first)");
+	fStatus->SetText("Starting" B_UTF8_ELLIPSIS " (reading objects first)");
 	delete fCheck;
 	fCheck = new BMessageRunner(BMessenger(this), new BMessage(kCheck), 1000000);
 	_Update();
@@ -713,8 +713,8 @@ FilmWindow::_Stop()
 		return;
 	fStopped = system_time();
 	BMessenger(NULL, fTeam).SendMessage(B_QUIT_REQUESTED);
-	fStatus->SetText("Stopping" B_UTF8_ELLIPSIS " what was made so far is kept.");
-	_Overlay(fLastFraction, "Stopped: flushing the buffer to disk" B_UTF8_ELLIPSIS);
+	fStatus->SetText("Stopping" B_UTF8_ELLIPSIS " keeping what has been rendered so far.");
+	_Overlay(fLastFraction, "Stopped: writing remaining frames to disk" B_UTF8_ELLIPSIS);
 	_Update();
 }
 
@@ -764,7 +764,7 @@ FilmWindow::MessageReceived(BMessage* message)
 			fAlone = message->GetBool("alone", false);
 			fMade = false;
 			if (!Busy() && !fChecking) {
-				fStatus->SetText(fAlone ? "The flight is closed, the movie can still be rendered." : "A second Flow renders the movie while this one flies on.");
+				fStatus->SetText(fAlone ? "The flight closed, but movie rendering can still continue." : "A second Flow instance renders the movie in the background while you keep flying.");
 			}
 			_Update();
 			break;
@@ -839,7 +839,7 @@ FilmWindow::MessageReceived(BMessage* message)
 				BString text;
 				text << "Rendering movie" B_UTF8_ELLIPSIS " " << length << " (" << done << " %)";
 				BString title;
-				title << "Render movie " B_UTF8_ELLIPSIS " " << done << " %";
+				title << "Render movie" B_UTF8_ELLIPSIS " " << done << " %";
 				SetTitle(title.String());
 				fStatus->SetText(text.String());
 				BString overlay;
@@ -851,12 +851,12 @@ FilmWindow::MessageReceived(BMessage* message)
 				fFinishedByReport = true;
 				// (the movie is made: the dialog stays closed, the flight says so)
 				const BPath made(message->GetString("path", ""));
-				BString text("Movie rendered: ");
+				BString text("Movie saved: ");
 				text << (made.InitCheck() == B_OK ? made.Leaf() : "");
 				_Finished(text.String(), true, false);
 			} else if (state == "failed") {
 				fFinishedByReport = true;
-				_Finished(message->GetString("text", "The movie could not be rendered."), false);
+				_Finished(message->GetString("text", "Couldn't render the movie."), false);
 			}
 			break;
 		}
@@ -867,7 +867,7 @@ FilmWindow::MessageReceived(BMessage* message)
 			team_info info;
 			if (get_team_info(fTeam, &info) != B_OK) {
 				// (it is gone without a word: it was stopped, or it could not start: a second movie program that runs, a crash)
-				_Finished(fStopped != 0 ? "Stopped. What was rendered so far is kept." : "The movie program ended without a report.", fStopped != 0);
+				_Finished(fStopped != 0 ? "Stopped. What was rendered so far has been saved." : "The movie renderer exited without reporting a status.", fStopped != 0);
 			} else if (fStopped != 0 && system_time() - fStopped > 10000000) {
 				kill_team(fTeam);		// (the program that was started here, and does not answer)
 			}

@@ -62,7 +62,7 @@ cp -a "$ORIGINAL" "$COPY"
 sleep 2
 $SERVER --check > /tmp/rel-check.txt 2>&1
 cat /tmp/rel-check.txt
-grep -q "carried by 2 files" /tmp/rel-check.txt && echo "ok   the check finds the copy" || echo "FAIL the check finds the copy"
+grep -q "shared by 2 files" /tmp/rel-check.txt && echo "ok   the check finds the copy" || echo "FAIL the check finds the copy"
 $SERVER --repair > /tmp/rel-repair.txt 2>&1
 [ -n "$(catattr -d SEN:ID "$ORIGINAL" 2>/dev/null)" ] && [ -n "$(catattr -d SEN:ID "$COPY" 2>/dev/null)" ] && echo "ok   the repair does not guess which one is the original" || echo "FAIL the repair does not guess which one is the original"
 rm -rf "$TEST_DIR/_senrel"

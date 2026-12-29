@@ -32,10 +32,10 @@ namespace {
 
 property_info sProperties[] = {
 	{kAttributions, {B_GET_PROPERTY, 0}, {B_DIRECT_SPECIFIER, B_NAME_SPECIFIER, 0},
-		"The attributions (Markdown) of the objects (ref), of an export (file) or of contexts (context); the name is a context or an export.", 0,
+		"Returns Markdown attribution for objects (ref), an export (file), or contexts (context).", 0,
 		{B_STRING_TYPE}},
 	{kExport, {B_EXECUTE_PROPERTY, 0}, {B_DIRECT_SPECIFIER, B_NAME_SPECIFIER, 0},
-		"Exports contexts into a file: path (or the name), context, format, creator, license, restricted, private, content, overwrite.", 0, {B_STRING_TYPE}},
+		"Exports contexts to a file (parameters: path, context, format, creator, license, restricted, private, content, overwrite).", 0, {B_STRING_TYPE}},
 	{0}
 };
 
@@ -141,7 +141,7 @@ CollectContexts(const BMessage& request, RelationHandler* relations, SenConfigHa
 	sen::contexts::List(&all, &current);
 	for (const std::string& context : contexts) {
 		if (std::find(all.begin(), all.end(), context) == all.end()) {
-			*message = "there is no context \"" + context + "\"";
+			*message = "no context named \"" + context + "\"";
 			return B_NAME_NOT_FOUND;
 		}
 		collected->dataset.title += (collected->dataset.title.empty() ? "" : ", ") + context;
@@ -181,7 +181,7 @@ Attributions(const BMessage& request, RelationHandler* relations, SenConfigHandl
 			return B_ENTRY_NOT_FOUND;
 		status = exchange::ReadExport(ref, &collected.dataset, &read);
 		if (status == B_BAD_DATA)
-			*message = "the file holds no statements (it is no export)";
+			*message = "file contains no RDF statements (not a valid export)";
 	} else {
 		if (request.HasRef("ref") || request.HasString("ref")) {
 			std::vector<entry_ref> files;
@@ -206,14 +206,14 @@ Export(const BMessage& request, RelationHandler* relations, SenConfigHandler* co
 {
 	std::string path;
 	if (!TextAt(request, "path", 0, &path, true) || path.empty() || path[0] != '/') {
-		*message = "path (an absolute path of the file to write) is missing";
+		*message = "missing required path (must be an absolute file path)";
 		return B_BAD_VALUE;
 	}
 	std::string format;
 	if (!TextAt(request, "format", 0, &format, false))
 		format = path.size() > 7 && path.compare(path.size() - 7, 7, ".jsonld") == 0 ? "jsonld" : "nq";
 	if (format != "nq" && format != "jsonld") {
-		*message = "format is nq or jsonld";
+		*message = "format must be nq or jsonld";
 		return B_BAD_VALUE;
 	}
 	if (!Flag(request, "overwrite") && BEntry(path.c_str()).Exists())

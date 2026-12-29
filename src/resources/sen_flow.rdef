@@ -14,7 +14,7 @@ resource app_version {
 	 variety = B_APPV_GAMMA,
 	 internal = 1,
 	 short_info = "SEN Flow",
-	 long_info = "A slow flight through the graph of your objects."
+	 long_info = "A calm, ambient flight through your knowledge graph."
 };
 
 /* The icon of the program: a graph of glowing nodes in a dark frame. python3 sento/tools/svg-prepare.py images/sen-flow-icon.svg flat.svg, then python3 sento/tools/svg2hvif.py flat.svg --rdef (the drawing is the owner's). */

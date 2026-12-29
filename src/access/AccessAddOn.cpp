@@ -27,7 +27,7 @@ process_refs(entry_ref directory, BMessage* refs, void* /*reserved*/)
 
 	const status_t status = be_roster->Launch("application/x-vnd.sen-labs.sen-access", &message);
 	if (status != B_OK && status != B_ALREADY_RUNNING) {
-		BAlert* alert = new BAlert("", "The application that sets the access level (sen_access) could not be started. It belongs to the package sen_core.",
+		BAlert* alert = new BAlert("", "Couldn't start the Access Rights app (sen_access). It's included in the sen_core package.",
 			"OK", NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go();

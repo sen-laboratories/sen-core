@@ -50,39 +50,39 @@ main()
 	const std::string file =
 		"# Attribution: History\n\n"
 		"- Shared by: A. Sharer\n"
-		"- Licence of their own work: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)\n"
+		"- License of their own work: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)\n"
 		"- Exported: 2026-12-22T17:56:05Z with SEN Server 1.0.0\n"
-		"\n## Before you pass it on\n\n- **Pictures without a recorded licence: 1.** Check them.\n"
-		"\n## Data sources\n\n| Source | Licence | Objects | What to know |\n|---|---|---|---|\n"
+		"\n## Before you share\n\n- **Images without a recorded license: 1.** Check their rights before publishing.\n"
+		"\n## Data sources\n\n| Source | License | Objects | What to know |\n|---|---|---|---|\n"
 		"| [Wikidata](https://www.wikidata.org/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 7 | Pictures differ. |\n"
-		"| [Wikimedia Commons](https://commons.wikimedia.org/) | see the notes | 7 | Each file has its own licence. |\n"
-		"\n## Pictures and logos\n\n| Of | Picture | Credit | Licence |\n|---|---|---|---|\n"
+		"| [Wikimedia Commons](https://commons.wikimedia.org/) | see the notes | 7 | Each file has its own license. |\n"
+		"\n## Pictures and logos\n\n| Of | Picture | Credit | License |\n|---|---|---|---|\n"
 		"| Ada \\| Lovelace | https://commons.wikimedia.org/wiki/Special:FilePath/Ada.jpg | A. Painter (Wikimedia Commons) | Public domain |\n"
 		"| Paul | https://example.org/p.jpg | Wikidata | **not recorded** |\n"
-		"\n## Copies of publications (links)\n\n| Publication | Copy | Licence |\n|---|---|---|\n| A paper | https://example.org/a.pdf | not recorded |\n";
+		"\n## Publication copies (links)\n\n| Publication | Copy | License |\n|---|---|---|\n| A paper | https://example.org/a.pdf | not recorded |\n";
 	const std::vector<CreditLine> lines = ParseCredits(file);
 	CHECK(!lines.empty() && lines.front().style == CreditLine::kTitle && lines.front().text == "Credits: History");
 	CHECK(lines.back().style != CreditLine::kGap);
 	CHECK(Has(lines, CreditLine::kText, "Shared by: A. Sharer"));
-	CHECK(Has(lines, CreditLine::kText, "Licence of their own work: CC BY 4.0"));
+	CHECK(Has(lines, CreditLine::kText, "License of their own work: CC BY 4.0"));
 	CHECK(Has(lines, CreditLine::kHeading, "Data sources"));
 	CHECK(Has(lines, CreditLine::kName, "Wikidata"));
 	CHECK(Has(lines, CreditLine::kDetail, "CC0 1.0"));
-	CHECK(Has(lines, CreditLine::kDetail, "each picture under its own licence"));
+	CHECK(Has(lines, CreditLine::kDetail, "each image under its own license"));
 	CHECK(Has(lines, CreditLine::kHeading, "Public domain pictures"));
 	CHECK(Has(lines, CreditLine::kText, "Ada | Lovelace \xe2\x80\x94 A. Painter (Wikimedia Commons)"));
 	CHECK(Has(lines, CreditLine::kHeading, "Required attribution"));
-	CHECK(Has(lines, CreditLine::kDetail, "Wikidata \xc2\xb7 licence not recorded"));
+	CHECK(Has(lines, CreditLine::kDetail, "Wikidata \xc2\xb7 license not recorded"));
 	CHECK(!Mentions(lines, "http"));
 	CHECK(!Mentions(lines, "Exported"));
-	CHECK(!Mentions(lines, "Before you pass"));
+	CHECK(!Mentions(lines, "Before you share"));
 	CHECK(!Mentions(lines, "A paper"));
 	CHECK(!Mentions(lines, "Pictures differ"));
 
 	// (the pictures by what their licence asks for: before the data sources, the ones to be named first, with the address of the licence)
-	const std::vector<CreditLine> grouped = ParseCredits("# Attribution\n\n- Shared by: not stated\n- Licence of their own work: none given\n"
-		"\n## Data sources\n\n| Source | Licence |\n|---|---|\n| Wikidata | CC0 1.0 |\n"
-		"\n## Pictures and logos\n\n| Of | Picture | Credit | Licence |\n|---|---|---|---|\n"
+	const std::vector<CreditLine> grouped = ParseCredits("# Attribution\n\n- Shared by: not stated\n- License of their own work: none given\n"
+		"\n## Data sources\n\n| Source | License |\n|---|---|\n| Wikidata | CC0 1.0 |\n"
+		"\n## Pictures and logos\n\n| Of | Picture | Credit | License |\n|---|---|---|---|\n"
 		"| Kurt | https://example.org/k.jpg | - | Public domain |\n"
 		"| Doug | https://example.org/d.jpg | B. Shooter | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) |\n");
 	std::vector<std::string> headings;

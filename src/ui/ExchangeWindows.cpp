@@ -270,14 +270,14 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 	formats->ItemAt(0)->SetMarked(true);
 	fFormat = new BMenuField("format", NULL, formats);
 	fContent = new BCheckBox("content", "Include file contents", new BMessage(kOptionChanged));
-	fContent->SetToolTip("The files themselves (PDFs, images...) are copied into a folder beside the export file, named like it with \".files\" added. "
-		"Without them, the export has what SEN knows about the files: their attributes and relations.");
+	fContent->SetToolTip("Copies the actual files (PDFs, images, etc.) into a \".files\" folder next to the export. When "
+		"off, only SEN's attributes and relations are exported.");
 	// (what leaves the machine is public unless the user says more: restricted and private things are left out, with their relations, until their box is ticked)
 	static const char* const levelLabels[3] = {"Public", "Restricted", "Private"};
 	static const char* const levelTips[3] = {
-		"Objects, classifications and relations that are open (and those that have no access level).",
-		"Objects that you marked as restricted. Tick this to include them in the export.",
-		"Objects that are marked private. Tick this only for a copy that stays with you (a backup)."};
+		"Public objects, classifications, and relations (including those with no access level set).",
+		"Objects marked as restricted. Check this to include them in the export.",
+		"Objects marked as private. Check this only for a personal copy or backup."};
 	for (int level = 0; level < 3; level++) {
 		fLevels[level] = new BCheckBox(levelLabels[level], levelLabels[level], new BMessage(kOptionChanged));
 		fLevels[level]->SetToolTip(levelTips[level]);
@@ -286,9 +286,9 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 	std::string creator, license;
 	exchange::LoadSharing(&creator, &license);
 	fAuthor = new BTextControl("author", NULL, creator.c_str(), new BMessage(kFieldChanged));
-	fAuthor->SetToolTip("Your name, or the name of your project or organisation, for the attribution. It goes into the export; leave it empty to share without a name.");
+	fAuthor->SetToolTip("Your name, project, or organization for attribution. Leave blank to share anonymously.");
 	BPopUpMenu* licenses = new BPopUpMenu("license");
-	BMenuItem* none = new BMenuItem("None: ask before passing on", new BMessage(kFieldChanged));
+	BMenuItem* none = new BMenuItem("None (ask before sharing)", new BMessage(kFieldChanged));
 	licenses->AddItem(none);
 	none->SetMarked(true);
 	for (const exchange::License& known : exchange::Licenses()) {
@@ -300,7 +300,7 @@ ExportWindow::ExportWindow(SenConfigHandler* config, RelationHandler* relations)
 			item->SetMarked(true);
 	}
 	fLicense = new BMenuField("license", NULL, licenses);
-	fLicense->SetToolTip("The licence of your own work: what you wrote and how you put it together. Data and pictures from other sources keep their own terms.");
+	fLicense->SetToolTip("The license for your own work — your notes and curation. Data and images from external sources keep their own licenses.");
 
 	fStatus = Line("status");
 	fCredits = Line("credits");
@@ -592,37 +592,37 @@ ExportWindow::MessageReceived(BMessage* message)
 			const status_t status = message->GetInt32("status", B_ERROR);
 			BString text;
 			if (status == B_CANCELED) {
-				text = "Stopped, nothing was written.";
+				text = "Stopped. Nothing was written.";
 			} else if (status != B_OK) {
-				text << "Could not export: " << strerror(status);
+				text << "Export failed: " << strerror(status);
 			} else {
 				text << "Exported " << Plural(message->GetInt32("entities", 0), "object", "objects").c_str() << " and "
 					<< Plural(message->GetInt32("relations", 0), "relation", "relations").c_str() << ".";
 				if (message->GetInt32("outside", 0) > 0)
-					text << " " << Plural(message->GetInt32("outside", 0), "relation", "relations").c_str() << " to objects that are not part of the export left out.";
+					text << " " << Plural(message->GetInt32("outside", 0), "relation", "relations").c_str() << " to objects outside the export skipped.";
 				const int32 withheld = message->GetInt32("withheldRestricted", 0) + message->GetInt32("withheldPrivate", 0);
 				if (withheld > 0) {
-					text << " " << Plural(withheld, "object", "objects").c_str() << " left out for their access level";
+					text << " " << Plural(withheld, "object", "objects").c_str() << " skipped due to access level";
 					if (message->GetInt32("relationsWithheld", 0) > 0)
 						text << " (and " << Plural(message->GetInt32("relationsWithheld", 0), "relation", "relations").c_str() << ")";
 					text << ".";
 				}
 				if (message->GetInt32("files", 0) > 0)
-					text << " " << Plural(message->GetInt32("files", 0), "file", "files").c_str() << " with their content (" << SizeText(message->GetInt64("bytes", 0)).c_str() << ").";
+					text << " " << Plural(message->GetInt32("files", 0), "file", "files").c_str() << " with file content (" << SizeText(message->GetInt64("bytes", 0)).c_str() << ").";
 				if (message->GetInt32("failed", 0) > 0)
-					text << " The content of " << Plural(message->GetInt32("failed", 0), "file", "files").c_str() << " could not be copied.";
+					text << " Content for " << Plural(message->GetInt32("failed", 0), "file", "files").c_str() << " couldn't be copied.";
 			}
 			SetLine(fStatus, text);
 			BString credits;
 			if (status == B_OK) {
 				if (strlen(message->GetString("credits", "")) == 0)
-					credits = "The attributions could not be written.";
+					credits = "Couldn't write the attribution file.";
 				else {
 					credits << "Attributions: " << message->GetString("credits", "") << ".";
 					if (message->GetInt32("uncredited", 0) > 0)
-						credits << " Pictures without a recorded licence: " << message->GetInt32("uncredited", 0) << ".";
+						credits << " Images without a recorded license: " << message->GetInt32("uncredited", 0) << ".";
 					if (message->GetInt32("unlicensed", 0) > 0)
-						credits << " Files without a recorded licence: " << message->GetInt32("unlicensed", 0) << ".";
+						credits << " Files without a recorded license: " << message->GetInt32("unlicensed", 0) << ".";
 				}
 			}
 			SetLine(fCredits, credits);
@@ -669,7 +669,7 @@ ImportWindow::ImportWindow(SenConfigHandler* config, RelationHandler* relations)
 	fNewName = new BTextControl("newname", NULL, "", new BMessage(kFieldChanged));
 	fNewName->SetModificationMessage(new BMessage(kFieldChanged));
 
-	fContent = new BCheckBox("content", "Restore the content of the files", new BMessage(kOptionChanged));
+	fContent = new BCheckBox("content", "Restore file contents", new BMessage(kOptionChanged));
 	fContent->SetValue(B_CONTROL_ON);
 	fContent->Hide();	// (shown when the file brings the content of files, see _Update)
 
@@ -779,9 +779,9 @@ ImportWindow::_Update()
 		BString label;
 		const bool there = BEntry(exchange::ContentFolderOf(fPath->Text()).c_str()).Exists();
 		if (there)
-			label << "Restore the content of the files (" << static_cast<int32>(files) << ")";
+			label << "Restore file contents (" << static_cast<int32>(files) << ")";
 		else
-			label << "The content of " << static_cast<int32>(files) << " files is not beside the file (" << BPath(fPath->Text()).Leaf() << ".files)";
+			label << "Content for " << static_cast<int32>(files) << " files wasn't found next to the export (" << BPath(fPath->Text()).Leaf() << ".files)";
 		fContent->SetLabel(label.String());
 		fContent->SetEnabled(!fBusy && there);
 		if (fContent->IsHidden())
@@ -822,7 +822,7 @@ ImportWindow::_CheckOntologies()
 			fMissingPackages.push_back(need.package);
 		}
 		if (missing == 0) {
-			text = "All ontologies available.";
+			text = "All required ontologies are installed.";
 		} else {
 			level = StatusLine::kWarning;
 			text << missing << (missing == 1 ? " ontology missing: " : " ontologies missing: ") << list;
@@ -850,11 +850,11 @@ ImportWindow::_InstallOntologies()
 		return;
 	const status_t result = exchange::InstallPackages(fMissingPackages);
 	if (result != B_OK) {
-		BString text("Could not open Terminal for pkgman: ");
+		BString text("Couldn't open Terminal for pkgman: ");
 		text << strerror(result);
 		fStatus->SetText(text.String());
 	} else
-		fStatus->SetText("Install them in the Terminal, then come back to this window.");
+		fStatus->SetText("Install the missing ontologies in Terminal, then return to this window.");
 }
 
 
@@ -989,8 +989,8 @@ ImportWindow::MessageReceived(BMessage* message)
 			const status_t status = message->GetInt32("status", B_ERROR);
 			if (status != B_OK) {
 				delete dataset;
-				BString text("Could not read the file: ");
-				text << (status == B_BAD_DATA ? "it has no RDF (N-Quads or JSON-LD)" : strerror(status));
+				BString text("Couldn't read the file: ");
+				text << (status == B_BAD_DATA ? "no valid RDF data (N-Quads or JSON-LD) found" : strerror(status));
 				fStatus->SetText(text.String());
 				fPath->SetText("");
 				_CheckOntologies();
@@ -1000,32 +1000,32 @@ ImportWindow::MessageReceived(BMessage* message)
 				BString text;
 				BString details;
 				if (dataset->entities.empty()) {
-					text = "No objects for SEN in this file, there is nothing to import.";
+					text = "No SEN objects found in this file — nothing to import.";
 				} else {
 					text << Plural(static_cast<int32>(dataset->entities.size()), "object", "objects").c_str() << " and "
 						<< Plural(static_cast<int32>(dataset->relations.size()), "relation", "relations").c_str() << " in the file.";
 					if (message->GetInt32("adapted", 0) > 0)
-						text << " Written by another program, " << message->GetInt32("adapted", 0) << " adapted.";
+						text << " Created by another app; " << message->GetInt32("adapted", 0) << " adapted.";
 				}
 				if (message->GetInt32("skipped", 0) > 0)
-					details << message->GetInt32("skipped", 0) << " parts of the file could not be read (" << message->GetString("error", "") << "). ";
+					details << message->GetInt32("skipped", 0) << " parts of the file couldn't be read (" << message->GetString("error", "") << "). ";
 				if (dataset->ignored > 0)
-					details << static_cast<int32>(dataset->ignored) << " statements are not understood and left out. ";
+					details << static_cast<int32>(dataset->ignored) << " unrecognized statements skipped. ";
 				const char* item;
 				for (int32 i = 0; message->FindString("unknown", i, &item) == B_OK; i++)
 					details << (i == 0 ? "Unknown types: " : ", ") << item;
 				if (message->HasString("unknown"))
 					details << ". ";
 				for (int32 i = 0; message->FindString("note", i, &item) == B_OK; i++)
-					details << "Left out: " << item << ". ";
+					details << "Note: " << item << ". ";
 				details.Trim();
 				BString rights;
 				if (!dataset->creator.empty())
 					rights << "Shared by " << dataset->creator.c_str();
 				if (!dataset->license.empty())
-					rights << (rights.IsEmpty() ? "Licence: " : ", licence ") << exchange::LicenseName(dataset->license).c_str();
+					rights << (rights.IsEmpty() ? "Licence: " : ", license ") << exchange::LicenseName(dataset->license).c_str();
 				else if (!rights.IsEmpty())
-					rights << ", no licence given";
+					rights << ", no license specified";
 				SetLine(fStatus, text);
 				SetLine(fDetails, details);
 				SetLine(fRights, rights);
@@ -1062,22 +1062,22 @@ ImportWindow::MessageReceived(BMessage* message)
 			const status_t status = message->GetInt32("status", B_ERROR);
 			BString text;
 			if (status == B_CANCELED) {
-				text = "Stopped. What was made stays.";
+				text = "Stopped. Items already imported were kept.";
 			} else if (status != B_OK) {
-				text << "Could not import: " << strerror(status);
+				text << "Import failed: " << strerror(status);
 			} else {
 				text << "Into " << message->GetString("context", "") << ": " << Plural(message->GetInt32("created", 0), "new object", "new objects").c_str();
 				if (message->GetInt32("merged", 0) > 0)
-					text << ", " << message->GetInt32("merged", 0) << " there already";
+					text << ", " << message->GetInt32("merged", 0) << " already existed";
 				text << ", " << Plural(message->GetInt32("relations", 0), "relation", "relations").c_str();
 				if (message->GetInt32("restored", 0) > 0)
-					text << ", " << Plural(message->GetInt32("restored", 0), "file", "files").c_str() << " with their content";
+					text << ", " << Plural(message->GetInt32("restored", 0), "file", "files").c_str() << " with file content";
 				if (message->GetInt32("missing", 0) > 0)
-					text << ", " << Plural(message->GetInt32("missing", 0), "file", "files").c_str() << " without their content in the folder";
+					text << ", " << Plural(message->GetInt32("missing", 0), "file", "files").c_str() << " missing their content in the folder";
 				if (message->GetInt32("skipped", 0) > 0)
-					text << ". " << message->GetInt32("skipped", 0) << " files not made (their data is in the file, the files are not)";
+					text << ". " << message->GetInt32("skipped", 0) << " files skipped (their metadata is in the export, but the files are missing)";
 				if (message->GetInt32("left", 0) > 0)
-					text << ". Relations left out: " << message->GetInt32("left", 0);
+					text << ". Skipped relations: " << message->GetInt32("left", 0);
 				text << ".";
 			}
 			SetLine(fStatus, text);

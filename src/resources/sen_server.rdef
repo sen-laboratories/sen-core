@@ -14,7 +14,7 @@ resource app_version {
 	 variety = B_APPV_GAMMA,
 	 internal = 1,
 	 short_info = "SEN Server",
-	 long_info = "Semantic Extensions Native server process providing an infrastructure for semantic relations and queries."
+	 long_info = "Semantic Extensions Native background server managing semantic relations and queries."
 };
 
 /* the picture of the About window (the logo of sen-core), a PNG that the translators of the system turn into a bitmap */

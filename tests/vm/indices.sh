@@ -42,7 +42,7 @@ RC=$?
 cat /tmp/idx-repair.txt
 echo "   exit $RC"
 [ $RC -eq 0 ] && ok "repair of healthy indices succeeds" || fail "repair of healthy indices succeeds"
-grep -q "0 index" /tmp/idx-repair.txt || grep -q "All indices of SEN are in order" /tmp/idx-repair.txt && ok "nothing was made again" || fail "nothing was made again"
+grep -q "0 index" /tmp/idx-repair.txt || grep -q "All SEN indices are healthy" /tmp/idx-repair.txt && ok "nothing was made again" || fail "nothing was made again"
 [ "$(count SEN:TO)" = "$BEFORE" ] && ok "the query still finds all files" || fail "the query still finds all files"
 
 echo "== damaged: SEN:TO is empty (the files have the attribute, the index does not know them)"
@@ -52,7 +52,7 @@ mkindex -d $VOLUME -t string SEN:TO
 $SERVER --check > /tmp/idx-check.txt 2>&1
 cat /tmp/idx-check.txt
 grep -q "SEN:TO on" /tmp/idx-check.txt && ok "check names the damaged index" || fail "check names the damaged index"
-grep -q "index of SEN on volume\|indices of SEN on volume" /tmp/idx-check.txt && ok "check says what is damaged" || fail "check says what is damaged"
+grep -q "index on volume\|indices on volume" /tmp/idx-check.txt && ok "check says what is damaged" || fail "check says what is damaged"
 
 echo "== repair through the server (the message kRepairIndices)"
 $SERVER --repair > /tmp/idx-repair.txt 2>&1
@@ -60,7 +60,7 @@ RC=$?
 cat /tmp/idx-repair.txt
 echo "   exit $RC"
 [ $RC -eq 0 ] && ok "repair succeeds" || fail "repair succeeds"
-grep -q "the SEN server is not running" /tmp/idx-repair.txt && fail "the server answered" || ok "the server answered (not repaired in the command)"
+grep -q "SEN server isn't running" /tmp/idx-repair.txt && fail "the server answered" || ok "the server answered (not repaired in the command)"
 AFTER=$(count SEN:TO)
 echo "   SEN:TO finds $AFTER files, before $BEFORE"
 [ "$AFTER" = "$BEFORE" ] && ok "all files are found again" || fail "all files are found again"

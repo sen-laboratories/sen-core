@@ -161,7 +161,7 @@ PictureLines(const std::vector<PictureCredit>& pictures)
 		}
 		std::string license = picture.license;
 		if (license == "not recorded")
-			license = "licence not recorded";
+			license = "license not recorded";
 		else if (license == "see the credit")
 			license.clear();
 		std::string detail = picture.credit;
@@ -187,7 +187,7 @@ PictureLines(const std::vector<PictureCredit>& pictures)
 		lines.insert(lines.end(), entries.begin(), entries.end());
 		lines.push_back({CreditLine::kGap, std::string()});
 	};
-	group("Required attribution", required, "Changed: pictures are shown scaled down and cropped to a circle.");
+	group("Required attribution", required, "Modified: images are scaled down and cropped to a circle.");
 	group("Public domain pictures", free, nullptr);
 	return lines;
 }
@@ -242,8 +242,8 @@ ParseCredits(const std::string& markdown)
 			const size_t level = line.find_first_not_of('#');
 			std::string text = level == std::string::npos ? std::string() : Plain(line.substr(level));
 			table = false;
-			skipping = level > 1 && (StartsWith(text, "Before you pass it on") || StartsWith(text, "Copies of publications")
-				|| StartsWith(text, "Files that are part"));
+			skipping = level > 1 && (StartsWith(text, "Before you share") || StartsWith(text, "Publication copies")
+				|| StartsWith(text, "Exported files"));
 			pictures = level > 1 && StartsWith(text, "Pictures and logos");
 			if (skipping || pictures)
 				continue;
@@ -286,7 +286,7 @@ ParseCredits(const std::string& markdown)
 						picture.of = text;
 					else if (header[i] == "Credit")
 						picture.credit = text;
-					else if (header[i] == "Licence") {
+					else if (header[i] == "License") {
 						picture.license = text;
 						picture.link = LinkOf(cells[i]);
 					}
@@ -303,9 +303,9 @@ ParseCredits(const std::string& markdown)
 				if (text.empty() || text == "-" || IsAddress(text))
 					continue;
 				if (text == "not recorded")
-					text = "licence not recorded";
+					text = "license not recorded";
 				else if (text == "see the notes")
-					text = "each picture under its own licence";
+					text = "each image under its own license";
 				if (name.empty())
 					name = text;
 				else
@@ -321,7 +321,7 @@ ParseCredits(const std::string& markdown)
 			text = text.substr(2);
 		text = Plain(text);
 		// (what was not said is not shown)
-		if (text != "Shared by: not stated" && text != "Licence of their own work: none given" && !StartsWith(text, "Exported: ") && !IsAddress(text))
+		if (text != "Shared by: not stated" && text != "License of their own work: none given" && !StartsWith(text, "Exported: ") && !IsAddress(text))
 			add(CreditLine::kText, text);
 	}
 	// (the pictures before the data sources)

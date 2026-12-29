@@ -134,16 +134,16 @@ FlowSound::_Init()
 		if (get_ref_for_path(soundFont.c_str(), &ref) == B_OK && be_synth->LoadSynthData(&ref) == B_OK)
 			status = "SoundFont " + soundFont;
 		else
-			status = "SoundFont " + soundFont + " could not be loaded; ";
+			status = "SoundFont " + soundFont + " couldn't be loaded; ";
 	}
 	// (this opens the sound player and loads the default SoundFont of Haiku if no other was given)
 	const status_t result = synth->EnableInput(true, true);
 	if (result != B_OK)
-		status += std::string("the synthesiser could not start: ") + strerror(result);
+		status += std::string("couldn't start synthesizer: ") + strerror(result);
 	else if (be_synth == NULL || !be_synth->IsLoaded())
-		status += "no SoundFont found (install timgmsoundfont or GeneralUser GS): silent";
+		status += "no SoundFont found (install timgmsoundfont or GeneralUser GS); muted";
 	else if (status.empty())
-		status = "the SoundFont of Haiku";
+		status = "Haiku's built-in SoundFont";
 	fWorking = result == B_OK && be_synth != NULL && be_synth->IsLoaded();
 	acquire_sem(fLock);
 	fStatus = status;

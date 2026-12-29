@@ -248,7 +248,7 @@ BWindow* SenUi::_MakeImport() { return new ImportWindow(fConfig, fRelations); }
 void
 SenUi::_ShowSettings()
 {
-	_Report("show the settings", be_roster->Launch(sen::kSettingsSignature));
+	_Report("open SEN Settings", be_roster->Launch(sen::kSettingsSignature));
 }
 BWindow* SenUi::_MakeAbout() { return new AboutWindow(); }
 BWindow* SenUi::_MakeGraph() { return new GraphWindow(fConfig); }
@@ -261,7 +261,7 @@ SenUi::_Report(const char* what, status_t result)
 {
 	if (result != B_OK) {
 		spdlog::error("could not {}: {}", what, strerror(result));
-		BAlert* alert = new BAlert("SEN", (BString("Could not ") << what << ": " << strerror(result)).String(), "OK", NULL, NULL,
+		BAlert* alert = new BAlert("SEN", (BString("Couldn't ") << what << ": " << strerror(result)).String(), "OK", NULL, NULL,
 			B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go(NULL);
@@ -276,7 +276,7 @@ SenUi::_OpenObjects()
 	status_t result = MakeQueryFile("SEN objects", (BString(sen::attr::kId) << "==*").String(), &query);
 	if (result == B_OK)
 		result = OpenInTracker(query);
-	_Report("open the SEN objects", result);
+	_Report("open SEN objects", result);
 }
 
 
@@ -378,7 +378,7 @@ SenUi::_ShowPluginAbout(const BMessage* message)
 		return;
 	BMessage about(B_ABOUT_REQUESTED);
 	status_t result = be_roster->Launch(signature, &about);
-	_Report("show the About window of the plugin", result);
+	_Report("open the plugin's About window", result);
 }
 
 
@@ -397,7 +397,7 @@ SenUi::_OpenClassified(const BMessage* message)
 			sticky = false;
 		sticky = !sticky;
 		ssize_t written = node.WriteAttr(sen::attr::kSticky, B_BOOL_TYPE, 0, &sticky, sizeof(sticky));
-		_Report(sticky ? "make the classification sticky" : "make the classification not sticky", written == (ssize_t) sizeof(sticky) ? B_OK : (written < 0 ? (status_t) written : B_ERROR));
+		_Report(sticky ? "pin the classification as sticky" : "unpin the sticky classification", written == (ssize_t) sizeof(sticky) ? B_OK : (written < 0 ? (status_t) written : B_ERROR));
 		return;
 	}
 
@@ -421,7 +421,7 @@ SenUi::_OpenClassified(const BMessage* message)
 		if (result == B_OK)
 			result = OpenInTracker(query);
 	}
-	_Report("open the files of the classification", result);
+	_Report("open files for this classification", result);
 }
 
 
@@ -443,7 +443,7 @@ SenUi::_OpenContexts()
 		result = get_ref_for_path(path.Path(), &folder);
 	if (result == B_OK)
 		result = OpenInTracker(folder);
-	_Report("open the contexts", result);
+	_Report("open the contexts folder", result);
 }
 
 
@@ -473,7 +473,7 @@ SenUi::_NewContext()
 		_MakeCurrent(name.String());
 		result = OpenInTrackerEditing(context);
 	}
-	_Report("make a new context", result);
+	_Report("create a new context", result);
 }
 
 
@@ -645,8 +645,10 @@ void
 SenUi::_AskToQuit()
 {
 	BAlert* alert = new BAlert("SEN",
-		"Quit the SEN server?\n\n"
-		"Without it, files that are copied keep the SEN:ID of the original, which breaks the lookup of relations and targets by their ID.",
+		"Quit the SEN server?\n"
+		"\n"
+		"While it's stopped, copied files keep the original's SEN:ID, which can break relation and "
+		"target lookups.",
 		"Cancel", "Quit SEN", NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
 	// (not blocking: the server answers requests of other programs meanwhile)
@@ -660,14 +662,16 @@ SenUi::AskToReport(bool crashed)
 {
 	BString text;
 	if (crashed)
-		text = "The SEN server stopped unexpectedly and was started again. Do you want to report it?";
+		text = "The SEN server stopped unexpectedly and has been restarted. Would you like to send a problem report?";
 	else
-		text = "Send the log of the SEN server?";
-	text << "\n\n"
-		"The log, the debug report of a crash if there is one, and the versions of SEN are packed into a zip file on the Desktop. "
-		"Nothing is sent until you send it.\n\n"
-		"The log names files on this computer: have a look before you pass it on.";
-	BAlert* alert = new BAlert("SEN", text.String(), "Cancel", "GitHub issue", "E-mail", B_WIDTH_AS_USUAL, B_OFFSET_SPACING,
+		text = "Create a SEN server log report?";
+	text << "\n"
+		"\n"
+		"The server log, any crash report, and your SEN version details will be bundled into a zip file "
+		"on your Desktop. Nothing is sent automatically.\n"
+		"\n"
+		"Note: the log includes file paths from your computer, so review it before sharing.";
+	BAlert* alert = new BAlert("SEN", text.String(), "Cancel", "Open GitHub issue", "Send via email", B_WIDTH_AS_USUAL, B_OFFSET_SPACING,
 		crashed ? B_WARNING_ALERT : B_INFO_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
 	alert->Go(new BInvoker(new BMessage(kReportAnswer), be_app));
@@ -683,7 +687,7 @@ SenUi::_SendReport(int32 which)
 	BPath archive;
 	status_t result = sen::report::Pack(&archive);
 	if (result != B_OK) {
-		_Report("pack the log", result);
+		_Report("bundle the log", result);
 		return;
 	}
 	if (which == 2) {
@@ -695,8 +699,8 @@ SenUi::_SendReport(int32 which)
 		_Report("open the web browser", result);
 		return;
 	}
-	BString text("Attach the file \"");
-	text << archive.Leaf() << "\" from the Desktop to the issue.";
+	BString text("Attach \"");
+	text << archive.Leaf() << "\" from your Desktop to the issue.";
 	BAlert* alert = new BAlert("SEN", text.String(), "OK");
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 	alert->Go(NULL);
@@ -789,7 +793,7 @@ SenUi::_OpenOntologies()
 		result = get_ref_for_path(path.Path(), &folder);
 	if (result == B_OK)
 		result = OpenInTracker(folder);
-	_Report("open the ontologies", result);
+	_Report("open the ontologies folder", result);
 }
 
 
@@ -799,7 +803,7 @@ SenUi::_OpenOntology(const BMessage* message)
 	entry_ref ontology;
 	if (message->FindRef("refs", &ontology) != B_OK)
 		return;
-	_Report("show the ontology", ShowInTracker(ontology));
+	_Report("open the ontology", ShowInTracker(ontology));
 }
 
 
@@ -841,7 +845,7 @@ SenUi::_OpenType(const BMessage* message)
 		if (result == B_ALREADY_RUNNING)
 			result = B_OK;
 	}
-	_Report("show the type", result);
+	_Report("open the file type", result);
 }
 
 }	// namespace ui

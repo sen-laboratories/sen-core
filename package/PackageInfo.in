@@ -1,14 +1,15 @@
 name			sen_core
 version			@VERSION@
 architecture	@ARCH@
-summary			"The core of SEN, the semantic desktop for Haiku"
-description		"SEN (Semantic Extensions Native) adds relations between files to Haiku: the
-SEN server keeps them in the attributes of the files, answers queries for them
-and puts an item with a menu into the Deskbar (contexts, classifications, an
-overview of what SEN knows, and a check for inconsistencies). The command sen
-shows the same on the command line. Brings the core ontology with it; needs Shoji for the settings window and the plugins of
-SENSEI to read relations from documents, and Akita (the file manager with SEN
-integration) to work with relations on the desktop."
+summary			"Core services for SEN, the semantic desktop for Haiku"
+description		"SEN (Semantic Extensions Native) brings semantic relations between files to
+Haiku. The SEN server stores relations in file attributes, answers semantic
+queries, and adds a Deskbar menu for contexts, classifications, system
+overview, and integrity checks (also available via the \"sen\" CLI).
+
+Includes the core ontology. Pair with Shoji for entity editing and settings,
+SENSEI plugins to extract and enrich metadata from your files, and Akita for
+seamless file-manager integration on the desktop."
 packager		"Gregor B. Rosenauer <semantic.extensions@gmail.com>"
 vendor			"SEN Labs e.U."
 copyrights		{

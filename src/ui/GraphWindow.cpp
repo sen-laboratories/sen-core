@@ -1173,7 +1173,7 @@ GraphView::Draw(BRect)
 	if (nodes.empty()) {
 		SetHighColor(Color(palette.edgeText));
 		BRect bounds(Bounds());
-		BString text(fMessage.IsEmpty() ? "No objects with relations" : fMessage.String());
+		BString text(fMessage.IsEmpty() ? "No related objects yet" : fMessage.String());
 		DrawString(text.String(), BPoint((bounds.Width() - font.StringWidth(text.String())) / 2, bounds.Height() / 2));
 		return;
 	}
@@ -1551,7 +1551,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	layout->AddItem(fCircular = new BMenuItem("Circular", circular));
 	BMenuField* layoutField = new BMenuField("layout", "Layout:", layout);
 	fFrame = new sen::graph::TimeFrameSlider("frame", "Time frame", new BMessage(kTimeFrame));
-	fFrame->SetToolTip("A review: the objects that were changed in this time frame, with the objects that they are related to");
+	fFrame->SetToolTip("Review objects changed during this time frame, along with the objects related to them.");
 	fFrame->SetExplicitMinSize(BSize(240, B_SIZE_UNSET));
 	fSync = new BCheckBox("sync", "Sync with Akita", new BMessage(kSyncToggled));
 	fDark = new BCheckBox("dark", "Dark", new BMessage(kDark));
@@ -1597,7 +1597,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 		.End()
 	.End();
 
-	fView->SetMessage("Reading the objects" B_UTF8_ELLIPSIS);
+	fView->SetMessage("Loading objects" B_UTF8_ELLIPSIS);
 	_Start(true);
 }
 
@@ -2030,7 +2030,7 @@ GraphWindow::_Align()
 	} else {
 		fView->Mark(ids);
 		if (selection && files == 1)
-			status << only.name << " is not in the graph.";
+			status << only.name << " isn't in the graph.";
 		else if (selection)
 			status << static_cast<int32>(ids.size()) << " of " << files << " selected files are in the graph.";
 		else if (hasFolder)
@@ -2109,7 +2109,7 @@ GraphWindow::_Start(bool collect, bool live)
 	fCollecting = collect;
 	fRefresh->SetEnabled(false);
 	if (!live)
-		fStatus->SetText(collect ? "Reading the objects" B_UTF8_ELLIPSIS : "Laying out" B_UTF8_ELLIPSIS);
+		fStatus->SetText(collect ? "Loading objects" B_UTF8_ELLIPSIS : "Laying out" B_UTF8_ELLIPSIS);
 
 	WorkRequest* request = new WorkRequest;
 	request->collect = collect;
@@ -2144,7 +2144,7 @@ GraphWindow::_Start(bool collect, bool live)
 		delete request;
 		fWorking = false;
 		fRefresh->SetEnabled(true);
-		fStatus->SetText("Could not start the work");
+		fStatus->SetText("Couldn't start loading");
 	}
 }
 
@@ -2160,8 +2160,8 @@ GraphWindow::_Done(BMessage* message)
 
 	if (result->error != B_OK && result->all.Nodes().empty()) {
 		fView->SetGraph(sen::graph::Graph());
-		fView->SetMessage("The objects could not be read");
-		BString status("Could not read the objects: ");
+		fView->SetMessage("Couldn't load objects");
+		BString status("Couldn't load objects: ");
 		status << strerror(result->error);
 		fStatus->SetText(status.String());
 		delete result;
@@ -2187,9 +2187,9 @@ GraphWindow::_Done(BMessage* message)
 
 	const bool scoped = fScopeItem->IsMarked();
 	if (result->shown.Nodes().empty()) {
-		fView->SetMessage(result->all.Nodes().empty() ? "There are no objects yet"
-			: scoped ? "None of these has a relation yet (see Show: Objects without relations)"
-			: "No object has a relation yet (see the choices above)");
+		fView->SetMessage(result->all.Nodes().empty() ? "No objects yet"
+			: scoped ? "None of these objects have relations yet (try Show › Objects without relations)."
+			: "No objects have relations yet (check the Show options above).");
 	}
 	if (live || fKeepView)
 		fView->ReplaceGraph(result->shown);
@@ -2203,7 +2203,7 @@ GraphWindow::_Done(BMessage* message)
 	status << static_cast<int32>(result->shown.Nodes().size()) << " of " << static_cast<int32>(fAll.Nodes().size()) << " objects, "
 		<< static_cast<int32>(result->shown.Edges().size()) << " relations";
 	if (fTruncated)
-		status << " (the first " << static_cast<int32>(kMaxObjects) << " of " << fObjects << " objects were read)";
+		status << " (showing first " << static_cast<int32>(kMaxObjects) << " of " << fObjects << " objects)";
 	if (scoped) {
 		int32 found = 0;
 		for (const std::string& id : fSeeds)
@@ -2213,11 +2213,11 @@ GraphWindow::_Done(BMessage* message)
 			<< " relations";
 		if (found < fScopeFiles)
 			status << " (" << found << " of " << fScopeFiles << " files are in the graph)";
-		status << ".  Show \xE2\x80\xBA Selection only: the whole graph.";
+		status << ".  Uncheck Show › Selection only to see the full graph.";
 	} else {
-		status << ".  Click: select, double click: open (a line: its relations), wheel: zoom, F: fit.";
+		status << ".  Click: select · Double-click: open (line: relations) · Scroll: zoom · F: fit.";
 		if (fCircular->IsMarked() && result->shown.Nodes().size() > 300)
-			status << "  Large: the SEN key and a double click on a folder in Akita shows less.";
+			status << "  Tip: hold the SEN key and double-click a folder in Akita for a smaller view.";
 	}
 	fStatus->SetText(status.String());
 	delete result;
@@ -2315,7 +2315,7 @@ GraphWindow::_ApplyFocus()
 			fHasFocus = false;
 			if (seeds.empty()) {
 				BString status("None of the files in ");
-				status << fFocusRefs[0].name << " is in the graph.";
+				status << fFocusRefs[0].name << " are in the graph.";
 				fStatus->SetText(status.String());
 				return;
 			}
@@ -2367,7 +2367,7 @@ GraphWindow::_ApplyFocus()
 			// (what is left out then is an ontology)
 			fHasFocus = false;
 			BString status(file.name);
-			status << " is an ontology: not part of the graph.";
+			status << " is an ontology and isn't shown in the graph.";
 			fStatus->SetText(status.String());
 			return;
 		}
@@ -2445,7 +2445,7 @@ GraphWindow::_Save(const BMessage* message)
 	// the picture of the view as it is seen, or of the selection (a node with its direct connections)
 	const std::string svg = fView->Svg(fSelectionOnly);
 	if (svg.empty()) {
-		BAlert* alert = new BAlert("SEN Graph", "There is nothing to save.", "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		BAlert* alert = new BAlert("SEN Graph", "There's nothing to save.", "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go(NULL);
 		return;
@@ -2463,7 +2463,7 @@ GraphWindow::_Save(const BMessage* message)
 		status << name;
 		fStatus->SetText(status.String());
 	} else {
-		BString text("The graph could not be saved: ");
+		BString text("Couldn't save the graph: ");
 		text << strerror(result);
 		BAlert* alert = new BAlert("SEN Graph", text.String(), "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);

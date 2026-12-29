@@ -202,7 +202,7 @@ status_t RelationHandler::ApplySticky(const BMessage* message, BMessage* reply)
         }
         if (status != B_OK) {
             tx.Restore();
-            sen::reply::SetDetail(reply, (BString("could not apply the sticky classifications: ") << strerror(status)).String());
+            sen::reply::SetDetail(reply, (BString("couldn't apply sticky classifications: ") << strerror(status)).String());
             return status;
         }
     }

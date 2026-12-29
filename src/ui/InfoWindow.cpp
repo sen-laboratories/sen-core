@@ -184,7 +184,7 @@ InfoWindow::_Fill(BMessage* message)
 	for (const stats::VolumeObjects& volume : overview.volumes) {
 		BString note;
 		if (!volume.indexed)
-			note = "not counted, no index for SEN:ID";
+			note = "not counted (no index for SEN:ID)";
 		fList->AddItem(new StatItem(1, volume.name, note, volume.indexed ? Number(volume.objects) : BString()));
 	}
 	// the plugins that are installed: the version in the note, what they do as the value
@@ -205,7 +205,7 @@ InfoWindow::_Fill(BMessage* message)
 
 	BString status(stats::TypesSummary(overview));
 	for (const BString& name : result->notes)
-		status << "  " B_UTF8_BULLET "  " << name << ": only files with a SEN:ID counted";
+		status << "  " B_UTF8_BULLET "  " << name << ": only files with a SEN:ID were counted";
 	fStatus->SetText(status.String());
 
 	delete result;

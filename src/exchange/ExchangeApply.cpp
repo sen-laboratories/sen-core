@@ -294,7 +294,7 @@ AsAttributes(const exchange::Entity& entity, AttrRules& rules, std::vector<std::
 				property.value.type = Value::kString;
 				property.value.text = sen::list::Join(list, rule.list.isList ? rule.list.separator : ';');
 			} else if (list.size() > 1 && notes->size() < 5) {
-				notes->push_back(entity.fileName + ": " + name + " has one value only, the first one is kept");
+				notes->push_back(entity.fileName + ": " + name + " only accepts a single value; keeping the first");
 			}
 		}
 		out.push_back(property);
@@ -392,7 +392,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 			if (library::Resolve(settings, context.c_str(), entity.mimeType.c_str(), true, &folder, &used) != B_OK) {
 				applied->skipped++;
 				if (applied->notes.size() < 5)
-					applied->notes.push_back("no folder in the Library for " + entity.mimeType);
+					applied->notes.push_back("no Library folder for " + entity.mimeType);
 				continue;
 			}
 		} else if (StartsWith(entity.mimeType, "classification/")) {
@@ -441,7 +441,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		if (made != B_OK) {
 			applied->skipped++;
 			if (applied->notes.size() < 5)
-				applied->notes.push_back("could not make " + base + ": " + strerror(made));
+				applied->notes.push_back("couldn't create " + base + ": " + strerror(made));
 			continue;
 		}
 		if (!blobPath.empty()) {
@@ -451,7 +451,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 				BEntry(&directory, name.c_str()).Remove();
 				applied->skipped++;
 				if (applied->notes.size() < 5)
-					applied->notes.push_back(std::string("the bytes of ") + base + (copied == B_BAD_DATA ? " are damaged" : " could not be copied") + ", left out");
+					applied->notes.push_back(std::string("the contents of ") + base + (copied == B_BAD_DATA ? " are corrupted" : " couldn't be copied") + " — skipped");
 				continue;
 			}
 			applied->contentRestored++;
@@ -504,7 +504,7 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		if (stored != B_OK) {
 			applied->relationsLeft++;
 			if (applied->notes.size() < 5)
-				applied->notes.push_back("relation " + relation.type + " not stored: " + strerror(stored));
+				applied->notes.push_back("relation " + relation.type + " couldn't be saved: " + strerror(stored));
 		} else if (created) {
 			applied->relations++;
 		} else {
@@ -516,14 +516,14 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		entry_ref contextRef;
 		status_t found = config->GetContextDir(context.c_str(), &contextRef);
 		if (found != B_OK)
-			applied->notes.push_back("nothing was associated with the context: " + std::string(strerror(found)));
+			applied->notes.push_back("couldn't associate items with context: " + std::string(strerror(found)));
 		for (size_t i = 0; found == B_OK && i < inContext.size(); i++) {
 			bool made = false;
 			const status_t status = relations->Associate(inContext[i], contextRef, &made);
 			if (made)
 				applied->associated++;
 			else if (status != B_OK && applied->notes.size() < 5)
-				applied->notes.push_back(std::string("could not associate ") + inContext[i].name + " with the context: " + strerror(status));
+				applied->notes.push_back(std::string("couldn't associate ") + inContext[i].name + " with the context: " + strerror(status));
 		}
 	}
 	spdlog::info("import into {}: {} associated with the context", context, applied->associated);

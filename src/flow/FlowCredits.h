@@ -37,10 +37,10 @@ bool IsExportFile(const std::string& path);
 
 /**
  * The lines of the credits in @p markdown, as they are to be read on a screen: links are their text, web addresses are left out, and so is what is meant for
- * whoever gets the data and not for who watches a movie (the sections "Before you pass it on", "Copies of publications" and "Files that are part of the
- * export", the time of the export, and the table columns that hold addresses or notes).
+ * whoever gets the data and not for who watches a movie (the sections "Before you share", "Publication copies" and "Exported files",
+ * the time of the export, and the table columns that hold addresses or notes).
  *
- * The pictures come before the data sources: first those whose licence asks to be named ("Required attribution", with the address of the licence and a word on
+ * The pictures come before the data sources: first those whose license asks to be named ("Required attribution", with the address of the license and a word on
  * how they were changed), then those in the public domain, a line for each.
  */
 std::vector<CreditLine> ParseCredits(const std::string& markdown);

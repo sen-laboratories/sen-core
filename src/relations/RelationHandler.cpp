@@ -187,7 +187,7 @@ void RelationHandler::HandleRequest(BMessage* message)
                 }
             }
             if (result != B_OK) {
-                BString error("failed to resolve compatible relations for type '");
+                BString error("couldn't resolve compatible relations for type '");
                         error << relationType << "': " << strerror(result);
                 reply->AddString(sen::key::kDetail, error.String());
             }
@@ -240,7 +240,7 @@ void RelationHandler::HandleRequest(BMessage* message)
         default:
         {
             spdlog::warn("RelationHandler: unkown message received: {}", message->what);
-            reply->AddString(sen::key::kDetail, "cannot handle this message.");
+            reply->AddString(sen::key::kDetail, "can't handle this message.");
         }
     }
 
@@ -606,7 +606,7 @@ status_t RelationHandler::GetAllRelationsOfSelection(const BMessage* message, co
     if (message->GetBool(sen::key::kWithConfigs, true) && !fittingConfigs.IsEmpty())
         reply->AddMessage(sen::key::kRelationConfigMap, &fittingConfigs);
     reply->AddInt32(sen::key::kCount, fitting.CountStrings());
-    reply->AddString(sen::key::kDetail, BString("got ") << fitting.CountStrings() << " relation(s) that fit " << (int) sources.size() << " files");
+    reply->AddString(sen::key::kDetail, BString("got ") << fitting.CountStrings() << " matching relation(s) for " << (int) sources.size() << " files");
     return B_OK;
 }
 
@@ -968,7 +968,7 @@ status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* 
     }
 
     if (status != B_OK) {
-        BString error("failed to retrieve relations of type ");
+        BString error("couldn't retrieve relations of type ");
                 error << relationType;
         reply->AddString(sen::key::kDetail, strerror(status));
 

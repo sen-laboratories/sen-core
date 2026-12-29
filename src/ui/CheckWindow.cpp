@@ -93,11 +93,11 @@ CheckWindow::MessageReceived(BMessage* message)
 			status_t status = message->GetInt32("status", B_ERROR);
 			fRepairNote = "";
 			if (status == B_OK)
-				fRepairNote << stats::Plural(message->GetInt32(sen::key::kIndicesRepaired, 0), "index", "indices") << " made again ("
-					<< stats::Plural(message->GetInt32(sen::key::kAttributesRewritten, 0), "attribute", "attributes") << " written again), "
+				fRepairNote << stats::Plural(message->GetInt32(sen::key::kIndicesRepaired, 0), "index", "indices") << " rebuilt ("
+					<< stats::Plural(message->GetInt32(sen::key::kAttributesRewritten, 0), "attribute", "attributes") << " rewritten), "
 					<< stats::Plural(message->GetInt32(sen::key::kDanglingRemoved, 0), "reference", "references") << " to deleted files removed. ";
 			else
-				fRepairNote << "The repair did not succeed: " << message->GetString(sen::key::kDetail, strerror(status)) << " ";
+				fRepairNote << "Repair failed: " << message->GetString(sen::key::kDetail, strerror(status)) << " ";
 			// what the server did, line by line, and the check that follows below it
 			BStringList lines;
 			BString(message->GetString(sen::key::kDetail, "")).Split("\n", true, lines);
@@ -107,7 +107,7 @@ CheckWindow::MessageReceived(BMessage* message)
 				_Log(1, stats::Plural(message->GetInt32(sen::key::kDanglingRemoved, 0), "reference", "references") << " to deleted files removed", false,
 					stats::Mark::kOk);
 			else
-				_Log(1, "The repair did not succeed", false, stats::Mark::kError);
+				_Log(1, "Repair failed", false, stats::Mark::kError);
 			fRepairing = false;
 			_Check(true);
 			break;
@@ -171,7 +171,7 @@ CheckWindow::_Repair()
 	fCheck->SetEnabled(false);
 	fRepair->SetEnabled(false);
 	fStatus->SetText("Repairing" B_UTF8_ELLIPSIS);
-	_Log(0, "Repairing the indices of SEN" B_UTF8_ELLIPSIS, true);
+	_Log(0, "Repairing SEN indices" B_UTF8_ELLIPSIS, true);
 	if (fWorker->Post(Repair, BMessenger(this)) != B_OK) {
 		fRepairing = false;
 		fCheck->SetEnabled(true);
@@ -253,7 +253,7 @@ CheckWindow::_Fill(BMessage* message)
 
 	// the outcome ends the log, below what was done
 	if (result->findings.empty())
-		_Log(0, "No problems found", true, stats::Mark::kOk);
+		_Log(0, "Everything looks good", true, stats::Mark::kOk);
 	else {
 		stats::Mark worst = stats::Mark::kWarning;
 		for (const stats::Finding& finding : result->findings) {
@@ -274,7 +274,7 @@ CheckWindow::_Fill(BMessage* message)
 	status << stats::Plural(result->objects, "SEN object", "SEN objects") << " on " << stats::Plural(result->volumes, "volume", "volumes")
 		<< ": ";
 	if (result->findings.empty())
-		status << "no problems found";
+		status << "no issues found";
 	else
 		status << stats::Plural((int32)result->findings.size(), "problem", "problems") << " found";
 	fStatus->SetText(status.String());

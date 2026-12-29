@@ -276,8 +276,8 @@ TypeAppsWindow::TypeAppsWindow(const BStringList& types)
 	:
 	BWindow(BRect(0, 0, 100, 100), "Preferred applications", B_TITLED_WINDOW, B_ASYNCHRONOUS_CONTROLS | B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE)
 {
-	BStringView* intro = new BStringView("intro", "New or changed types of SEN: choose the application that opens them.");
-	BStringView* hint = new BStringView("hint", "A plugin is not meant to open files. \"(automatic)\" leaves the choice to the system.");
+	BStringView* intro = new BStringView("intro", "Choose the default application for new or updated SEN file types.");
+	BStringView* hint = new BStringView("hint", "Plugins aren't meant to open files directly. \"(automatic)\" lets Haiku choose.");
 	intro->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	hint->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	intro->SetTruncation(B_TRUNCATE_END);
@@ -288,7 +288,7 @@ TypeAppsWindow::TypeAppsWindow(const BStringList& types)
 	fList = list;
 	BScrollView* scroll = new BScrollView("scroll", fList, 0, false, true);
 
-	BButton* keep = new BButton("keep", "Keep as they are", new BMessage(B_QUIT_REQUESTED));
+	BButton* keep = new BButton("keep", "Keep current", new BMessage(B_QUIT_REQUESTED));
 	BButton* apply = new BButton("apply", "Apply", new BMessage(kMsgApply));
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)

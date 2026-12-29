@@ -572,8 +572,8 @@ SettingsWindow::SettingsWindow(const entry_ref* pluginFile, const char* node)
 		MoveTo(frame.left, std::max(screen.top + 30, screen.bottom - 20 - frame.Height()));
 	if (fForm == NULL) {
 		BString text;
-		text << "The settings form needs Shoji (the package shoji) in a version that has it"
-			<< (error == B_NOT_SUPPORTED ? ": the Shoji that is installed is too old." : ": it is not installed.");
+		text << "The settings form needs a recent version of Shoji (package: shoji)"
+			<< (error == B_NOT_SUPPORTED ? ": the installed version is too old." : ": it isn't installed.");
 		_ShowNote(text.String(), true);
 	}
 	_UpdateButtons();
@@ -789,7 +789,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgSlow:
 			// (no answer yet: a lookup on the internet, or a plugin that is busy)
-			_Status("Waiting for reply...");
+			_Status("Waiting for reply…");
 			break;
 
 		case kMsgTimeout:
@@ -800,7 +800,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 					BMessenger(NULL, fStartedTeam).SendMessage(B_QUIT_REQUESTED);
 				fStartedTeam = -1;
 				BString text(fName);
-				text << " does not answer.";
+				text << " isn't responding.";
 				_ShowNote(text.String());
 				_Status("");
 			}
@@ -811,8 +811,8 @@ SettingsWindow::MessageReceived(BMessage* message)
 			BMessage about(B_ABOUT_REQUESTED);
 			status_t result = be_roster->Launch(&fFile, &about);
 			if (result != B_OK && result != B_ALREADY_RUNNING) {
-				BString text("The About window of ");
-				text << fName << " could not be opened: " << strerror(result);
+				BString text("Couldn't open the About window for ");
+				text << fName << ": " << strerror(result);
 				_Status(text.String());
 			}
 			break;
@@ -866,10 +866,10 @@ SettingsWindow::_Request(const Target& target, bool quiet)
 		return;
 	fQuiet = quiet;
 	if (target.core) {
-		_Status("Reading the settings...");
+		_Status("Loading settings…");
 	} else if (!quiet) {
 		// a plugin may take a while to start: the form of the one before is not left standing
-		BString text("Reading the settings of ");
+		BString text("Loading settings for ");
 		text << target.name << "...";
 		_ShowNote(text.String());
 		_Status("");
@@ -917,7 +917,7 @@ SettingsWindow::_Request(const Target& target, bool quiet)
 	if (result != B_OK) {
 		fWaiting = false;
 		BString text(fName);
-		text << " could not be started: " << strerror(result);
+		text << " couldn't be started: " << strerror(result);
 		_ShowNote(text.String());
 		_Status("");
 	}
@@ -966,7 +966,7 @@ SettingsWindow::_Ready(BMessage* message)
 		if (none)
 			text << " has no settings.";
 		else
-			text << ": " << (result == B_TIMED_OUT ? "does not answer." : strerror(result));
+			text << ": " << (result == B_TIMED_OUT ? "isn't responding." : strerror(result));
 		_ShowNote(text.String());
 		_Status("");
 		fHasResend = false;
@@ -1098,7 +1098,7 @@ SettingsWindow::_SendChanges(const BMessage& changes, bool retry)
 			}
 			return;
 		}
-		_Status("The settings could not be sent.");
+		_Status("Couldn't apply the settings.");
 		if (fActionPending) {
 			// (the button that was greyed is enabled again)
 			fActionPending = false;
@@ -1147,7 +1147,7 @@ SettingsWindow::_ShowNote(const char* text, bool offerFile)
 	if (fForm != NULL && !fForm->IsHidden())
 		fForm->Hide();
 	if (offerFile) {
-		BButton* open = new BButton("open", "Open the settings file", new BMessage(kMsgOpenFile));
+		BButton* open = new BButton("open", "Open settings file", new BMessage(kMsgOpenFile));
 		open->SetTarget(this);
 		fPane->GroupLayout()->AddView(open, 1);
 	}

@@ -11,7 +11,7 @@ resource app_version {
 	 variety = B_APPV_GAMMA,
 	 internal = 1,
 	 short_info = "Set Access to…",
-	 long_info = "A Tracker add-on that asks for the access level of the selected files and folders."
+	 long_info = "Tracker add-on for setting the access level of selected files and folders."
 };
 
 /* The icon of the add-on, the same as the one of the dialog (it shows in the Add-ons menu of the file manager): the keeper with the ankh among the nodes. python3 sento/tools/svg-prepare.py images/set-access-rights-icon.svg flat.svg, then python3 sento/tools/svg2hvif.py flat.svg --rdef (the drawing is the owner's). */

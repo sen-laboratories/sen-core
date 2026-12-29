@@ -13,5 +13,5 @@ resource app_version {
 	 variety = B_APPV_GAMMA,
 	 internal = 1,
 	 short_info = "SEN Settings",
-	 long_info = "The settings of SEN and its plugins."
+	 long_info = "Settings for SEN and its plugins."
 };
