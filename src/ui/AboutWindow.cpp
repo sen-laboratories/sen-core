@@ -9,14 +9,12 @@
 
 #include <math.h>
 
+#include <sen/SenSupport.h>
+
 #include <Application.h>
 #include <Bitmap.h>
 #include <Button.h>
 #include <Cursor.h>
-#include <Entry.h>
-#include <FindDirectory.h>
-#include <Path.h>
-#include <Roster.h>
 #include <TranslationUtils.h>
 #include <Url.h>
 #include <View.h>
@@ -31,36 +29,6 @@ static const float kLogoSize = 128;
 static const float kTextInset = 4;
 
 static const char* const kWebsite = "https://sen-labs.org";
-// the page for donations: a page of the documentation (the button of Liberapay is a script, which needs a page), else the page of Liberapay
-static const char* const kDonatePage = "https://liberapay.com/sen-labs/donate";
-
-
-/** The support page of the documentation: next to the program in the folder that it is built in (docs/), or where the package puts it. */
-static bool
-FindSupportPage(BPath* page)
-{
-	BPath candidate;
-
-	app_info info;
-	if (be_app != NULL && be_app->GetAppInfo(&info) == B_OK) {
-		BPath program(&info.ref);
-		if (program.GetParent(&candidate) == B_OK && candidate.GetParent(&candidate) == B_OK
-				&& candidate.Append("docs/support.html") == B_OK && BEntry(candidate.Path()).Exists()) {
-			*page = candidate;
-			return true;
-		}
-	}
-
-	static const char* const kPackaged[] = {"packages/sen_core/support.html", "sen_core/support.html"};
-	for (const char* relative : kPackaged) {
-		if (find_directory(B_SYSTEM_DOCUMENTATION_DIRECTORY, &candidate) == B_OK && candidate.Append(relative) == B_OK
-				&& BEntry(candidate.Path()).Exists()) {
-			*page = candidate;
-			return true;
-		}
-	}
-	return false;
-}
 
 
 /** Open a page with the preferred web browser. */
@@ -168,15 +136,8 @@ AboutWindow::MessageReceived(BMessage* message)
 			Activate();
 			break;
 		case kSupport:
-		{
-			BPath page;
-			if (FindSupportPage(&page)) {
-				BUrl address(page);
-				address.OpenWithPreferredApplication();
-			} else
-				OpenPage(kDonatePage);
+			OpenSupportPage();
 			break;
-		}
 		default:
 			AboutDialog::MessageReceived(message);
 	}

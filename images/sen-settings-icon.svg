@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="SEN Settings Dialog Icon">
+  <defs>
+    
+    <linearGradient id="gearSilver" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="52%" stop-color="#dce4e8" />
+      <stop offset="100%" stop-color="#aebdc6" />
+    </linearGradient>
+
+    
+    <linearGradient id="gearSand" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#fffdf9" />
+      <stop offset="55%" stop-color="#eee2cc" />
+      <stop offset="100%" stop-color="#cbb798" />
+    </linearGradient>
+
+    
+    <linearGradient id="gearCore" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#357d8c" />
+      <stop offset="100%" stop-color="#133a47" />
+    </linearGradient>
+
+    
+    <linearGradient id="wrenchTerra" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f5a574" />
+      <stop offset="55%" stop-color="#d66940" />
+      <stop offset="100%" stop-color="#a33f1e" />
+    </linearGradient>
+
+    
+    <radialGradient id="knotNode" cx="35%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#dcfffb" />
+      <stop offset="55%" stop-color="#56ebe0" />
+      <stop offset="100%" stop-color="#1ca39b" />
+    </radialGradient>
+
+    
+    <g id="cogShape">
+      
+      <path d="M -1.5,-13.2 L 1.5,-13.2 L 2.0,-11.0 A 11.2,11.2 0 0 1 4.1,-10.4 L 5.6,-12.2 L 8.2,-10.7 L 7.5,-8.5 A 11.2,11.2 0 0 1 8.5,-7.5 L 10.7,-8.2 L 12.2,-5.6 L 10.4,-4.1 A 11.2,11.2 0 0 1 11.0,-2.0 L 13.2,-1.5 L 13.2,1.5 L 11.0,2.0 A 11.2,11.2 0 0 1 10.4,4.1 L 12.2,5.6 L 10.7,8.2 L 8.5,7.5 A 11.2,11.2 0 0 1 7.5,8.5 L 8.2,10.7 L 5.6,12.2 L 4.1,10.4 A 11.2,11.2 0 0 1 2.0,11.0 L 1.5,13.2 L -1.5,13.2 L -2.0,11.0 A 11.2,11.2 0 0 1 -4.1,10.4 L -5.6,12.2 L -8.2,10.7 L -7.5,8.5 A 11.2,11.2 0 0 1 -8.5,7.5 L -10.7,8.2 L -12.2,5.6 L -10.4,4.1 A 11.2,11.2 0 0 1 -11.0,2.0 L -13.2,1.5 L -13.2,-1.5 L -11.0,-2.0 A 11.2,11.2 0 0 1 -10.4,-4.1 L -12.2,-5.6 L -10.7,-8.2 L -8.5,-7.5 A 11.2,11.2 0 0 1 -7.5,-8.5 L -8.2,-10.7 L -5.6,-12.2 L -4.1,-10.4 A 11.2,11.2 0 0 1 -2.0,-11.0 Z" />
+      
+      <path d="M 1.4,-8.2 A 8.3,8.3 0 0 1 8.2,-1.4 L 4.2,-1.4 A 4.4,4.4 0 0 0 1.4,-4.2 Z" fill="#ffffff" />
+      <path d="M 8.2,1.4 A 8.3,8.3 0 0 1 1.4,8.2 L 1.4,4.2 A 4.4,4.4 0 0 0 4.2,1.4 Z" fill="#ffffff" />
+      <path d="M -1.4,8.2 A 8.3,8.3 0 0 1 -8.2,1.4 L -4.2,1.4 A 4.4,4.4 0 0 0 -1.4,4.2 Z" fill="#ffffff" />
+      <path d="M -8.2,-1.4 A 8.3,8.3 0 0 1 -1.4,-8.2 L -1.4,-4.2 A 4.4,4.4 0 0 0 -4.2,-1.4 Z" fill="#ffffff" />
+      
+      <circle cx="0" cy="0" r="2.2" fill="#ffffff" />
+    </g>
+  </defs>
+
+  
+  <ellipse cx="32" cy="58.5" rx="22" ry="3.0" fill="#0d2c36" opacity="0.14" />
+
+  
+  
+  
+  <g stroke="#133a47" stroke-width="0.85" stroke-linejoin="round">
+    
+    <use href="#cogShape" transform="translate(17, 32)" fill="url(#gearSilver)" />
+    
+    <use href="#cogShape" transform="translate(47, 32)" fill="url(#gearSand)" />
+    
+    <use href="#cogShape" transform="translate(32, 17)" fill="url(#gearSilver)" />
+    
+    <use href="#cogShape" transform="translate(32, 47)" fill="url(#gearSilver)" />
+  </g>
+
+  
+  
+  
+  <g transform="translate(32, 32)" stroke="#0d2c36" stroke-width="0.75" stroke-linejoin="round">
+    <path d="M -1.0,-5.3 L 1.0,-5.3 L 1.3,-3.9 A 4.0,4.0 0 0 1 2.2,-3.5 L 3.3,-4.4 L 4.4,-3.3 L 3.5,-2.2 A 4.0,4.0 0 0 1 3.9,-1.3 L 5.3,-1.0 L 5.3,1.0 L 3.9,1.3 A 4.0,4.0 0 0 1 3.5,2.2 L 4.4,3.3 L 3.3,4.4 L 2.2,3.5 A 4.0,4.0 0 0 1 1.3,3.9 L 1.0,5.3 L -1.0,5.3 L -1.3,3.9 A 4.0,4.0 0 0 1 -2.2,3.5 L -3.3,4.4 L -4.4,3.3 L -3.5,2.2 A 4.0,4.0 0 0 1 -3.9,1.3 L -5.3,1.0 L -5.3,-1.0 L -3.9,-1.3 A 4.0,4.0 0 0 1 -3.5,-2.2 L -4.4,-3.3 L -3.3,-4.4 L -2.2,-3.5 A 4.0,4.0 0 0 1 -1.3,-3.9 Z" fill="url(#gearCore)" />
+    <circle cx="0" cy="0" r="1.7" fill="#ffffff" />
+  </g>
+
+  
+  
+  
+  
+  <g fill="none" stroke="#133a47" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round">
+    
+    <path d="M 32,8.5 C 42.5,8.5 44.0,21.0 37.8,32.0 C 44.0,43.0 42.5,55.5 32,55.5 C 21.5,55.5 20.0,43.0 26.2,32.0 C 20.0,21.0 21.5,8.5 32,8.5 Z" />
+    
+    <path d="M 8.5,32 C 8.5,21.5 21.0,20.0 32.0,26.2 C 43.0,20.0 55.5,21.5 55.5,32 C 55.5,42.5 43.0,44.0 32.0,37.8 C 21.0,44.0 8.5,42.5 8.5,32 Z" />
+  </g>
+
+  
+  <g fill="none" stroke="#45e0d4" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 32,8.5 C 42.5,8.5 44.0,21.0 37.8,32.0 C 44.0,43.0 42.5,55.5 32,55.5 C 21.5,55.5 20.0,43.0 26.2,32.0 C 20.0,21.0 21.5,8.5 32,8.5 Z" />
+    <path d="M 8.5,32 C 8.5,21.5 21.0,20.0 32.0,26.2 C 43.0,20.0 55.5,21.5 55.5,32 C 55.5,42.5 43.0,44.0 32.0,37.8 C 21.0,44.0 8.5,42.5 8.5,32 Z" />
+  </g>
+
+  
+  <g stroke="#133a47" stroke-width="0.75">
+    
+    <circle cx="32.0" cy="8.5" r="2.1" fill="url(#knotNode)" />
+    <circle cx="55.5" cy="32.0" r="2.1" fill="url(#knotNode)" />
+    <circle cx="32.0" cy="55.5" r="2.1" fill="url(#knotNode)" />
+    <circle cx="8.5" cy="32.0" r="2.1" fill="url(#knotNode)" />
+
+    
+    <circle cx="32.0" cy="26.2" r="1.65" fill="url(#knotNode)" />
+    <circle cx="37.8" cy="32.0" r="1.65" fill="url(#knotNode)" />
+    <circle cx="32.0" cy="37.8" r="1.65" fill="url(#knotNode)" />
+    <circle cx="26.2" cy="32.0" r="1.65" fill="url(#knotNode)" />
+
+    
+    <circle cx="27.8" cy="27.8" r="1.55" fill="url(#knotNode)" />
+    <circle cx="36.2" cy="27.8" r="1.55" fill="url(#knotNode)" />
+    <circle cx="36.2" cy="36.2" r="1.55" fill="url(#knotNode)" />
+    <circle cx="27.8" cy="36.2" r="1.55" fill="url(#knotNode)" />
+  </g>
+
+  
+  
+  
+  <path d="M 45.2,55.5 L 53.8,48.6 C 54.0,47.0 55.6,45.8 57.4,46.2 L 55.8,47.6 L 56.9,48.9 L 58.6,47.5 C 59.1,49.2 57.8,51.0 55.8,50.8 L 47.2,57.7 C 46.9,59.3 45.2,60.3 43.4,59.9 L 45.0,58.5 L 43.9,57.2 L 42.3,58.5 C 41.9,56.8 43.2,55.2 45.2,55.5 Z" fill="url(#wrenchTerra)" stroke="#133a47" stroke-width="0.85" stroke-linejoin="round" />
+</svg>

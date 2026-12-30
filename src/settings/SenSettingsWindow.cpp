@@ -91,8 +91,8 @@ struct SettingsWindow::Target {
 
 
 /**
- * The (i) in the top right corner of the page of a plugin: a click asks for the About window of the plugin (the message kMsgAbout to the window). It is there only for a plugin
- * (SetActive), and is blank for everything else, so that the form does not move when another item is chosen.
+ * The (i) in the top right corner of a page: a click asks for the About window of the plugin, or of SEN Settings on the pages of SEN itself (the message kMsgAbout to the window).
+ * It is blank where there is nothing to tell about (SetActive), so that the form does not move when another item is chosen.
  */
 class InfoButton : public BView {
 public:
@@ -113,16 +113,12 @@ public:
 
 	~InfoButton() { delete fMessage; }
 
-	void SetActive(bool active)
+	/** @param tip what the click tells about ("About this plugin"), NULL: there is nothing, the (i) is blank */
+	void SetActive(const char* tip)
 	{
-		if (active == fActive)
-			return;
-		fActive = active;
+		fActive = tip != NULL;
 		fHover = false;
-		if (active)
-			SetToolTip("About this plugin");
-		else
-			SetToolTip((const char*)NULL);
+		SetToolTip(tip);
 		Invalidate();
 	}
 
@@ -807,6 +803,11 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgAbout:
 		{
+			// (the pages of SEN itself: the About window of this program)
+			if (fCore) {
+				be_app->PostMessage(B_ABOUT_REQUESTED);
+				break;
+			}
 			// the plugins are multiple launch applications: this starts one instance that shows its About window and ends with it (the session of this window is not touched)
 			BMessage about(B_ABOUT_REQUESTED);
 			status_t result = be_roster->Launch(&fFile, &about);
@@ -851,7 +852,8 @@ SettingsWindow::_Select(const Target* target)
 	fHasResend = false;
 	fModified = false;
 	// (Basho's server has no About window of its own: it is not a plugin of SEN)
-	fInfo->SetActive(!target->core && !target->signature.IsEmpty() && target->signature != kLocationServerSignature && BEntry(&target->file).Exists());
+	const bool plugin = !target->core && !target->signature.IsEmpty() && target->signature != kLocationServerSignature && BEntry(&target->file).Exists();
+	fInfo->SetActive(target->core ? "About SEN Settings" : plugin ? "About this plugin" : NULL);
 	fHasDefaults = false;
 	_Status("");
 	_Request(*target);

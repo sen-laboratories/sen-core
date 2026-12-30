@@ -42,7 +42,11 @@ rm -rf $STAGE
 mkdir -p $STAGE/apps $STAGE/bin $STAGE/add-ons/Tracker $STAGE/data/user_launch $STAGE/data/sen-core/icons $STAGE/data/licenses $STAGE/documentation/packages/sen_core
 
 # the server, and the command "sen" for its options (it starts the server by its path in the package)
-cp -a $APP bin/sen_settings bin/sen_access $STAGE/bin/
+cp -a $APP bin/sen_access $STAGE/bin/
+
+# SEN Settings too has a window: the file has the name that people know it by (the Deskbar shows it), "sen_settings" stays as a command for the Terminal
+cp -a bin/sen_settings "$STAGE/apps/SEN Settings"
+ln -s "../apps/SEN Settings" $STAGE/bin/sen_settings
 
 # SEN Flow is a program with a window, its file has the name that people know it by (the Deskbar shows it); "sen_flow" stays as a command for the Terminal
 cp -a bin/sen_flow "$STAGE/apps/SEN Flow"
