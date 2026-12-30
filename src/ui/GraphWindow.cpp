@@ -1540,7 +1540,8 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	show->AddSeparatorItem();
 	show->AddItem(fScopeItem);
 	show->AddItem(fNeighborsItem);
-	BMenuField* showField = new BMenuField("show", NULL, show);
+	fShowField = new BMenuField("show", "Show:", show);
+	_UpdateShowLabel();
 
 	BPopUpMenu* layout = new BPopUpMenu("Layout");	// (one of them is marked and is the label)
 	BMessage* neural = new BMessage(kLayout);
@@ -1570,23 +1571,26 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 		PostMessage(kSyncStart);
 	}
 	fRefresh = new BButton("refresh", "Refresh", new BMessage(kRefresh));
-	BButton* save = new BButton("save", "Save as SVG" B_UTF8_ELLIPSIS, new BMessage(kSave));
-	fSaveSelection = new BButton("saveSelection", "Save selection" B_UTF8_ELLIPSIS, new BMessage(kSaveSelection));
+	// one popup for the ways to save: its title is what its field shows
+	BPopUpMenu* saveMenu = new BPopUpMenu("Save" B_UTF8_ELLIPSIS, false, false);
+	saveMenu->AddItem(new BMenuItem("Graph as SVG" B_UTF8_ELLIPSIS, new BMessage(kSave)));
+	fSaveSelection = new BMenuItem("Selection as SVG" B_UTF8_ELLIPSIS, new BMessage(kSaveSelection));
 	fSaveSelection->SetEnabled(false);
+	saveMenu->AddItem(fSaveSelection);
+	BMenuField* saveField = new BMenuField("save", NULL, saveMenu);
 	fStatus = new BStringView("status", "");
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
 		.AddGroup(B_HORIZONTAL)
-			.Add(showField)
+			.Add(fShowField)
 			.Add(layoutField)
 			.Add(fPreview)
 			.Add(fDark)
 			.Add(fSync)
 			.AddGlue()
 			.Add(fFrame)
-			.Add(fSaveSelection)
-			.Add(save)
+			.Add(saveField)
 			.Add(fRefresh)
 		.End()
 		.Add(fView, 10.0f)
@@ -1791,16 +1795,19 @@ GraphWindow::MessageReceived(BMessage* message)
 		{
 			BMenuItem* item = message->what == kShowMeta ? fMeta : message->what == kShowUnconnected ? fUnconnected : fShowPrivate;
 			item->SetMarked(!item->IsMarked());
+			_UpdateShowLabel();
 			_Start(false);
 			break;
 		}
 		case kShowSelection:
 			fScopeItem->SetMarked(!fScopeItem->IsMarked());
 			fNeighborsItem->SetEnabled(fScopeItem->IsMarked());
+			_UpdateShowLabel();
 			_Start(false);
 			break;
 		case kShowNeighbors:
 			fNeighborsItem->SetMarked(!fNeighborsItem->IsMarked());
+			_UpdateShowLabel();
 			_Start(false);
 			break;
 		case kLayout:
@@ -2293,7 +2300,27 @@ GraphWindow::_SetScope(const std::vector<entry_ref>& refs)
 	fScopeItem->SetEnabled(!refs.empty());
 	fScopeItem->SetMarked(!refs.empty());
 	fNeighborsItem->SetEnabled(!refs.empty());
+	_UpdateShowLabel();
 	_Start(false);
+}
+
+
+/** The field of the menu "Show" says what is shown, as the one of "Layout" does: the objects, and what is shown besides them. */
+void
+GraphWindow::_UpdateShowLabel()
+{
+	BString label;
+	if (fScopeItem->IsMarked())
+		label = fNeighborsItem->IsMarked() ? "Selection and neighbors" : "Selection";
+	else
+		label = fUnconnected->IsMarked() ? "All objects" : "Related objects";
+	if (fScopeItem->IsMarked() && fUnconnected->IsMarked())
+		label << ", unrelated";
+	if (fMeta->IsMarked())
+		label << ", classifications";
+	if (fShowPrivate->IsMarked())
+		label << ", private";
+	fShowField->MenuItem()->SetLabel(label.String());
 }
 
 

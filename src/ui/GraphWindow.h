@@ -20,6 +20,7 @@ class BBitmap;
 class BButton;
 class BCheckBox;
 class BFilePanel;
+class BMenuField;
 class BMenuItem;
 class BMessageRunner;
 class BQuery;
@@ -85,9 +86,11 @@ private:
 	void			_Sync(bool on);
 	void			_Align();
 	void			_ShowInAkita(const char* id);
+	void			_UpdateShowLabel();
 
 	GraphView*		fView;
 	// the menu "Show": what the graph shows besides the objects and their relations (the items are marked while they are on)
+	BMenuField*		fShowField;		///< says what is shown (_UpdateShowLabel)
 	BMenuItem*		fMeta;
 	BMenuItem*		fUnconnected;
 	BMenuItem*		fShowPrivate;
@@ -100,7 +103,7 @@ private:
 	BCheckBox*		fSync;
 	BCheckBox*		fPreview;
 	BCheckBox*		fDark;
-	BButton*		fSaveSelection;
+	BMenuItem*		fSaveSelection;	///< "Selection as SVG" of the popup "Save": enabled while something is selected
 	SenConfigHandler*	fConfig;
 	bool			fSelectionOnly;	///< what the file panel is for: the selection, not the view
 	BButton*		fRefresh;
