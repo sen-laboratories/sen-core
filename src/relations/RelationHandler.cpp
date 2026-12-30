@@ -863,6 +863,44 @@ status_t RelationHandler::GetCompatibleTargetTypes(const BString& relationType, 
     return status;
 }
 
+/**
+ * Leaves out of the targets of a relation the ones that are only another form of another target (SEN:foldedBy), as the file of a work that is listed itself.
+ * @param relations target ID -> the properties of its relations (sets); the folded ones are taken out of it, and out of @p resolved (target ID -> ref)
+ */
+void RelationHandler::FoldTargets(const BMessage& relationConfig, BMessage* relations, BMessage* resolved)
+{
+    BString foldType = relationConfig.GetString(sen::conf::kFoldedBy, "");
+    BMessage foldConfig;
+    if (foldType.IsEmpty() || relations->CountNames(B_MESSAGE_TYPE) < 2 || GetRelationConfig(foldType.String(), &foldConfig) != B_OK)
+        return;
+
+    // (the relation is stored at both ends: only a target that the other relation can start at is a form of something)
+    auto isForm = [&](const entry_ref& ref) { return MatchesSourceTypes(foldConfig, GetTypesForRef(&ref)); };
+
+    std::vector<BString> folded;
+    char* name;
+    type_code type;
+    for (int32 i = 0; relations->GetInfo(B_MESSAGE_TYPE, i, &name, &type) == B_OK; i++) {
+        entry_ref ref;
+        BMessage forms;
+        if (resolved->FindRef(name, &ref) != B_OK || !isForm(ref) || ReadRelationsOfType(&ref, foldType.String(), &forms) != B_OK)
+            continue;
+        char* otherId;
+        type_code otherType;
+        for (int32 j = 0; forms.GetInfo(B_MESSAGE_TYPE, j, &otherId, &otherType) == B_OK; j++) {
+            entry_ref other;
+            if (relations->HasMessage(otherId) && resolved->FindRef(otherId, &other) == B_OK && !isForm(other)) {
+                folded.push_back(name);
+                break;
+            }
+        }
+    }
+    for (const BString& id : folded) {
+        relations->RemoveName(id.String());
+        resolved->RemoveName(id.String());
+    }
+}
+
 status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* reply)
 {
     entry_ref sourceRef;
@@ -936,6 +974,7 @@ status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* 
             if (resolved.GetInfo(B_REF_TYPE, i, &resolvedName, &resolvedType) == B_OK && !relations.HasMessage(resolvedName))
                 resolved.RemoveName(resolvedName);
         }
+        FoldTargets(relationConfig, &relations, &resolved);
     }
     if (status == B_OK) {
         char* targetName;

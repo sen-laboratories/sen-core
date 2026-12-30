@@ -103,6 +103,8 @@ public:
          * one that is another. The types of a relation (SEN:sourceTypes...) and of a plugin (its file types) are matched against both: whatever they name is meant.
          */
         std::vector<BString> GetTypesForRef (const entry_ref* ref);
+        /** leaves out the targets that are only another form of another target (SEN:foldedBy): a file of a work that is listed itself */
+        void        FoldTargets(const BMessage& relationConfig, BMessage* relations, BMessage* resolved);
         /** @param relationConfig the configuration of the relation type that is asked for: its label is the kind of every item that the plugin finds (contains) */
         status_t    ResolveSelfRelationsWithPlugin(const char* pluginSig, const entry_ref* sourceRef,
                                                    const BMessage* pluginConfig,
