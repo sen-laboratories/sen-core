@@ -110,6 +110,8 @@ private:
 	int32				fFailed = 0;
 	std::vector<BString>	fSkippedNames;	///< no plugin for them
 	std::vector<BString>	fFailedNames;	///< a plugin found nothing
+	std::vector<BString>	fHeldNames;		///< restricted or private, and the user said no to looking them up
+	bool				fAllowed = false;	///< the user said yes to it, for this run
 	entry_ref			fShownPlugin;		///< whose icon is on the stripe (none: the picture of SENricherr)
 	bool				fShowsPlugin = false;
 	bool				fStopped = false;

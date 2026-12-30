@@ -5,7 +5,8 @@
 
 /**
  * sen_access: the dialog that sets the access level of files and folders (public, restricted, private). The Tracker add-on "Set Access to…" starts it with the selection;
- * it can also be started with paths: `sen_access <file or folder>...`.
+ * it can also be started with paths: `sen_access <file or folder>...`. With a level it applies it at once and shows the progress (Akita does this for the contents of a folder):
+ * `sen_access --level <public|restricted|private> [--recursive] <file or folder>...`.
  */
 
 #include <Application.h>
@@ -42,14 +43,33 @@ public:
 	ArgvReceived(int32 argc, char** argv)
 	{
 		std::vector<entry_ref> refs;
+		const char* level = NULL;
+		bool recursive = false;
 		for (int32 i = 1; i < argc; i++) {
+			if (strcmp(argv[i], "--level") == 0 && i + 1 < argc) {
+				level = argv[++i];
+				continue;
+			}
+			if (strcmp(argv[i], "--recursive") == 0) {
+				recursive = true;
+				continue;
+			}
 			entry_ref ref;
 			if (get_ref_for_path(argv[i], &ref) == B_OK)
 				refs.push_back(ref);
 			else
 				fprintf(stderr, "sen_access: %s: not found\n", argv[i]);
 		}
-		_Open(refs);
+		if (level != NULL && strcasecmp(level, sen::access::Key(sen::access::Parse(level))) != 0) {
+			// (what is none of the three is not read as private here: nothing is changed)
+			fprintf(stderr, "sen_access: %s: not a level (public, restricted, private)\n", level);
+			return;
+		}
+		sen::access::AccessWindow* window = _Open(refs);
+		if (window != NULL && level != NULL && window->Lock()) {
+			window->Apply(sen::access::Parse(level), recursive);
+			window->Unlock();
+		}
 	}
 
 	virtual void
@@ -71,14 +91,16 @@ public:
 	}
 
 private:
-	void
+	sen::access::AccessWindow*
 	_Open(const std::vector<entry_ref>& refs)
 	{
 		if (refs.empty())
-			return;
+			return NULL;
 		fOpened = true;
 		fWindows++;
-		(new sen::access::AccessWindow(refs))->Show();
+		sen::access::AccessWindow* window = new sen::access::AccessWindow(refs);
+		window->Show();
+		return window;
 	}
 
 	int32	fWindows;

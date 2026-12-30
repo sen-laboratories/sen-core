@@ -107,7 +107,8 @@ private:
      * @param type      filter for a given classification type, leave empty for any
      * @param reply     an empty BMessage to hold the result
      */
-    status_t    FindClassification(const char* context, const BString* name, const BString* type, BMessage *reply);
+    /** @param showPrivate whether classifications that are private are in the answer (contexts always are) */
+    status_t    FindClassification(const char* context, const BString* name, const BString* type, BMessage *reply, bool showPrivate);
 
     BDirectory* fSettingsDir;
     BMessage*   fSettingsMsg;

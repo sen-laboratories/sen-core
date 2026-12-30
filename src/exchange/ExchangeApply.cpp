@@ -33,6 +33,7 @@
 #include <vector>
 #include <map>
 
+#include <sen/SenPrivacy.h>
 #include <sen/Sen.h>
 #include <sen/SenAttrValues.h>
 #include <sen/SenAttribution.h>
@@ -461,6 +462,11 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		id.text = entity.id;
 		WriteValue(file, sen::attr::kId, id);
 		AddMissing(file, entity, rules, &applied->notes);
+		// (the server may have given the new file a level already, which keeps what the dataset says from being added: the stricter one counts)
+		for (const Property& property : entity.attributes) {
+			if (property.name == sen::access::kAttribute)
+				sen::privacy::Raise(file, sen::access::Parse(property.value.text.c_str()));
+		}
 		// who shared it and on what terms stays with what is new here (W3C PROV, Dublin Core)
 		const std::string rights = RightsOf(dataset, entity);
 		if (!rights.empty()) {
@@ -475,6 +481,9 @@ Apply(RelationHandler* relations, SenConfigHandler* config, const Dataset& datas
 		BEntry entry(&directory, name.c_str());
 		entry_ref created;
 		if (entry.GetRef(&created) == B_OK) {
+			// (what comes in keeps its level; in a private context it is private)
+			if (entity.mimeType != sen::mime::kContext)
+				sen::privacy::Stamp(created);
 			files[entity.id] = created;
 			applied->created++;
 			if (!StartsWith(entity.mimeType, "classification/"))

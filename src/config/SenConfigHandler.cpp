@@ -2,11 +2,13 @@
  * SPDX-License-Identifier: MIT
  * SPDX-FileCopyrightText: 2020-2026 SEN Labs e.U.
  */
+#include <sen/SenPrivacy.h>
 #include <sen/SenOntoCore.h>
 #include "../server/Dump.h"
 #include "Library.h"
 #include "SenConfigHandler.h"
 #include <sen/Sen.h>
+#include <sen/SenContexts.h>
 
 #include <AppFileInfo.h>
 #include <Autolock.h>
@@ -381,8 +383,13 @@ void SenConfigHandler::MessageReceived(BMessage* message)
             status = GetClassification(context, name.String(), type.String(), &reply);
             break;
         case sen::cmd::kClassificationFind:
-            status = FindClassification(context, &name, &type, &reply);
+        {
+            BMessage settings;
+            GetConfig(&settings);
+            status = FindClassification(context, &name, &type, &reply,
+                sen::contexts::ShowsPrivate(*message, settings.GetString(sen::key::kCurrentContext, sen::config::kContextDefault)));
             break;
+        }
         default:
             spdlog::warn("SenConfigHandler: unknown config message received.");
     }
@@ -464,6 +471,10 @@ status_t SenConfigHandler::AddClassification(const char* context, const char* na
         status = classFile.InitCheck();
         if (status == B_OK)
             status = BNodeInfo(&classFile).SetType(type);
+        // (what is made in a private context is private)
+        entry_ref made;
+        if (status == B_OK && get_ref_for_path(classPath.Path(), &made) == B_OK)
+            sen::privacy::Stamp(made);
     }
 
     entry_ref classFileRef;
@@ -519,7 +530,8 @@ status_t SenConfigHandler::FindClassification(
     const char* context,
     const BString* name,
     const BString* type,
-    BMessage *reply)
+    BMessage *reply,
+    bool showPrivate)
 {
     // the contexts are the folders in the contexts folder
     if (*type == sen::mime::kContext) {
@@ -587,7 +599,7 @@ status_t SenConfigHandler::FindClassification(
                 if (includeRef) {
                     spdlog::debug("found matching classification entity {}, addding to list.", classEntry.Name());
                     status = classEntry.GetRef(&classRef);
-                    if (status == B_OK) {
+                    if (status == B_OK && (showPrivate || !sen::contexts::IsPrivate(classRef))) {
                         // add refs and types separately under common names so they can be easier consumed
                         reply->AddString("types", classType);
                         reply->AddRef("refs", &classRef);

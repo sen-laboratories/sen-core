@@ -546,6 +546,8 @@ SenUi::_MakeCurrent(const char* name)
 	change.AddString(sen::key::kCurrentContext, name);
 	fConfig->UpdateSettings(&change);
 	RememberCurrentContext();
+	// (an open graph shows or leaves out private things with the context)
+	fGraph.SendMessage(GraphWindow::kContextChanged);
 }
 
 

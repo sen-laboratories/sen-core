@@ -34,6 +34,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <sen/SenAccess.h>
 #include <sen/Sen.h>
 #include <sen/SenOntoCore.h>
 
@@ -618,7 +619,9 @@ status_t RelationHandler::RemoveRelationsMadeBy(const entry_ref& source, const c
             BMessage set;
             for (int32 index = 0; index < sets && found < 0; index++) {
                 if (current.FindMessage(otherId, index, &set) == B_OK
-                        && strcmp(set.GetString(sen::onto::core::attr::kRelProvenance, ""), provenance) == 0 && !IsReadOnly(set)) {
+                        && strcmp(set.GetString(sen::onto::core::attr::kRelProvenance, ""), provenance) == 0 && !IsReadOnly(set)
+                        // (a relation that was made restricted or private stays as it is: made again it would be open to everyone)
+                        && sen::access::Parse(set.GetString(sen::access::kAttribute, "")) == sen::access::kPublic) {
                     found = index;
                 }
             }

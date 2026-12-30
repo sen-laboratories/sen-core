@@ -11,6 +11,8 @@
 #include "FlowScope.h"
 #include "FlowWave.h"
 
+#include <sen/SenContexts.h>
+
 #include <Application.h>
 #include <Bitmap.h>
 #include <Cursor.h>
@@ -164,7 +166,9 @@ ContextIds(const std::vector<std::string>& names)
 void
 FlowView::SetGraph(const graph::Graph& graph, const std::map<std::string, entry_ref>& files)
 {
-	const unsigned levels = fOptions.levels != 0 ? fOptions.levels : fOptions.render.empty() ? kFlightLevels : 1u << access::kPublic;
+	// (the flight on the screen has the private things too while the current context is private; a movie is passed on: public only unless asked)
+	const unsigned flight = sen::contexts::ShowsPrivate() ? access::kAllLevels : kFlightLevels;
+	const unsigned levels = fOptions.levels != 0 ? fOptions.levels : fOptions.render.empty() ? flight : 1u << access::kPublic;
 	if (fOptions.contexts.empty())
 		fSnapshot = Snapshot(graph, levels);
 	else

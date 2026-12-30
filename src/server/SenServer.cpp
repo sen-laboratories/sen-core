@@ -3,6 +3,8 @@
  * SPDX-FileCopyrightText: 2024-2026 SEN Labs e.U.
  */
 
+#include <sen/SenPrivacy.h>
+#include <sen/SenRelationViews.h>
 #include <sen/Sen.h>
 #include <sen/SenAttributes.h>
 #include <sen/SenOntoCore.h>
@@ -873,6 +875,12 @@ void SenServer::MessageReceived(BMessage* message)
                             if (message->FindInt64("node", &createdNode) == B_OK)
                                 NoteCreated(ref.device, (ino_t) createdNode);
                         }
+
+                        // Every file that is made while a private context is current, or inside a restricted or private folder, is that, too (it is only ever raised: what came with
+                        // a level keeps a stricter one). Folders are left as they are: a private folder makes all that is in it private, and the folders of a context and of its
+                        // Library are made whenever they are first needed. The files of relation views stand for others and are not stamped.
+                        if (node.IsFile() && !sen::views::IsInRelationViews(ref))
+                            sen::privacy::Stamp(ref);
 
                         // A file that has an id the moment it appears was made with its attributes (a move from another volume, a restore): the same pair in one step.
                         char id[sen::id::kLength];

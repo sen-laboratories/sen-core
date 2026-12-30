@@ -33,8 +33,8 @@ provides		{
 	cmd:sen = @VERSION@
 }
 requires		{
-	# built against a Haiku with the menu shortcuts of hrev60402 (BMenuItem): an older one installs it and cannot start it
-	haiku >= r1~beta6_hrev60402
+	# nightlies of about 19 to 24 December 2026 (before hrev60751) cannot remove an attribute from a folder, which is how a folder is made public again
+	haiku >= r1~beta6_hrev60751
 	lib:libspdlog
 	lib:libfmt
 	lib:libfluidlite

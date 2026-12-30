@@ -24,6 +24,9 @@
 namespace sen { class AttrSnapshot; }
 class SenConfigHandler;
 
+/** takes out of @p relations the direction that is offered from the side of the target only; see its definition in RelationHandler.cpp */
+int32 DropHiddenDirection(const BMessage& relationConfig, BMessage* relations);
+
 class RelationHandler : public BHandler {
 
 public:
@@ -212,6 +215,11 @@ protected:
                                           BMessage *pluginResult);
 
 private:
+        // ---- private things (RelationPrivacy.cpp): left out of the answers while the current context is not private
+        bool        ShowsPrivate(const BMessage* request);
+        void        DropPrivate(BMessage* relations, BMessage* refs);
+        bool        HasPublicTarget(const BMessage& relations);
+        bool        HasOnlyPrivateTargets(const entry_ref& source, const char* relationType, const BMessage& relationConfig);
         SenConfigHandler*   fConfig = NULL;
         /**
          * The relations of one type of a file (target ID -> sets), with the targets resolved if @p idToRefMap / @p targetIds are given. The pending items of a lazy relation (key::kPending: they

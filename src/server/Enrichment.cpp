@@ -18,15 +18,18 @@
 
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <sen/Sen.h>
 #include <sen/Sensei.h>
+#include <sen/SenPrivacy.h>
 #include <spdlog/spdlog.h>
 
 #include "../relations/AttrSnapshot.h"
 #include "../relations/QueryUtil.h"
 #include "../relations/RelationHandler.h"
+#include "LookupQuestion.h"
 
 namespace sen {
 namespace enrich {
@@ -133,6 +136,7 @@ public:
 		if (files.empty() || message->FindRef("plugin", &plugin) != B_OK)
 			return;
 		const bool quiet = message->GetBool("quiet", false);
+		const bool allowed = message->GetBool(sen::key::kLookupAllowed, false);
 		BMessenger reportTo;
 		message->FindMessenger(sensei::key::kReplyTo, &reportTo);
 
@@ -166,6 +170,8 @@ public:
 			launch.AddBool("auto", true);
 		if (quiet)
 			launch.AddBool(sen::key::kQuiet, true);
+		if (allowed)
+			launch.AddBool(sen::key::kLookupAllowed, true);
 		const char* context;
 		for (int32 index = 0; message->FindString(sen::key::kContext, index, &context) == B_OK; index++)
 			launch.AddString(sen::key::kContext, context);
@@ -220,6 +226,45 @@ QueueFor(const entry_ref& plugin)
 	return queue;
 }
 
+bool
+IsHeldBack(const entry_ref& ref)
+{
+	if (sen::privacy::LookupLevel(ref) == sen::access::kPublic)
+		return false;
+	std::vector<entry_ref> plugins;
+	entry_ref plugin;
+	const BString type = TypeOf(ref);
+	return !type.IsEmpty() && sen::FindPlugins(sensei::feature::kEnrich, &plugins) == B_OK && PluginFor(plugins, type, SemanticTypeOf(ref, type), &plugin)
+		&& !sen::privacy::IsLocalOnly(plugin);
+}
+
+
+/** Asks whether the files that were held back are to be looked up, in a thread of its own; a yes asks for their enrichment again, and says that it is allowed. */
+static void
+AskThenEnrich(const BMessage& request, const std::vector<entry_ref>& held)
+{
+	BMessage again(sen::cmd::kEnrichRefs);
+	const char* context;
+	for (int32 index = 0; request.FindString(sen::key::kContext, index, &context) == B_OK; index++)
+		again.AddString(sen::key::kContext, context);
+	for (const entry_ref& ref : held)
+		again.AddRef("refs", &ref);
+	again.AddBool("wipe", request.GetBool("wipe", true));
+	again.AddBool(sen::key::kQuiet, request.GetBool(sen::key::kQuiet, false));
+	again.AddBool(sen::key::kLookupAllowed, true);
+	BMessenger reportTo;
+	if (request.FindMessenger(sensei::key::kReplyTo, &reportTo) == B_OK)
+		again.AddMessenger(sensei::key::kReplyTo, reportTo);
+	const BString question = sen::consent::Question(held);
+	std::thread([again, question]() {
+		if (sen::consent::Ask(question)) {
+			BMessage send(again);
+			BMessenger(be_app).SendMessage(&send);
+		}
+	}).detach();
+}
+
+
 status_t
 Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMessage* handled)
 {
@@ -236,6 +281,9 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMe
 	const bool wipe = request.GetBool("wipe", true);
 	const bool automatic = request.GetBool("auto", false);
 	const bool quiet = request.GetBool(sen::key::kQuiet, false);
+	const bool allowed = request.GetBool(sen::key::kLookupAllowed, false);
+	// restricted and private files for a plugin that looks things up: not without a yes of the user
+	std::vector<entry_ref> held;
 	BMessenger reportTo;
 	request.FindMessenger(sensei::key::kReplyTo, &reportTo);
 
@@ -258,6 +306,12 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMe
 			continue;
 		}
 
+		if (!allowed && !sen::privacy::IsLocalOnly(plugin) && sen::privacy::LookupLevel(ref) != sen::access::kPublic) {
+			spdlog::info("enrich: '{}' is restricted or private: not looked up without a yes", ref.name);
+			held.push_back(ref);
+			continue;
+		}
+
 		BMessage* job = NULL;
 		for (BMessage& each : jobs) {
 			entry_ref of;
@@ -271,6 +325,7 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMe
 			job->AddBool("wipe", wipe);
 			job->AddBool("auto", automatic);
 			job->AddBool("quiet", quiet);
+			job->AddBool(sen::key::kLookupAllowed, allowed);
 			if (reportTo.IsValid())
 				job->AddMessenger(sensei::key::kReplyTo, reportTo);
 			const char* context;
@@ -305,7 +360,29 @@ Handle(const BMessage& request, BString* detail, RelationHandler* relations, BMe
 		notification.Send();
 	}
 
+	// by hand: one question for all of them, which does not hold up the server; a yes brings them back as a request of their own. By itself nothing is looked up.
+	if (!held.empty()) {
+		if (!automatic) {
+			AskThenEnrich(request, held);
+		} else if (!quiet) {
+			BString text;
+			if (held.size() == 1)
+				text << "\"" << held.front().name << "\" is restricted or private, so it isn't looked up online by itself.";
+			else
+				text << static_cast<int32>(held.size()) << " restricted or private files aren't looked up online by themselves.";
+			BNotification notification(B_INFORMATION_NOTIFICATION);
+			notification.SetGroup("SEN");
+			notification.SetTitle("Not looked up");
+			notification.SetContent(text.String());
+			notification.Send();
+		}
+	}
+
 	if (started == 0) {
+		if (!held.empty()) {
+			*detail = automatic ? "restricted and private files aren't looked up by themselves" : "asking before restricted or private files are looked up";
+			return automatic ? B_NOT_ALLOWED : B_OK;
+		}
 		*detail = "no plugin handles this file type";
 		return B_NOT_SUPPORTED;
 	}

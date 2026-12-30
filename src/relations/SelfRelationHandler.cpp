@@ -26,6 +26,7 @@
 #include <Volume.h>
 
 #include "RelationHandler.h"
+#include "LookupConsent.h"
 #include "AttrSnapshot.h"
 #include "RelationSets.h"
 #include "QueryUtil.h"
@@ -344,6 +345,10 @@ status_t RelationHandler::ResolveSelfRelationsWithPlugin(
 {
     spdlog::debug("got plugin app signature: {}", pluginSig);
 
+    bool allowed = false;
+    if (!sen::consent::Scope::MayAsk(pluginSig, *sourceRef, &allowed))
+        return B_NOT_ALLOWED;
+
     // execute plugin and return result
     // plugins are B_MULTIPLE_LAUNCH and quit right after replying, so talk to exactly
     // the instance we launch here: resolving the messenger by signature alone may pick
@@ -367,6 +372,8 @@ status_t RelationHandler::ResolveSelfRelationsWithPlugin(
     BMessage refsMsg(B_REFS_RECEIVED);
     refsMsg.AddRef("refs", sourceRef);
     refsMsg.AddBool(sen::conf::kSelf, true);
+    if (allowed)
+        refsMsg.AddBool(sen::key::kLookupAllowed, true);
 
     spdlog::debug("Sending refs to plugin {}:", pluginSig);
     sen::DumpMessage(refsMsg);
@@ -859,6 +866,10 @@ status_t RelationHandler::AskNavigator(const entry_ref* sourceRef, const char* r
         return B_NAME_NOT_FOUND;
     }
 
+    bool allowed = false;
+    if (!sen::consent::Scope::MayAsk(pluginSig->String(), *sourceRef, &allowed))
+        return B_NOT_ALLOWED;
+
     // as for self relations: a plugin is a multiple launch application that quits right after it has replied: talk to the instance that is started here
     team_id pluginTeam = -1;
     status_t result = be_roster->Launch(pluginSig->String(), (BMessage*)NULL, &pluginTeam);
@@ -869,6 +880,8 @@ status_t RelationHandler::AskNavigator(const entry_ref* sourceRef, const char* r
 
     BMessage request(sensei::cmd::kResolve);
     request.AddRef("refs", sourceRef);
+    if (allowed)
+        request.AddBool(sen::key::kLookupAllowed, true);
     request.AddString(sen::key::kRelationType, relationType);
 
     // The Library folders of the entity types of the relation: the plugin may have to make an entity (a place that is missing), and cannot ask the server for the folder, which waits
@@ -1040,6 +1053,10 @@ status_t RelationHandler::AskPluginToMaterialise(const entry_ref& sourceRef, con
     if (!items.HasMessage(sensei::key::kItems))
         return B_BAD_VALUE;
 
+    bool allowed = false;
+    if (!sen::consent::Scope::MayAsk(signature, sourceRef, &allowed))
+        return B_NOT_ALLOWED;
+
     team_id pluginTeam = -1;
     status_t result = be_roster->Launch(signature, (BMessage*)NULL, &pluginTeam);
     if (result != B_OK) {
@@ -1050,6 +1067,8 @@ status_t RelationHandler::AskPluginToMaterialise(const entry_ref& sourceRef, con
     BMessage request(items);
     request.what = sensei::cmd::kMaterialise;
     request.AddRef("refs", &sourceRef);
+    if (allowed)
+        request.AddBool(sen::key::kLookupAllowed, true);
     request.AddString(sen::key::kRelationType, relationType);
     BMessage libraries;
     GetLibrariesFor(relationType, &libraries, &config);

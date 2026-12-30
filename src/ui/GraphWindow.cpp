@@ -45,6 +45,7 @@
 #include <vector>
 
 #include <sen/Sen.h>
+#include <sen/SenContexts.h>
 #include <sen/SenEntityCard.h>
 #include <sen/SenLookup.h>
 #include <sen/SenOntoCore.h>
@@ -1506,6 +1507,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	fSavePanel(NULL),
 	fConfig(config),
 	fSelectionOnly(false),
+	fContextPrivate(false),
 	fWorker(new Worker("SEN graph")),
 	fWorking(false),
 	fTruncated(false),
@@ -1542,6 +1544,7 @@ GraphWindow::GraphWindow(SenConfigHandler* config)
 	show->AddItem(fNeighborsItem);
 	fShowField = new BMenuField("show", "Show:", show);
 	_UpdateShowLabel();
+	_FollowContext();
 
 	BPopUpMenu* layout = new BPopUpMenu("Layout");	// (one of them is marked and is the label)
 	BMessage* neural = new BMessage(kLayout);
@@ -1682,8 +1685,9 @@ void
 GraphWindow::_Changed(const BMessage* message)
 {
 	if (message->what == B_NODE_MONITOR) {
-		// of the attributes only those of SEN count (the relations, the ids): a thumbnail or the position of an icon does not change the graph
-		if (message->GetInt32("opcode", 0) == B_ATTR_CHANGED && strncmp(message->GetString("attr", ""), "SEN:", 4) != 0)
+		// of the attributes only those of SEN and the access level count (the relations, the ids, what is private): a thumbnail or the position of an icon does not change the graph
+		if (message->GetInt32("opcode", 0) == B_ATTR_CHANGED && strncmp(message->GetString("attr", ""), "SEN:", 4) != 0
+			&& strcmp(message->GetString("attr", ""), sen::access::kAttribute) != 0)
 			return;
 	}
 	_ScheduleLive(kLiveQuietTime);
@@ -1788,6 +1792,10 @@ GraphWindow::MessageReceived(BMessage* message)
 			break;
 		case kTimeFrame:
 			_Start(false);
+			break;
+		case kContextChanged:
+			if (_FollowContext())
+				_Start(false);
 			break;
 		case kShowMeta:
 		case kShowUnconnected:
@@ -1966,6 +1974,31 @@ GraphWindow::WindowActivated(bool active)
 	// (again, for an Akita that was restarted meanwhile: an observer is not added twice)
 	if (active && _Syncing())
 		_Sync(true);
+	// (the level of the current context may have been set while the window was in the back)
+	if (active && _FollowContext())
+		_Start(false);
+}
+
+
+/**
+ * "Private objects" is marked by itself while the current context is private, and not while it is not: set anew when that changes, and left to the user in between.
+ * @return true if the mark changed
+ */
+bool
+GraphWindow::_FollowContext()
+{
+	BMessage settings;
+	if (fConfig == NULL || fConfig->GetConfig(&settings) != B_OK)
+		return false;
+	const bool isPrivate = sen::contexts::IsPrivateContext(settings.GetString(sen::key::kCurrentContext, sen::config::kContextDefault));
+	if (isPrivate == fContextPrivate)
+		return false;
+	fContextPrivate = isPrivate;
+	if (fShowPrivate->IsMarked() == isPrivate)
+		return false;
+	fShowPrivate->SetMarked(isPrivate);
+	_UpdateShowLabel();
+	return true;
 }
 
 
@@ -2315,11 +2348,11 @@ GraphWindow::_UpdateShowLabel()
 	else
 		label = fUnconnected->IsMarked() ? "All objects" : "Related objects";
 	if (fScopeItem->IsMarked() && fUnconnected->IsMarked())
-		label << ", unrelated";
+		label << " + unrelated";
 	if (fMeta->IsMarked())
-		label << ", classifications";
+		label << " + classifications";
 	if (fShowPrivate->IsMarked())
-		label << ", private";
+		label << " + private";
 	fShowField->MenuItem()->SetLabel(label.String());
 }
 

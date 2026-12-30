@@ -29,5 +29,8 @@ namespace enrich {
  */
 status_t Handle(const BMessage& request, BString* detail, RelationHandler* relations = NULL, BMessage* handled = NULL);
 
+/** Whether a file is restricted or private and its plugin looks things up online: it needs a yes of the user. */
+bool IsHeldBack(const entry_ref& ref);
+
 }	// namespace enrich
 }	// namespace sen

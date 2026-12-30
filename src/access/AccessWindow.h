@@ -50,6 +50,9 @@ public:
 	virtual void	MessageReceived(BMessage* message);
 	virtual bool	QuitRequested();
 
+	/** Chooses the level (and whether it goes into folders) and applies it at once, as if Apply were pressed (the window locked). */
+	void			Apply(Level level, bool recursive);
+
 private:
 	void			_Update();
 	void			_Set();

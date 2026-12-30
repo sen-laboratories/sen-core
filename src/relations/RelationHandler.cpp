@@ -22,6 +22,7 @@
 #include <Volume.h>
 
 #include "RelationHandler.h"
+#include "LookupConsent.h"
 #include "QueryUtil.h"
 #include "RelationSets.h"
 #include "SenDuplicates.h"
@@ -129,6 +130,8 @@ void RelationHandler::HandleRequest(BMessage* message)
 {
     BMessage* reply = new BMessage(sen::cmd::kReplyRelations);
     status_t result = B_OK;
+    // (what a plugin may be asked about restricted and private files while this request is worked on)
+    sen::consent::Scope lookups(*message);
 
     spdlog::debug("RelationHandler got message:");
     sen::DumpMessage(message);
@@ -250,6 +253,8 @@ void RelationHandler::HandleRequest(BMessage* message)
         spdlog::error("RelationHandler encountered an error while processing the request: {}", strerror(result));
     }
 
+    if (lookups.HeldBack())
+        reply->AddBool(sen::key::kHeldBack, true);
     sen::reply::Finish(reply, result);
     sen::DumpMessage(reply);
 
@@ -266,7 +271,7 @@ static bool MatchesSourceTypes(const BMessage& relationConfig, const std::vector
  * @param relations target ID -> the properties of its relations (sets), as ReadRelationsOfType() gives them; the hidden ones are taken out of it
  * @return the number of sets that are left
  */
-static int32
+int32
 DropHiddenDirection(const BMessage& relationConfig, BMessage* relations)
 {
     char* name;
@@ -314,6 +319,7 @@ status_t RelationHandler::GetAllRelations(const BMessage* message, BMessage* rep
 
     bool withProperties = message->GetBool(sen::key::kWithProperties);
     bool withConfigs    = message->GetBool(sen::key::kWithConfigs, true);
+    const bool showPrivate = ShowsPrivate(message);
 
     BStringList relationNames;
     status = ReadRelationNames(&sourceRef, &relationNames);
@@ -376,6 +382,13 @@ status_t RelationHandler::GetAllRelations(const BMessage* message, BMessage* rep
         if (ReadRelationsOfType(&sourceRef, relationNames.StringAt(i).String(), &relations) == B_OK && DropHiddenDirection(config, &relations) == 0)
             relationNames.Remove(i);
     }
+    // a type whose targets are all private is not offered while they are not shown
+    for (int32 i = relationNames.CountStrings() - 1; !showPrivate && i >= 0; i--) {
+        BMessage config;
+        const BString type = relationNames.StringAt(i);
+        if (GetRelationConfig(type.String(), &config) == B_OK && !IsResolvedByPlugin(config) && HasOnlyPrivateTargets(sourceRef, type.String(), config))
+            relationNames.Remove(i);
+    }
     if (relationNames.IsEmpty()) {
         return status;
     }
@@ -397,6 +410,8 @@ status_t RelationHandler::GetAllRelations(const BMessage* message, BMessage* rep
                 return status;
             }
             DropHiddenDirection(dynamicConfig, &relations);
+            if (!showPrivate)
+                DropPrivate(&relations, NULL);
             reply->AddMessage(relation.String(), new BMessage(relations));
         }
     }
@@ -965,6 +980,10 @@ status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* 
         status = ResolveDynamicRelationsWithPlugin(&sourceRef, relationType, &relations, &resolved);    // (a dynamic relation is stored nowhere: its navigator works it out now)
     else
         status = ReadRelationsOfType(&sourceRef, relationType, &relations, &resolved, NULL, &pending);
+    const bool showPrivate = ShowsPrivate(message);
+    // (before the folding: a public file of a private work stays)
+    if (status == B_OK && !showPrivate)
+        DropPrivate(&relations, &resolved);
     if (status == B_OK && !IsResolvedByPlugin(relationConfig)) {
         // (what is offered from the side of the target only: the part that the file contains is left out, with the files that it resolved)
         DropHiddenDirection(relationConfig, &relations);
@@ -992,19 +1011,21 @@ status_t RelationHandler::GetRelationsOfType(const BMessage* message, BMessage* 
                 }
             }
         }
-        if (returnIdToRefMap)
+        if (returnIdToRefMap || !showPrivate)
             idToRefMap = resolved;
     }
-
-    int32 numberOfRelations = relations.CountNames(B_MESSAGE_TYPE);
 
     if (status == B_OK) {
         // unidirectional relations (associations) are not stored with their target: what points to this file is found by query
         if (! relationConfig.GetBool(sen::conf::kBidirectional, true)) {
             status = ResolveReverseRelations(&sourceRef, relationType, relationConfig, &relations,
-                                             returnIdToRefMap ? &idToRefMap : NULL);
+                                             returnIdToRefMap || !showPrivate ? &idToRefMap : NULL);
+            if (status == B_OK && !showPrivate)
+                DropPrivate(&relations, &idToRefMap);
         }
     }
+
+    const int32 numberOfRelations = relations.CountNames(B_MESSAGE_TYPE);
 
     if (status != B_OK) {
         BString error("couldn't retrieve relations of type ");

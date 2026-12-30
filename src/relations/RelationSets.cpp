@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <sen/Sen.h>
+#include <sen/SenAccess.h>
 #include <sen/SenConfidence.h>
 #include <sen/SenOntoCore.h>
 
@@ -27,7 +28,8 @@ WithoutId(const BMessage& set)
     return copy;
 }
 
-/** the properties that make two sets the same: without the relation id, and without the provenance and the confidence (who made a relation, and how sure it is, do not make it another one) */
+/** the properties that make two sets the same: without the relation id, and without the provenance, the confidence and the access level (who made a relation, how sure it is and who may see
+ *  it do not make it another one) */
 BMessage
 Identity(const BMessage& set)
 {
@@ -36,6 +38,7 @@ Identity(const BMessage& set)
     copy.RemoveName(onto::core::attr::kRelOrigin);
     copy.RemoveName(onto::core::attr::kRelConfidence);
     copy.RemoveName(onto::core::attr::kRelRefreshed);
+    copy.RemoveName(access::kAttribute);
     return copy;
 }
 

@@ -291,6 +291,19 @@ AccessWindow::_Update()
 
 
 void
+AccessWindow::Apply(Level level, bool recursive)
+{
+	for (int i = 0; i < 3; i++)
+		fRadio[i]->SetValue(fVocabulary.levels[i].level == level ? B_CONTROL_ON : B_CONTROL_OFF);
+	if (fRecursive != NULL)
+		fRecursive->SetValue(recursive ? B_CONTROL_ON : B_CONTROL_OFF);
+	_Update();
+	// (the work starts when the window runs: it reports to it)
+	PostMessage(kSet);
+}
+
+
+void
 AccessWindow::_Set()
 {
 	if (fBusy)

@@ -57,6 +57,8 @@ public:
 	virtual void	MessageReceived(BMessage* message);
 	virtual bool	QuitRequested();
 	virtual void	WindowActivated(bool active);
+	/** sent by the server when the current context changed */
+	static const uint32 kContextChanged = 'GWcx';
 
 private:
 	/** @param live a refresh because the files changed: the zoom, the place and the selection stay, and nothing is said while it is read */
@@ -87,6 +89,7 @@ private:
 	void			_Align();
 	void			_ShowInAkita(const char* id);
 	void			_UpdateShowLabel();
+	bool			_FollowContext();
 
 	GraphView*		fView;
 	// the menu "Show": what the graph shows besides the objects and their relations (the items are marked while they are on)
@@ -106,6 +109,7 @@ private:
 	BMenuItem*		fSaveSelection;	///< "Selection as SVG" of the popup "Save": enabled while something is selected
 	SenConfigHandler*	fConfig;
 	bool			fSelectionOnly;	///< what the file panel is for: the selection, not the view
+	bool			fContextPrivate;	///< whether the current context was private when "Private objects" was last set by it
 	BButton*		fRefresh;
 	BStringView*	fStatus;
 	BFilePanel*		fSavePanel;

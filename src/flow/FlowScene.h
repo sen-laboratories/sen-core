@@ -41,7 +41,7 @@ struct Item {
 	int			degree = 0;
 };
 
-/** the access levels that a flight on the screen shows: public and restricted, never private */
+/** the access levels that a flight on the screen shows: public and restricted; private ones too while the current context is private (FlowView::SetGraph()) */
 inline constexpr unsigned kFlightLevels = (1u << 0) | (1u << 1);
 
 /** The graph as Flow sees it: a copy that the render loop reads without ever asking the disk. The files of ontologies are left out, nodes without a relation too (unless nothing else is left). */

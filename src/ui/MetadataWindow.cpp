@@ -33,6 +33,8 @@
 #include "../config/SenConfigHandler.h"
 #include "../relations/QueryUtil.h"
 #include "../relations/RelationHandler.h"
+#include "../server/Enrichment.h"
+#include "../server/LookupQuestion.h"
 
 namespace sen {
 namespace ui {
@@ -536,6 +538,25 @@ MetadataWindow::_Enrich()
 	fFailed = 0;
 	fSkippedNames.clear();
 	fFailedNames.clear();
+	fHeldNames.clear();
+	fAllowed = false;
+	// restricted and private files are only looked up with a yes: one question for all of them, before anything starts
+	std::vector<entry_ref> held;
+	for (const Missing& missing : fFiles) {
+		if (sen::enrich::IsHeldBack(missing.ref))
+			held.push_back(missing.ref);
+	}
+	if (!held.empty()) {
+		fAllowed = sen::consent::Ask(sen::consent::Question(held));
+		if (!fAllowed) {
+			fFiles.erase(std::remove_if(fFiles.begin(), fFiles.end(), [this, &held](const Missing& missing) {
+				if (std::find(held.begin(), held.end(), missing.ref) == held.end())
+					return false;
+				fHeldNames.push_back(missing.ref.name);
+				return true;
+			}), fFiles.end());
+		}
+	}
 	fBar->Reset();
 	fBar->SetMaxValue(fFiles.size());
 	_UpdateTally();
@@ -573,6 +594,8 @@ MetadataWindow::_SendNextBatch()
 	request.AddBool("wipe", false);
 	request.AddBool("auto", true);
 	request.AddBool(sen::key::kQuiet, true);
+	if (fAllowed)
+		request.AddBool(sen::key::kLookupAllowed, true);
 	request.AddMessenger(sensei::key::kReplyTo, BMessenger(this));
 
 	BString trailing;
@@ -657,13 +680,14 @@ void
 MetadataWindow::_UpdateTally()
 {
 	BString text;
-	text << fEnriched << " enriched, " << static_cast<int32>(fSkippedNames.size()) << " skipped, " << fFailed << " couldn't be enriched.";
+	text << fEnriched << " enriched, " << static_cast<int32>(fSkippedNames.size() + fHeldNames.size()) << " skipped, " << fFailed << " couldn't be enriched.";
 	BFont small(be_plain_font);
 	small.SetSize(small.Size() * 0.9f);
 	Say(fTally, text, small);
 
 	BString names;
 	ListNames(names, "Skipped (no matching plugin):", fSkippedNames);
+	ListNames(names, "Skipped (restricted or private):", fHeldNames);
 	ListNames(names, "No match found for:", fFailedNames);
 	fTally->SetToolTip(names.IsEmpty() ? NULL : names.String());
 }
