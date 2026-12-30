@@ -11,7 +11,7 @@ resource app_version {
 	 minor = 0,
 	 // the version is the one of the server (see sen_server.rdef): the same package
 	 variety = B_APPV_GAMMA,
-	 internal = 1,
+	 internal = 2,
 	 short_info = "Set Access",
 	 long_info = "Sets the access level (public, restricted, or private) for files and folders."
 };
